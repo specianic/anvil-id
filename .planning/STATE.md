@@ -4,10 +4,10 @@ milestone: v0.1
 milestone_name: milestone
 current_phase: 07.1
 current_phase_name: operability and ux rc 4
-current_plan: 19
-status: awaiting owner checkpoint
+current_plan: Not started
+status: completed
 stopped_at: "07.1-19 Task 2: owner checkpoint (push main + tag v1.0.0-rc.4)"
-last_updated: "2026-11-28T11:19:46.572Z"
+last_updated: "2026-11-28T19:42:01.357Z"
 last_activity: 2026-11-28
 progress:
   total_phases: 8
@@ -28,18 +28,15 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 
 ## Current Position
 
-**Current Phase:** 07.1
-**Current Phase Name:** operability and ux rc 4
-**Total Phases:** 8
-**Current Plan:** 19
-**Total Plans in Phase:** 21
-**Status:** Awaiting owner checkpoint (07.1-19 Task 2: push main, tag v1.0.0-rc.4)
-**Last Activity:** 2026-11-28
-**Last Activity Description:** 07.1-19 phase gate Task 1 complete: 1244-pair security map, theme README rc.4 contract, UPGRADING rc.3 to rc.4 with deferred Lows (U-L9, C-L4, C-L6, C-L7 grace period), SAML held-codes guard, anvilid 1.0.0-rc.4 with SQLite 0011 / Postgres 0009 pinned; just ci, both e2e backends and conformance green locally. Nothing pushed or tagged
-**Progress:** [██████████] 96%
-
-Phase 07.1 has 21 plans; every plan except 07.1-19 (gate, stopped at the owner checkpoint) has a SUMMARY
-of a completed run. 07.1-19 has a SUMMARY of Task 1 and the pending owner decision.
+**Current Phase:** 7 (owner-gated plans 07-24..07-27)
+**Last completed:** Phase 07.1 Operability and UX (rc.4), 21/21 plans, verified 7/7, released as
+v1.0.0-rc.4 on 2026-11-28 (tag on a8059b3, all workflows green, prerelease, image pullable).
+**Status:** Milestone NOT complete. Remaining work is owner-gated:
+- 07-24 OpenID certification (OIDF membership/waiver, hosted suite against the public deployment)
+- 07-25 external security review (funding route, reviewer), findings -> gap plans 07-29+
+- 07-26 SAML experimental-flag decision + manual real-IdP checklist
+- 07-27 1.0.0 final (waits for 07.1, done, and the above)
+**Last Activity:** 2026-11-28 (rc.4 released)
 
 ## Performance Metrics
 

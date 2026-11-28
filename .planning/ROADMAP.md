@@ -27,7 +27,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 5: Release 0.4 "Operate it"** - Multi-tenant console, RBAC, webhooks, declarative config, DCR, MCP basics, HA on Postgres, observability, Helm
 - [ ] **Phase 6: Release 1.0 "Credible for business" (Organizations and SSO)** - Organizations, per-org SAML/OIDC SSO with JIT, home-realm discovery, complete admin console
 - [ ] **Phase 7: Release 1.0 "Credible for business" (Certification and release)** - PAR, headless flow API, agent consent, user import/export, API stability, OpenID certification, external security review
-- [ ] **Phase 07.1: Operability and UX (rc.4)** (INSERTED) - UX review fixes, console user management, guided defaults, Specianic design system, YAML logos/orgs, e2e for every fix
+- [x] **Phase 07.1: Operability and UX (rc.4)** (INSERTED) - UX review fixes, console user management, guided defaults, Specianic design system, YAML logos/orgs, e2e for every fix (completed 2026-11-28)
 
 ## Phase Details
 
@@ -356,7 +356,7 @@ Plans:
 - [x] 07.1-16-PLAN.md — Console apps: type picker with correct defaults, integration card, client home URLs, danger zone, console client protected (wave 3)
 - [x] 07.1-17-PLAN.md — Console guided start: getting-started overview, sign-up mode, tenant created page, SMTP truth, logo discoverability, settings safety (wave 3)
 - [x] 07.1-18-PLAN.md — End-user journey e2e (detours chromium + nojs), 390px sweep, axe on changed pages, fonts, full SQLite e2e (wave 5)
-- [ ] 07.1-19-PLAN.md — Gate: security map, theme contract, UPGRADING rc.4 + deferred list, just ci, both e2e backends, conformance, 1.0.0-rc.4 + migration pins; owner checkpoint (push + tag) (wave 6)
+- [x] 07.1-19-PLAN.md — Gate: security map, theme contract, UPGRADING rc.4 + deferred list, just ci, both e2e backends, conformance, 1.0.0-rc.4 + migration pins; owner checkpoint (push + tag) (wave 6)
 - [x] 07.1-20-PLAN.md — Logout ways forward: signed-out page, no prompt without session, Stay signed in back to the app; conformance-safe (wave 3)
 - [x] 07.1-21-PLAN.md — Account safety and readability: no-JS destructive confirmations, account PRG, otpauth, readable sessions, Low items (wave 4)
 

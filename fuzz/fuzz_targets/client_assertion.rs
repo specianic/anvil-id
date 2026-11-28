@@ -213,20 +213,27 @@ fn signed(f: &Fixture, c: &Claims) {
         .sign_jwt(typ.as_deref(), &claims)
         .expect("sign object claims");
     let result = verify_client_assertion(&token, &f.jwks, &rules());
-    let expected = token.len() <= anvil_jose::jws::MAX_JWS_LEN && expected_accept(typ.as_deref(), &claims);
+    let expected =
+        token.len() <= anvil_jose::jws::MAX_JWS_LEN && expected_accept(typ.as_deref(), &claims);
     assert_eq!(
         result.is_ok(),
         expected,
         "verdict {result:?} disagrees with the model for typ={typ:?} claims={claims:?}"
     );
     if let Ok(v) = result {
-        assert_eq!(Some(v.jti.as_str()), claims.get("jti").and_then(Value::as_str));
+        assert_eq!(
+            Some(v.jti.as_str()),
+            claims.get("jti").and_then(Value::as_str)
+        );
     }
 }
 
 fn basic_roundtrip(id: &str, secret: &str) {
     let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
-    let header = format!("Basic {}", STANDARD.encode(format!("{}:{}", enc(id), enc(secret))));
+    let header = format!(
+        "Basic {}",
+        STANDARD.encode(format!("{}:{}", enc(id), enc(secret)))
+    );
     match parse_basic(&header) {
         Ok((pid, psecret)) => {
             assert_eq!((pid.as_str(), psecret.as_str()), (id, secret));
