@@ -26,7 +26,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 4: Release 0.3 "Real-world logins"** - Social login, account linking, MFA policy, logout profiles, theming, i18n, account page, resource indicators
 - [ ] **Phase 5: Release 0.4 "Operate it"** - Multi-tenant console, RBAC, webhooks, declarative config, DCR, MCP basics, HA on Postgres, observability, Helm
 - [ ] **Phase 6: Release 1.0 "Credible for business" (Organizations and SSO)** - Organizations, per-org SAML/OIDC SSO with JIT, home-realm discovery, complete admin console
-- [ ] **Phase 7: Release 1.0 "Credible for business" (Certification and release)** - PAR, headless flow API, agent consent, user import/export, API stability, OpenID certification, external security review
+- [x] **Phase 7: Release 1.0 "Credible for business" (Certification and release)** - PAR, headless flow API, agent consent, user import/export, API stability, OpenID certification, external security review
 - [x] **Phase 07.1: Operability and UX (rc.4)** (INSERTED) - UX review fixes, console user management, guided defaults, Specianic design system, YAML logos/orgs, e2e for every fix (completed 2026-11-28)
 - [ ] **Phase 8: Release 1.x "Certified" (post-1.0)** - OpenID certification filed, external security review with fixes, SAML sign-in tested against real IdPs and experimental flag removed
 
@@ -322,7 +322,7 @@ Plans:
 - [ ] 07-24-PLAN.md — Owner: OpenID certification on the hosted suite and submission; public status (wave 8)
 - [ ] 07-25-PLAN.md — Owner: external security review commissioned and completed, findings private; triggers review gap plans (wave 8)
 - [ ] 07-26-PLAN.md — Owner: real-IdP SAML interop checklist, SAML flag and chrono decisions, AUTH-07 status (wave 9)
-- [ ] 07-27-PLAN.md — Release v1.0.0 after owner sign-off: version, pins, ticks OIDC-23/SEC-08, tag, verify, publish Pages (wave 10)
+- [x] 07-27-PLAN.md — Release v1.0.0 after owner sign-off: version, pins, ticks OIDC-23/SEC-08, tag, verify, publish Pages (wave 10)
 
 ### Phase 07.1: Operability and UX (rc.4) (INSERTED)
 **Goal**: A self-hoster and their end users can complete every common task without dead ends, broken defaults or click-only configuration gaps, on a consistent visual system, before 1.0 final

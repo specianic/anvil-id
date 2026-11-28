@@ -28,15 +28,16 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 
 ## Current Position
 
-**Current Phase:** 7 (owner-gated plans 07-24..07-27)
-**Last completed:** Phase 07.1 Operability and UX (rc.4), 21/21 plans, verified 7/7, released as
-v1.0.0-rc.4 on 2026-11-28 (tag on a8059b3, all workflows green, prerelease, image pullable).
-**Status:** Milestone NOT complete. Remaining work is owner-gated:
-- 07-24 OpenID certification (OIDF membership/waiver, hosted suite against the public deployment)
-- 07-25 external security review (funding route, reviewer), findings -> gap plans 07-29+
-- 07-26 SAML experimental-flag decision + manual real-IdP checklist
-- 07-27 1.0.0 final (waits for 07.1, done, and the above)
-**Last Activity:** 2026-11-28 (rc.4 released)
+**Released:** AnvilID 1.0.0 on 2026-11-28 — tag v1.0.0 on 9770bd5 (all 9 workflows green: ci 46193420881,
+e2e 46193421018, conformance 46193420993, release-build, saml-interop, docs, deploy, load, fuzz); release workflow
+46195739699; GitHub release (not prerelease, 8 assets, latest = v1.0.0); image ghcr.io/specianic/anvil-id:1.0.0 and
+:latest same digest sha256:9d0ffa88…e15b, pullable anonymously; docs site https://specianic.github.io/anvil-id/
+published (docs run 46199310614, HTTP 200).
+**Phase 7:** complete for 1.0.0 (07-24, 07-25, 07-26 moved to Phase 8 by owner decision 2026-11-28).
+**Next:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
+SAML real-IdP checklist (e.g. AWS IAM Identity Center / Okta) and experimental-flag removal.
+Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP server (owner-deferred).
+**Last Activity:** 2026-11-28 (1.0.0 released)
 
 ## Performance Metrics
 
