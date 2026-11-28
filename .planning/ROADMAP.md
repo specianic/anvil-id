@@ -28,6 +28,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 6: Release 1.0 "Credible for business" (Organizations and SSO)** - Organizations, per-org SAML/OIDC SSO with JIT, home-realm discovery, complete admin console
 - [ ] **Phase 7: Release 1.0 "Credible for business" (Certification and release)** - PAR, headless flow API, agent consent, user import/export, API stability, OpenID certification, external security review
 - [x] **Phase 07.1: Operability and UX (rc.4)** (INSERTED) - UX review fixes, console user management, guided defaults, Specianic design system, YAML logos/orgs, e2e for every fix (completed 2026-11-28)
+- [ ] **Phase 8: Release 1.x "Certified" (post-1.0)** - OpenID certification filed, external security review with fixes, SAML sign-in tested against real IdPs and experimental flag removed
 
 ## Phase Details
 
@@ -359,6 +360,17 @@ Plans:
 - [x] 07.1-19-PLAN.md — Gate: security map, theme contract, UPGRADING rc.4 + deferred list, just ci, both e2e backends, conformance, 1.0.0-rc.4 + migration pins; owner checkpoint (push + tag) (wave 6)
 - [x] 07.1-20-PLAN.md — Logout ways forward: signed-out page, no prompt without session, Stay signed in back to the app; conformance-safe (wave 3)
 - [x] 07.1-21-PLAN.md — Account safety and readability: no-JS destructive confirmations, account PRG, otpauth, readable sessions, Low items (wave 4)
+
+### Phase 8: Release 1.x "Certified" (post-1.0)
+**Goal**: The shipped 1.0 line earns its external credentials without blocking adoption: certified, externally reviewed, SAML sign-in stable
+**Depends on**: Phase 7 (1.0.0 released)
+**Requirements**: OIDC-23, SEC-08 (review part), SAML stabilisation (Phase 6 Q3)
+**Moved here from Phase 7 by owner decision 2026-11-28** (ship 1.0.0 first; see 07 deferred-items.md)
+**Success Criteria** (what must be TRUE):
+  1. OpenID certification is filed for the target profiles against the public deployment, and the public status is updated
+  2. An external security review (scope docs/SECURITY-REVIEW-SCOPE.md, incl. SAML) is completed and its findings fixed in 1.x releases (gap plans), within the compatibility policy
+  3. SAML sign-in passes the manual real-IdP checklist (e.g. AWS IAM Identity Center, Okta) in addition to the CI interop suite, and the experimental flag is removed (owner decision)
+**Plans**: 07-24, 07-25 (+ review gap plans), 07-26 carried over from Phase 7 (plan files stay in the Phase 7 directory)
 
 ## Progress
 

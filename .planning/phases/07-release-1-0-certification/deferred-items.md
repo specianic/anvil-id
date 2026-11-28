@@ -27,3 +27,15 @@ Items found during execution, dispositioned at the 07-23 gate.
 - (07-23) Owner decisions 2026-11-27 (verbatim): PBKDF2 work cap: "keep". Native headless server-side session row: "accept".
 - (07-23) Owner authorization 2026-11-27, Q9 waiver: "skip" (in answer to: tag v0.3.0/v0.4.0/v1.0.0-beta.1 in order first, or skip the old tags and tag only v1.0.0-rc.1). Tag v1.0.0-rc.1 on gate commit ab40031.
 - (quick 2026-11-27) Link confirmation for password-less accounts fixed (41fe08b tests, 805cb62 fix): confirm via an already-linked provider of the candidate, or an emailed code; guidance when no method exists; specific flow_expired message. No e2e spec (manual checklist §6).
+
+## Owner decisions 2026-11-28 (after rc.4): ship 1.0.0 now
+
+- On why certification/review/SAML gate 1.0: "maybe we release final and after taht we pursue the items, would that be ab prbolem?" — then, to "1.0.0 now with the docs fixes?": "yes".
+- SAML identity provider (AnvilID issuing SAML): "if is planned for the future we do in thed future" — stays in 2.0 per PRD; no new phase now.
+- Docs site: "Enable Pages now" (enabled 2026-11-28, build_type workflow, https://specianic.github.io/anvil-id/).
+- Untagged 0.3.0 / 0.4.0 / 1.0.0-beta.1: "Skip them" (Q9 waiver extended to 1.0.0).
+- Consequence: 07-24 (OpenID certification), 07-25 (external security review + gap plans) and 07-26 (SAML flag
+  decision + real-IdP checklist) move to Phase 8 (post-1.0, 1.x). 1.0.0 ships with SAML sign-in experimental
+  (outside the stability promise per docs/COMPATIBILITY.md); public docs say certification "planned" and the external
+  review "planned" — no certification or review claim. OIDC-23 stays unticked; SEC-08 ticked for the published
+  policy only if its wording does not require the review.
