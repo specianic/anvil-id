@@ -16888,7 +16888,7 @@
           },
           "version": {
             "type": "string",
-            "description": "Version of the running `anvilid` binary (e.g. `1.0.0`)."
+            "description": "Version of the running `anvilid` binary (semantic version, `MAJOR.MINOR.PATCH`)."
           }
         }
       },

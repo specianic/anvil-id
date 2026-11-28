@@ -3170,7 +3170,7 @@ export interface components {
              *     settings of their own send email only when it is.
              */
             smtp_configured: boolean;
-            /** @description Version of the running `anvilid` binary (e.g. `1.0.0`). */
+            /** @description Version of the running `anvilid` binary (semantic version, `MAJOR.MINOR.PATCH`). */
             version: string;
         };
         /**

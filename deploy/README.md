@@ -16,7 +16,7 @@ shell). The binary is `/usr/local/bin/anvilid`; `anvilid healthcheck` is the ima
 ## Zero config
 
 ```sh
-docker run -p 8080:8080 -v anvilid-data:/data ghcr.io/specianic/anvil-id:0.4.0
+docker run -p 8080:8080 -v anvilid-data:/data ghcr.io/specianic/anvil-id:1.0.0
 ```
 
 The setup URL for the first administrator is printed in the logs.

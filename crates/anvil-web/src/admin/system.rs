@@ -31,7 +31,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 /// Facts about the running installation.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SystemInfo {
-    /// Version of the running `anvilid` binary (e.g. `1.0.0`).
+    /// Version of the running `anvilid` binary (semantic version, `MAJOR.MINOR.PATCH`).
     pub version: String,
     /// Whether the installation SMTP transport (`smtp_url`) is configured. Tenants without SMTP
     /// settings of their own send email only when it is.
