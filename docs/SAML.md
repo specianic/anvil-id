@@ -25,7 +25,7 @@ exactly the code this feature adds: the XML parser, canonicalisation, the signat
 and the logic that decides which element was signed. AnvilID uses a pure-Rust stack for this
 (below), and its own SAML layer is new. The attack corpus described below passes in CI, but a
 passing corpus shows that the known attacks fail, not that no unknown one succeeds. SAML stays
-experimental until the Phase 7 external security review and a real-IdP interop run (the
+experimental until the planned external security review (1.x) and a real-IdP interop run (the
 [checklist](#real-idp-interop-checklist-template) at the end) are done. Turn it on only for
 organizations that need it, and prefer OIDC when the IdP offers both.
 
@@ -283,9 +283,9 @@ validity is never judged with `chrono` types. This exception is flagged for the 
 
 ## Decisions
 
-- **Q3: experimental flag.** SAML stays behind `saml_experimental`, off by default, through 1.0,
-  even with the corpus green, until the Phase 7 external security review and a real-IdP interop
-  run.
+- **Q3: experimental flag.** SAML stays behind `saml_experimental`, off by default, in 1.0, even
+  with the corpus green, until the planned external security review and a real-IdP interop run. The
+  flag is removed in a 1.x release only after both.
 - **Q4: IdP-initiated SSO.** Refused in 1.0. Every response must answer a pending request of the
   same browser flow (`InResponseTo`, `RelayState`, binding cookie).
 - Unsigned AuthnRequests: AnvilID holds no SP signing key; the response checks

@@ -8,24 +8,20 @@ We take reports seriously and fix them in the open-source release.
 Security fixes are released for the versions below. Upgrade to a supported version before reporting
 a problem that only affects an unsupported one.
 
-Until 1.0.0 is released:
-
-| Version | Supported |
-| --- | --- |
-| Latest 1.0 prerelease (beta, release candidate) | Yes |
-| 0.4.x | Yes |
-| 0.3.x and earlier | No |
-
-Once 1.0.0 is released (this table replaces the one above at release):
-
 | Version | Supported |
 | --- | --- |
 | 1.0.x | Yes |
 | 1.0 prereleases (beta, release candidate) | No |
 | 0.x | No |
 
+1.0 prereleases and 0.x releases receive no further fixes; upgrade to the latest 1.0.x release
+(see [docs/UPGRADING.md](docs/UPGRADING.md)). SAML 2.0 sign-in is experimental in 1.0 (off by default
+behind `saml_experimental`). Reports about it are welcome and handled under this policy, but it is
+outside the compatibility promise of [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+
 Later minor and major lines will be added to this table with their support window. The compatibility
-and upgrade policy is described in [docs/UPGRADING.md](docs/UPGRADING.md).
+policy is described in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), upgrade notes in
+[docs/UPGRADING.md](docs/UPGRADING.md).
 
 ## Reporting a vulnerability
 
@@ -93,5 +89,5 @@ Out of scope:
 - social engineering and physical attacks.
 
 The threat model and the controls each security test covers are described in
-[docs/THREAT-MODEL.md](docs/THREAT-MODEL.md). The scope of the external security review is in
-[docs/SECURITY-REVIEW-SCOPE.md](docs/SECURITY-REVIEW-SCOPE.md).
+[docs/THREAT-MODEL.md](docs/THREAT-MODEL.md). An external security review is planned for the 1.x
+line; its scope is in [docs/SECURITY-REVIEW-SCOPE.md](docs/SECURITY-REVIEW-SCOPE.md).

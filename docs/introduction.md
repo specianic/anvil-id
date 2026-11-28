@@ -5,6 +5,13 @@ single binary that starts with no configuration (SQLite by default, Postgres for
 provides an OpenID Connect provider, sign-in with passwords, passkeys and TOTP, self-service account
 pages, a management API and an admin console.
 
+This documentation describes AnvilID 1.0. From 1.0.0 on, every public surface changes additively
+only within 1.x ([Compatibility policy](COMPATIBILITY.md)). AnvilID passes the OpenID conformance
+suite in CI for Basic OP, Config OP, Form Post, RP-Initiated Logout and Back-Channel Logout; formal
+OpenID certification is planned ([OpenID certification runbook](CERTIFICATION.md)). An external
+security review is planned ([Security review scope](SECURITY-REVIEW-SCOPE.md)). SAML 2.0 sign-in is
+experimental in 1.0 and off by default ([SAML 2.0 connections](SAML.md)).
+
 The source code, releases and issue tracker live at
 [github.com/specianic/anvil-id](https://github.com/specianic/anvil-id).
 

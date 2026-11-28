@@ -1,9 +1,10 @@
 # External security review: scope and reviewer brief
 
-This document defines the scope of the external security review that has to be completed before
-AnvilID 1.0 (requirement SEC-08, PRD R2 and NFR-SEC-8). It is written for the reviewer and is public.
-It describes surfaces, inputs and process only: it contains no findings, and findings are never
-committed to this repository before their fixes ship (see [Findings handling](#findings-handling)).
+This document defines the scope of the external security review of AnvilID (PRD R2 and NFR-SEC-8).
+**Status: planned for the 1.x line.** The review has not taken place yet; AnvilID 1.0.0 ships
+before it. This document is written for the reviewer and is public. It describes surfaces, inputs
+and process only: it contains no findings, and findings are never committed to this repository
+before their fixes ship (see [Findings handling](#findings-handling)).
 
 The security policy for outside reporters is [SECURITY.md](https://github.com/specianic/anvil-id/blob/main/SECURITY.md). The assets, trust
 boundaries, attacker models and the mapping of controls to tests are in
@@ -11,9 +12,9 @@ boundaries, attacker models and the mapping of controls to tests are in
 
 ## Version to review
 
-**The 1.0.0 release candidate tagged at the 07-23 gate.** Review that tag (source, the released
-archives and the container image built from it). If fixes land during the review, the reviewer is
-told which commits changed which surface.
+**The latest 1.x release when the review starts** (1.0.0 or later). Review that tag (source, the
+released archives and the container image built from it). If fixes land during the review, the
+reviewer is told which commits changed which surface.
 
 Everything in the binary is in scope unless it is listed under [Out of scope](#out-of-scope).
 
@@ -105,8 +106,8 @@ hosted pages.
 
 ### SAML SP (experimental)
 
-SAML stays behind the operator flag `saml_experimental` (off by default) through 1.0. The flag is
-removed only after this review and the real-IdP interop checklist in [SAML.md](SAML.md); the review
+SAML stays behind the operator flag `saml_experimental` (off by default) in 1.0. The flag is
+removed in a 1.x release only after this review and the real-IdP interop checklist in [SAML.md](SAML.md); the review
 result is an input to that owner decision.
 
 - The D4 signature-wrapping corpus (`security_saml.rs`, 67 cases in nine groups) and whether it is
@@ -289,5 +290,5 @@ These are documented design decisions for 1.0:
   fix ships in a release.
 - Fixes are released as described in [SECURITY.md](https://github.com/specianic/anvil-id/blob/main/SECURITY.md): a patch release, the published
   advisory and a CVE where applicable.
-- After release, the repository gets only a public summary: the review completion date, the number
-  of findings and the versions that fixed them.
+- After the fixes are released, the repository gets only a public summary: the review completion
+  date, the number of findings and the versions that fixed them.

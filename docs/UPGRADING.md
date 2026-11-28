@@ -5,6 +5,18 @@ AnvilID migrates its database automatically when `anvilid serve` starts (turn th
 database and the key-encryption key (KEK) before every upgrade; a downgrade means restoring that
 backup.
 
+**Upgrading to 1.0.0:**
+
+- From **1.0.0-rc.4**: see [1.0.0-rc.4 to 1.0.0](#100-rc4-to-100). Nothing in the database changes.
+- From an earlier **1.0 prerelease**: follow [1.0.0-beta.1 to 1.0](#100-beta1-to-10) (if you ran
+  beta.1) and [1.0.0-rc.3 to 1.0.0-rc.4](#100-rc3-to-100-rc4).
+- From **0.2.0** (or 0.1.0): 0.3 and 0.4 were never published as releases, so you go straight to
+  1.0.0. Read [0.2 to 0.3](#02-to-03), [0.3 to 0.4](#03-to-04), [0.4 to 1.0](#04-to-10) and
+  [1.0.0-rc.3 to 1.0.0-rc.4](#100-rc3-to-100-rc4) for what changes. On first start 1.0.0 applies
+  all their migrations in order, automatically. The CI upgrade tests build a populated 0.1 and 0.2
+  database on each backend and migrate it to the 1.0 schema. Back up first, and stop every old node
+  before you start a 1.0.0 node.
+
 ## 0.1 to 0.2
 
 The upgrade is automatic and keeps all data. Users, password hashes, clients, signing keys,
@@ -438,9 +450,9 @@ unknown claims should allow them before you turn on organizations for their clie
 ### Limitations in 1.0
 
 - SAML 2.0 is experimental and off by default; IdP-initiated SSO, encrypted assertions and Single
-  Logout are not supported. Whether SAML leaves experimental status in 1.0 is an open owner
-  decision, taken after the external security review and the real-IdP interop checklist
-  ([SAML.md](SAML.md)). Until then, treat it as experimental.
+  Logout are not supported. SAML stays experimental in 1.0.0 and is outside the compatibility
+  promise. It can leave experimental status in a 1.x release, after the planned external security
+  review and the real-IdP interop checklist ([SAML.md](SAML.md)).
 - Tenant-restricted system administrators (system roles limited to some tenants) are deferred to
   a later 1.x release. They need a second administrator principal shape that every tenant-level
   and installation-level route would have to check. That is security-sensitive surface which
@@ -636,3 +648,20 @@ These four Low findings of the rc.4 review are deliberately not fixed in rc.4:
 - **C-L7 grace period**: rotating a client secret has no grace period, because that needs
   dual-secret support on the server. The console warns that the old secret stops working
   immediately.
+
+## 1.0.0-rc.4 to 1.0.0
+
+1.0.0 is the same code as 1.0.0-rc.4. Only the documentation and the version number changed.
+
+- **No migrations.** There is no new migration on either backend; `0011_release_1_0_rc4` (SQLite)
+  and `0009_release_1_0_rc4` (Postgres) remain the newest. A database that rc.4 migrated is already
+  at the 1.0.0 schema. Back up first anyway, as for every upgrade.
+- **No configuration, API or behaviour changes.** The management API and headless flow API are the
+  rc.4 documents, and the 1.0 baselines of the compatibility policy
+  ([COMPATIBILITY.md](COMPATIBILITY.md)) apply from now on.
+- **Support:** 1.0 prereleases receive no further fixes ([SECURITY.md](https://github.com/specianic/anvil-id/blob/main/SECURITY.md)).
+- SAML 2.0 sign-in stays experimental, as described in [Limitations in 1.0](#limitations-in-10).
+  OpenID certification and an external security review are planned for the 1.x line.
+
+The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
+[Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.0.0.

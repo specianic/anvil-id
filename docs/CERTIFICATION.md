@@ -5,6 +5,10 @@ Provider certification of five profiles: Basic OP, Config OP, Form Post OP, RP-I
 Back-Channel Logout OP. The submission and everything tied to a legal entity (membership, payment or
 waiver, the declaration) are owner actions. This document does not take those decisions. It lists them.
 
+**Current status:** AnvilID 1.0.0 passes the OpenID conformance suite in CI for Basic OP, Config OP,
+Form Post, RP-Initiated Logout and Back-Channel Logout. Formal OpenID certification is planned for the
+1.x line and has not been filed yet (see [Status](#status)).
+
 The OIDF pages are authoritative for fees, waiver criteria, forms and process. Read them before you
 start, because they change:
 
@@ -23,10 +27,10 @@ start, because they change:
 - **Hosted suite (the certification artefact).** The submission's "Conformance Test Suite Software" field
   refers to `www.certification.openid.net`, so the logs you submit must come from the hosted suite. The
   hosted suite has to reach the deployment over the internet, which means a **publicly reachable HTTPS
-  deployment** of the release candidate.
+  deployment** of the release.
 
-Only start this runbook once the release candidate's CI conformance run is green (07-24 checks the gate
-run's artifact first).
+Only start this runbook once the CI conformance run of the release you certify is green (check the tag
+run's `conformance-results` artifact first).
 
 ## The five plans
 
@@ -73,14 +77,14 @@ Notes:
       is part of the certification record. A different protocol endpoint is a different deployment, so pick
       the hostname you want to certify, or accept that this one is a dedicated certification deployment.
 - [ ] **Deployment name and version** as they will appear in the submission, for example
-      "AnvilID 1.0.0-rc.4" plus the commit. Record it in [Status](#status) after submission.
+      "AnvilID 1.0.0" plus the commit. Record it in [Status](#status) after submission.
 - [ ] **Who signs the Declaration of Conformance** and who is the authorized contact. This is personal data
       that goes into the OIDF form only. It is never committed to this repository.
 
-## 2. Deploy the release candidate on a throwaway public host
+## 2. Deploy the release on a throwaway public host
 
-Use the release candidate (the tag created at the release gate, currently `v1.0.0-rc.4`) from its release
-binary or container image. Do not reuse an existing deployment, its keys or its clients. OIDF publishes
+Use the release you certify (currently `v1.0.0`, or a later 1.x release) from its release binary or
+container image. Do not reuse an existing deployment, its keys or its clients. OIDF publishes
 the full test logs with the certification, and those logs contain client ids, client secrets, tokens and
 the test user's credentials.
 
@@ -105,7 +109,7 @@ continue.
 
 ## 3. Provision it with `setup.sh --public`
 
-From a checkout of the release candidate tag, with Python 3 and curl:
+From a checkout of the release tag, with Python 3 and curl:
 
 ```sh
 umask 077
@@ -135,7 +139,7 @@ anywhere, which is fine because the deployment is thrown away at the end.
 ### Checking the results
 
 - Every module must reach the state **FINISHED**. Warnings are allowed by the OIDF process. Any FAILED
-  module is a bug: fix it in the code, ship a new release candidate and start again. Never submit around a
+  module is a bug: fix it in the code, ship a new release and start again. Never submit around a
   failure.
 - Modules that capture a screenshot with an image placeholder finish with the result **REVIEW**, as in CI.
   Check that each captured page is the expected one (the conformance README's "Browser automation" table
@@ -155,7 +159,7 @@ anywhere, which is fine because the deployment is thrown away at the end.
 
 For each plan, use **"Publish for certification"** on the plan page. This produces one ZIP per plan (the
 logs and the plan configuration). Download the five ZIPs. Before uploading, check that every ZIP is for the
-same deployment and release candidate, and that each plan shows all modules FINISHED.
+same deployment and release, and that each plan shows all modules FINISHED.
 
 ## 6. Submit
 
@@ -182,17 +186,20 @@ The OIDF publishes the submitted logs. Everything in them must stop working:
 - [ ] Take down the host. Release the TLS certificate and the DNS name, or point them elsewhere.
 - [ ] Record the public-safe facts in [Status](#status) below.
 
-## 8. Relation to the 1.0.0 release
+## 8. Relation to later releases
 
-The certification names the deployment and version that ran on the hosted suite (the release candidate).
-If protocol code changes between the release candidate and 1.0.0 (`crates/anvil-core/src/oauth/`,
-`service/{authorize,token,consent,logout}.rs`, `crates/anvil-web/src/protocol/`), the owner decides
-whether to re-run the hosted plans. Record that decision in Status. Do not assume it.
+The certification names the deployment and version that ran on the hosted suite. If protocol code changes
+in a later release (`crates/anvil-core/src/oauth/`, `service/{authorize,token,consent,logout}.rs`,
+`crates/anvil-web/src/protocol/`), the owner decides whether to re-run the hosted plans for it. Record
+that decision in Status. Do not assume it.
 
 ## Status
 
-Filled in by the owner checkpoint (07-24) with public-safe facts only: submission date, the profiles
+Filled in by the owner after submission, with public-safe facts only: submission date, the profiles
 submitted, the deployment name and version as submitted (with its commit), and the certified-list link
 once published. No personal data, contact names, payment details or fees.
 
-- Submission: not yet submitted.
+- CI conformance: the five plans above run in CI on every push to `main` and on every release tag,
+  with the committed expected skips and no failures. 1.0.0 is released from a commit on which they
+  pass.
+- Certification: planned for the 1.x line; not yet submitted.
