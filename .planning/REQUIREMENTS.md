@@ -37,7 +37,7 @@ Source of truth for wording and detail: [docs/PRD.md](../docs/PRD.md) §8–9. I
 - [x] **OIDC-16**: Clients can request audience-bound tokens with resource indicators (RFC 8707) [0.3]
 - [x] **OIDC-17**: Clients can register dynamically (RFC 7591/7592) under an admin policy: disabled / allow-listed / open [0.4]
 - [x] **OIDC-18**: Clients can use pushed authorization requests (RFC 9126) [1.0]
-- [ ] **OIDC-23**: The OpenID conformance suite passes in CI for Basic OP, Config OP, Form Post, RP-Initiated Logout and Back-Channel Logout; certification filed [1.0]
+- [ ] **OIDC-23**: The OpenID conformance suite passes in CI for Basic OP, Config OP, Form Post, RP-Initiated Logout and Back-Channel Logout; certification filed [1.0] (CI conformance part delivered in Phase 7; certification moved to Phase 8 (1.x) by owner decision 2026-11-28)
 - [x] **OIDC-24**: Authorization responses include the `iss` parameter (RFC 9207) [0.1]
 - [x] **OIDC-25**: Authorization responses support `query` and `form_post` response modes [0.2]
 
@@ -113,7 +113,7 @@ Source of truth for wording and detail: [docs/PRD.md](../docs/PRD.md) §8–9. I
 - [x] **SEC-05**: Authentication and token endpoints are rate limited by default
 - [x] **SEC-06**: Release builds contain no test-only behavior
 - [x] **SEC-07**: CI audits dependencies and fuzzes JWT and authorization-request parsers
-- [ ] **SEC-08**: The project publishes a security policy; an external security review is completed before 1.0
+- [ ] **SEC-08**: The project publishes a security policy; an external security review is completed before 1.0 (security policy published in Phase 7; external review moved to Phase 8 (1.x) by owner decision 2026-11-28)
 
 ### Quality (PRD §9.3, §6.3)
 
@@ -192,7 +192,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | OIDC-16 | Phase 4 | Complete |
 | OIDC-17 | Phase 5 | Complete |
 | OIDC-18 | Phase 7 | Complete |
-| OIDC-23 | Phase 7 | Pending (owner: certification submission, 07-24) |
+| OIDC-23 | Phase 8 | Pending: conformance suite green in CI (Phase 7); certification moved to Phase 8 (1.x) by owner decision 2026-11-28 (07-24) |
 | OIDC-24 | Phase 2 | Complete |
 | OIDC-25 | Phase 3 | Complete |
 | AUTH-01 | Phase 2 | Complete |
@@ -247,7 +247,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEC-05 | Phase 3 | Complete |
 | SEC-06 | Phase 2 | Complete |
 | SEC-07 | Phase 2 | Complete |
-| SEC-08 | Phase 7 | Pending (owner: external review + fixes, 07-25) |
+| SEC-08 | Phase 8 | Pending: security policy published (SECURITY.md, Phase 7); external review moved to Phase 8 (1.x) by owner decision 2026-11-28 (07-25) |
 | QUAL-01 | Phase 2 | Complete |
 | QUAL-02 | Phase 2 | Complete |
 | QUAL-03 | Phase 7 | Complete |
@@ -285,4 +285,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-11-25*
-*Last updated: 2026-11-26 at the Phase 5 gate (05-28)*
+*Last updated: 2026-11-28 for 1.0.0 (OIDC-23 and SEC-08 moved to Phase 8 by owner decision)*
