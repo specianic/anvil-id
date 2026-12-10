@@ -1,0 +1,103 @@
+# AnvilID identity provider for GitHub Actions: starts AnvilID in a container on the runner,
+# optionally seeded with clients and users, and hands the job an issuer and an admin client.
+#
+#   steps:
+#     - uses: actions/checkout@v7
+#     - id: secret
+#       run: |
+#         s=$(openssl rand -hex 32)
+#         echo "::add-mask::$s"
+#         echo "EXAMPLE_CLIENT_SECRET=$s" >> "$GITHUB_ENV"
+#     - id: anvilid
+#       uses: specianic/anvil-id@v1.1.0
+#       with:
+#         seed: examples/seed
+#         pass-env: EXAMPLE_CLIENT_SECRET
+#     - run: npm test
+#       env:
+#         OIDC_ISSUER: ${{ steps.anvilid.outputs.issuer }}
+#         ADMIN_CLIENT_ID: ${{ steps.anvilid.outputs.admin-client-id }}
+#         ADMIN_CLIENT_SECRET: ${{ steps.anvilid.outputs.admin-client-secret }}
+#     # Composite actions have no post step. GitHub-hosted runners are discarded after the job;
+#     # on self-hosted runners remove the container yourself:
+#     - if: always()
+#       run: docker rm -f ${{ steps.anvilid.outputs.container-id }}
+#
+# AnvilID listens on 127.0.0.1:<port> only (the development mailbox is never reachable from the
+# network) and its issuer is exactly http://localhost:<port>: point your app at that string.
+# Every ANVILID_* variable of the step environment is passed into the container, so further
+# settings (for example ANVILID_BREACH_CHECK: "off", ANVILID_RATE_LIMIT_ENABLED: "false") go into
+# `env:` of the step. The seed must be readable by the container's nonroot user (a normal
+# checkout is). The work is done by scripts/anvilid-ci-start.sh.
+name: AnvilID identity provider
+description: Run a seeded AnvilID OpenID Connect provider for integration tests, with an admin client and a dev mailbox.
+author: specianic
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  image:
+    description: AnvilID container image.
+    required: false
+    default: ghcr.io/specianic/anvil-id:1.1.0
+  seed:
+    description: Seed file or directory, relative to the workspace (ANVILID_SEED), mounted read-only. Empty = no seed.
+    required: false
+    default: ""
+  port:
+    description: Host port on 127.0.0.1. The issuer is http://localhost:<port>.
+    required: false
+    default: "8080"
+  dev-mailbox:
+    description: Capture outgoing mail in the development mailbox (true or false).
+    required: false
+    default: "true"
+  admin-client-id:
+    description: Client id of the system-tenant admin client (client_credentials, scopes admin:read admin:write). Its secret is generated and masked.
+    required: false
+    default: ci-admin
+  pass-env:
+    description: Further environment variable names to pass into the container (space or comma separated), e.g. secrets referenced by the seed with {env NAME}.
+    required: false
+    default: ""
+  args:
+    description: Arguments after the image (default the image command, serve).
+    required: false
+    default: ""
+
+outputs:
+  issuer:
+    description: Issuer URL (http://localhost:<port>).
+    value: ${{ steps.start.outputs.issuer }}
+  discovery-url:
+    description: OpenID Connect discovery document URL.
+    value: ${{ steps.start.outputs.discovery-url }}
+  admin-client-id:
+    description: Admin client id. Get a token with client_credentials at <issuer>/t/system/token.
+    value: ${{ steps.start.outputs.admin-client-id }}
+  admin-client-secret:
+    description: Admin client secret (masked in logs).
+    value: ${{ steps.start.outputs.admin-client-secret }}
+  mailbox-url:
+    description: Development mailbox URL (<issuer>/dev/mailbox), empty when dev-mailbox is false.
+    value: ${{ steps.start.outputs.mailbox-url }}
+  container-id:
+    description: Container id, for docker logs or docker rm -f.
+    value: ${{ steps.start.outputs.container-id }}
+
+runs:
+  using: composite
+  steps:
+    - id: start
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        ANVILID_CI_IMAGE: ${{ inputs.image }}
+        ANVILID_CI_SEED: ${{ inputs.seed }}
+        ANVILID_CI_PORT: ${{ inputs.port }}
+        ANVILID_CI_DEV_MAILBOX: ${{ inputs.dev-mailbox }}
+        ANVILID_CI_ADMIN_CLIENT_ID: ${{ inputs.admin-client-id }}
+        ANVILID_CI_PASS_ENV: ${{ inputs.pass-env }}
+        ANVILID_CI_ARGS: ${{ inputs.args }}
+      run: "${{ github.action_path }}/scripts/anvilid-ci-start.sh"
