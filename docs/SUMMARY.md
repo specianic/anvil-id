@@ -40,6 +40,7 @@
 - [Operating AnvilID](OPERATIONS.md)
 - [Declarative tenant configuration (YAML)](CONFIG-YAML.md)
 - [OpenID certification runbook](CERTIFICATION.md)
+- [Startup time, image size and idle memory](performance.md)
 
 # Security
 
