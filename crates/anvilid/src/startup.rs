@@ -1,6 +1,7 @@
 //! Server startup: data directory, serve lock and KEK → storage → production adapters →
 //! bootstrap (first start prints the one-time setup URL) → reconciliation (console client,
-//! environment admin client, signing keys for every tenant's enabled algorithms) → the full router.
+//! environment admin client, seed, signing keys for every tenant's enabled algorithms) → the
+//! full router.
 
 use std::sync::Arc;
 
@@ -11,6 +12,8 @@ use anvil_core::ports::{Clock, PasswordHasher, Storage};
 use anvil_core::service::bootstrap::{BootstrapService, InstallResult};
 use anvil_core::service::key_rotation::KeyRotationService;
 use anvil_jose::Kek;
+use anvil_mail::DevMailbox;
+use anvil_mail::mailbox::DEFAULT_CAPACITY;
 use anvil_web::adapters::backchannel::LogoutDeliveryWorker;
 use anvil_web::adapters::dns_txt::HickoryTxtLookup;
 use anvil_web::adapters::webhook::WebhookDeliveryWorker;
@@ -43,6 +46,9 @@ pub struct Started {
     /// logout worker (wired to `AppState::logout_wake` and the state's outbound client), the
     /// webhook delivery worker (same outbound client), and later workers pushed here.
     pub workers: Vec<Box<dyn BackgroundWorker>>,
+    /// The development mailbox (only with `dev_mailbox`): the same instance the web layer
+    /// reads; `serve` hands it to the outbox worker as its transport.
+    pub dev_mailbox: Option<Arc<DevMailbox>>,
 }
 
 impl BackgroundWorker for WebhookDeliveryWorker {
@@ -183,6 +189,38 @@ pub async fn start(cfg: &Config, observability: Observability) -> anyhow::Result
     let hasher = password_hasher()?;
     let policy = PasswordPolicy::default();
 
+    // The one development mailbox (DX-04): the outbox worker delivers into it (instead of SMTP)
+    // and the tenant routes `/dev/mailbox` read it. The configuration refuses it outside a
+    // development public URL.
+    let dev_mailbox = cfg
+        .dev_mailbox
+        .then(|| Arc::new(DevMailbox::new(DEFAULT_CAPACITY, Arc::clone(&clock))));
+    if dev_mailbox.is_some() {
+        tracing::warn!(
+            "dev mailbox enabled at {}/dev/mailbox: outgoing email is captured, not sent",
+            cfg.public_url.as_str().trim_end_matches('/')
+        );
+    }
+
+    // `AppConfig::new` supplies defaults for the fields not set here. Built before seeding so
+    // the seed's services use the same outbound client as the server (no second client).
+    let mut app_config = AppConfig::new(cfg.public_url.clone());
+    app_config.theme_dir = cfg.theme_dir.clone();
+    app_config.password_policy = policy;
+    app_config.insecure_http = cfg.insecure_http;
+    // SMTP or the dev mailbox: the one installation-mail rule (email codes need it).
+    app_config.installation_smtp = cfg.installation_mail();
+    app_config.dev_mailbox = dev_mailbox.clone();
+    app_config.trusted_proxies = cfg.trusted_proxies.clone();
+    app_config.rate_limits = cfg.rate_limits.clone();
+    app_config.metrics = observability.metrics.filter(|_| cfg.metrics_on_main_port);
+    app_config.trace_context = observability.trace_context;
+    app_config.saml_experimental = cfg.saml_experimental;
+    app_config.domain_verification_resolvers = cfg.domain_verification_resolvers.clone();
+    // Shown to console administrators only (`GET /api/admin/v1/system/info`).
+    app_config.server_version = Some(env!("CARGO_PKG_VERSION").to_owned());
+    let outbound = outbound_client(cfg, &mut app_config)?;
+
     let bootstrap = BootstrapService {
         storage: Arc::clone(&storage),
         clock: Arc::clone(&clock),
@@ -209,6 +247,12 @@ pub async fn start(cfg: &Config, observability: Observability) -> anyhow::Result
     if let Some(source) = &cfg.admin_client {
         crate::admin_client::ensure(&bootstrap, source).await?;
     }
+    // Seed on start (DX-01): before the signing keys, so seeded tenants get a key for every
+    // enabled algorithm below; any failure stops startup before the listener binds.
+    if let Some(path) = &cfg.seed {
+        let items = crate::seed::load(path).context("seed failed")?;
+        run_seed(cfg, &storage, &kek, &clock, &outbound, &hasher, items).await?;
+    }
     let rotation = KeyRotationService {
         storage: Arc::clone(&storage),
         kek: Arc::clone(&kek),
@@ -220,21 +264,6 @@ pub async fn start(cfg: &Config, observability: Observability) -> anyhow::Result
         tracing::info!(keys = generated, "generated missing signing keys");
     }
 
-    // `AppConfig::new` supplies defaults for the fields not set here.
-    let mut app_config = AppConfig::new(cfg.public_url.clone());
-    app_config.theme_dir = cfg.theme_dir.clone();
-    app_config.password_policy = policy;
-    app_config.insecure_http = cfg.insecure_http;
-    app_config.installation_smtp = cfg.smtp_url.is_some();
-    app_config.trusted_proxies = cfg.trusted_proxies.clone();
-    app_config.rate_limits = cfg.rate_limits.clone();
-    app_config.metrics = observability.metrics.filter(|_| cfg.metrics_on_main_port);
-    app_config.trace_context = observability.trace_context;
-    app_config.saml_experimental = cfg.saml_experimental;
-    app_config.domain_verification_resolvers = cfg.domain_verification_resolvers.clone();
-    // Shown to console administrators only (`GET /api/admin/v1/system/info`).
-    app_config.server_version = Some(env!("CARGO_PKG_VERSION").to_owned());
-    let outbound = outbound_client(cfg, &mut app_config)?;
     let domain_txt = HickoryTxtLookup::new(&cfg.domain_verification_resolvers)
         .context("invalid configuration: domain_verification_resolvers")?;
     let deps = AppDeps {
@@ -277,7 +306,49 @@ pub async fn start(cfg: &Config, observability: Observability) -> anyhow::Result
         lock,
         state,
         workers,
+        dev_mailbox,
     })
+}
+
+/// Applies seed items on the server's opened storage with its KEK, clock, outbound client and
+/// password hasher (the CLI's `ConfigService` builder and import service; no second wiring).
+/// Logs one summary line. Errors carry the context "seed failed".
+pub(crate) async fn run_seed(
+    cfg: &Config,
+    storage: &Arc<dyn Storage>,
+    kek: &Arc<Kek>,
+    clock: &Arc<dyn Clock>,
+    outbound: &Arc<OutboundClient>,
+    hasher: &Arc<dyn PasswordHasher>,
+    items: Vec<crate::seed::SeedItem>,
+) -> anyhow::Result<()> {
+    let config_service = crate::tenant_config::config_service(
+        cfg,
+        Arc::clone(storage),
+        Arc::clone(kek),
+        Arc::clone(clock),
+        Arc::clone(outbound),
+    )
+    .context("seed failed")?;
+    let importer = crate::users_import::import_service(
+        cfg,
+        Arc::clone(storage),
+        Arc::clone(hasher),
+        Arc::clone(clock),
+    );
+    let node_id = format!("node-{}", uuid::Uuid::now_v7().simple());
+    let ctx = crate::seed::SeedContext {
+        config_service: &config_service,
+        importer: &importer,
+        storage: storage.as_ref(),
+        clock: clock.as_ref(),
+        node_id: &node_id,
+    };
+    let report = crate::seed::apply(&ctx, items)
+        .await
+        .context("seed failed")?;
+    tracing::info!("{report}");
+    Ok(())
 }
 
 /// The SSRF-guarded outbound client from the installation config: the one place that turns

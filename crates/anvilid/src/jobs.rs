@@ -11,7 +11,8 @@
 //!   [`spawn_workers`], the one way a long-running worker is spawned:
 //!   - the outbox worker runs on every node (rows are claimed individually). It always runs:
 //!     tenants with their own SMTP settings get mail even when the installation SMTP
-//!     (`smtp_url`) is not configured;
+//!     (`smtp_url`) is not configured. With `dev_mailbox` the development mailbox is both its
+//!     installation transport and its tenant transport factory (nothing is sent);
 //!   - the back-channel logout worker runs on every node. No job lease is needed: each delivery
 //!     row is leased when claimed, so nodes never deliver the same row twice. Logouts wake it
 //!     immediately; otherwise it polls. Startup hands it over in `Started::workers`, where later
@@ -36,8 +37,10 @@ use anvil_core::service::domain_recheck::{
 };
 use anvil_core::service::key_rotation::{KeyRotationService, RotationPolicy};
 use anvil_jose::Kek;
-use anvil_mail::worker::SmtpTransportFactory;
-use anvil_mail::{EmailRenderer, MailTransport, OutboxWorker, SmtpTransport, StorageOutbox};
+use anvil_mail::worker::{SmtpTransportFactory, TransportFactory};
+use anvil_mail::{
+    DevMailbox, EmailRenderer, MailTransport, OutboxWorker, SmtpTransport, StorageOutbox,
+};
 use anvil_web::adapters::backchannel::LogoutDeliveryWorker;
 use anvil_web::observability::JOBS_RUNS_TOTAL;
 use anyhow::Context;
@@ -90,6 +93,9 @@ pub struct JobsConfig {
     /// The DNS TXT lookup of domain verification (the web layer's `AppState::domain_txt_arc`,
     /// built from `domain_verification_resolvers`), used by the domain re-check job.
     pub domain_txt: Arc<dyn DomainTxtLookup>,
+    /// The development mailbox (`dev_mailbox`; startup's single instance). When set it is both
+    /// the installation transport and the tenant transport factory: no mail leaves the process.
+    pub dev_mailbox: Option<Arc<DevMailbox>>,
 }
 
 /// A future a worker runs on (boxed, owned).
@@ -433,18 +439,34 @@ pub fn spawn(
         shutdown,
     );
 
-    let transport: Option<Arc<dyn MailTransport>> = match &cfg.smtp_url {
-        Some(url) => Some(Arc::new(
-            SmtpTransport::from_url(url.expose_secret(), &cfg.smtp_from).context("smtp_url")?,
-        )),
-        None => {
-            tracing::warn!(
-                "installation SMTP is not configured (smtp_url): only tenants with their own SMTP \
-                 settings can receive mail; other emails fail and are retried with backoff"
-            );
-            None
-        }
-    };
+    let (transport, transports): (Option<Arc<dyn MailTransport>>, Arc<dyn TransportFactory>) =
+        match (&cfg.dev_mailbox, &cfg.smtp_url) {
+            (Some(mailbox), smtp) => {
+                if smtp.is_some() {
+                    tracing::warn!(
+                        "dev mailbox replaces SMTP delivery: smtp_url and tenant SMTP settings \
+                         are not used while dev_mailbox is on"
+                    );
+                }
+                let mailbox = DevMailbox::clone(mailbox);
+                (Some(Arc::new(mailbox.clone())), Arc::new(mailbox))
+            }
+            (None, Some(url)) => (
+                Some(Arc::new(
+                    SmtpTransport::from_url(url.expose_secret(), &cfg.smtp_from)
+                        .context("smtp_url")?,
+                )),
+                Arc::new(SmtpTransportFactory::new(Arc::clone(kek))),
+            ),
+            (None, None) => {
+                tracing::warn!(
+                    "installation SMTP is not configured (smtp_url): only tenants with their own \
+                     SMTP settings can receive mail; other emails fail and are retried with \
+                     backoff"
+                );
+                (None, Arc::new(SmtpTransportFactory::new(Arc::clone(kek))))
+            }
+        };
     let renderer = match &cfg.theme_dir {
         Some(dir) => EmailRenderer::with_theme_dir(dir),
         None => EmailRenderer::embedded(),
@@ -452,7 +474,7 @@ pub fn spawn(
     let worker = OutboxWorker {
         source: Arc::new(StorageOutbox(Arc::clone(storage))),
         transport,
-        transports: Arc::new(SmtpTransportFactory::new(Arc::clone(kek))),
+        transports,
         renderer,
         clock: Arc::clone(clock),
         from: cfg.smtp_from.clone(),

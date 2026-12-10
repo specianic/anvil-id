@@ -379,6 +379,7 @@ async fn serve(cfg: &Config) -> anyhow::Result<()> {
         rotation: cfg.rotation,
         audit_retention: cfg.audit_retention,
         domain_txt: started.state.domain_txt_arc(),
+        dev_mailbox: started.dev_mailbox.clone(),
     };
     let mut jobs = jobs::spawn(
         &jobs_config,

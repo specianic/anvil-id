@@ -1,0 +1,85 @@
+# AnvilID example seed (kind TenantConfig, version 1) for tenant `default`.
+#
+# Shared by the framework examples under examples/, the CI example matrix and the GitHub Action
+# tests. Apply it on start with ANVILID_SEED=examples/seed (see README.md next to this file).
+#
+# Every client is a confidential web app with its secret taken from the environment variable
+# EXAMPLE_CLIENT_SECRET (never commit a secret here). Redirect URIs are exact localhost URLs.
+version: 1
+kind: TenantConfig
+tenant:
+  slug: default
+  display_name: Default
+clients:
+  - client_id: example-express
+    name: Express example
+    client_type: confidential
+    application_type: web
+    auth_method: client_secret_basic
+    secret: {env: EXAMPLE_CLIENT_SECRET}
+    redirect_uris: [http://localhost:3000/callback]
+    post_logout_redirect_uris: [http://localhost:3000/, http://localhost:3000/logged-out]
+    grant_types: [authorization_code, refresh_token]
+    scopes: [openid, profile, email, offline_access]
+    require_pkce: true
+    consent_mode: skip_first_party
+  - client_id: example-nextjs
+    name: Next.js example
+    client_type: confidential
+    application_type: web
+    auth_method: client_secret_basic
+    secret: {env: EXAMPLE_CLIENT_SECRET}
+    redirect_uris: [http://localhost:3000/api/auth/callback/anvilid]
+    post_logout_redirect_uris: [http://localhost:3000/]
+    grant_types: [authorization_code, refresh_token]
+    scopes: [openid, profile, email, offline_access]
+    require_pkce: true
+    consent_mode: skip_first_party
+  - client_id: example-spring
+    name: Spring Boot example
+    client_type: confidential
+    application_type: web
+    auth_method: client_secret_basic
+    secret: {env: EXAMPLE_CLIENT_SECRET}
+    redirect_uris: [http://localhost:8081/login/oauth2/code/anvilid]
+    post_logout_redirect_uris: [http://localhost:8081/]
+    grant_types: [authorization_code, refresh_token]
+    scopes: [openid, profile, email, offline_access]
+    require_pkce: true
+    consent_mode: skip_first_party
+  - client_id: example-fastapi
+    name: FastAPI example
+    client_type: confidential
+    application_type: web
+    auth_method: client_secret_basic
+    secret: {env: EXAMPLE_CLIENT_SECRET}
+    redirect_uris: [http://localhost:8000/callback]
+    post_logout_redirect_uris: [http://localhost:8000/]
+    grant_types: [authorization_code, refresh_token]
+    scopes: [openid, profile, email, offline_access]
+    require_pkce: true
+    consent_mode: skip_first_party
+  - client_id: example-go
+    name: Go example
+    client_type: confidential
+    application_type: web
+    auth_method: client_secret_basic
+    secret: {env: EXAMPLE_CLIENT_SECRET}
+    redirect_uris: [http://localhost:8082/callback]
+    post_logout_redirect_uris: [http://localhost:8082/]
+    grant_types: [authorization_code, refresh_token]
+    scopes: [openid, profile, email, offline_access]
+    require_pkce: true
+    consent_mode: skip_first_party
+  - client_id: example-rust
+    name: Rust example
+    client_type: confidential
+    application_type: web
+    auth_method: client_secret_basic
+    secret: {env: EXAMPLE_CLIENT_SECRET}
+    redirect_uris: [http://localhost:8083/callback]
+    post_logout_redirect_uris: [http://localhost:8083/]
+    grant_types: [authorization_code, refresh_token]
+    scopes: [openid, profile, email, offline_access]
+    require_pkce: true
+    consent_mode: skip_first_party

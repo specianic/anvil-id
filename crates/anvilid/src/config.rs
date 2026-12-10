@@ -933,7 +933,6 @@ pub struct Config {
     /// Explicit DNS resolvers for domain verification; empty = system configuration.
     pub domain_verification_resolvers: Vec<SocketAddr>,
     /// Tenant configuration document or directory applied on start.
-    #[allow(dead_code, reason = "read by startup seeding (plan 09-08)")]
     pub seed: Option<PathBuf>,
     /// Development mailbox instead of SMTP delivery (only with a development public URL).
     pub dev_mailbox: bool,
