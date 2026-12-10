@@ -651,7 +651,13 @@ export function ConnectionForm({
               : "Filled from the display name. Lowercase letters, digits and '-'. Part of the redirect URI; cannot change later."
           }
           value={values.slug}
-          onChange={(e) => slugFill.setSlug(e.target.value)}
+          onChange={(e) => {
+            // Update the form value in the same event: the effect that copies slugFill.slug runs a
+            // render later, and a controlled input showing the stale value meanwhile lets the next
+            // keystroke (or a clear-then-type) append to it.
+            set("slug", e.target.value);
+            slugFill.setSlug(e.target.value);
+          }}
           errors={errors.slug}
         />
         {showEnabled && (
