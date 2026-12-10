@@ -15,7 +15,12 @@
 //!   survives an AnvilID-to-AnvilID migration (decision Q11). A used id is `id_conflict`; any
 //!   other id format is `invalid_record` (keep non-UUID source ids in a custom attribute);
 //! - `password`: optional imported hash, the `policy::password_import::ImportPassword` shapes,
-//!   converted once into the stored encoding (`convert_import`).
+//!   converted once into the stored encoding (`convert_import`). The `plaintext` scheme (test
+//!   fixtures) is accepted only when [`UserImportService::plaintext_allowed`] is set (a
+//!   development public URL), else `plaintext_not_allowed`; it must satisfy the default password
+//!   policy (`weak_parameters` otherwise) and is hashed with the one password hasher. If the
+//!   user's stored hash already verifies the password, the stored hash is kept (verify before
+//!   hash), so re-importing the same record reports `unchanged`.
 //!
 //! # Outcomes
 //!
@@ -61,9 +66,10 @@ use crate::model::{
     UserStatus, UserUpdate, normalize_email,
 };
 use crate::policy::password_import::{
-    HashPolicyError, ImportPassword, convert_import, parse_import_value,
+    HashPolicyError, ImportPassword, PlaintextPassword, convert_import, parse_import_value,
 };
-use crate::ports::{AttributeSchemaCheck, Storage, StorageError};
+use crate::policy::{PasswordPolicy, check_password};
+use crate::ports::{AttributeSchemaCheck, PasswordHasher, Storage, StorageError};
 use crate::service::attribute::{WriteMode, plan_values};
 use crate::service::audit::AuditService;
 
@@ -160,6 +166,8 @@ pub enum RejectReason {
     RefusedVariant,
     UnknownProfile,
     IdConflict,
+    /// A `plaintext` password outside a development public URL.
+    PlaintextNotAllowed,
 }
 
 impl RejectReason {
@@ -174,6 +182,7 @@ impl RejectReason {
             Self::RefusedVariant => "refused_variant",
             Self::UnknownProfile => "unknown_profile",
             Self::IdConflict => "id_conflict",
+            Self::PlaintextNotAllowed => "plaintext_not_allowed",
         }
     }
 }
@@ -185,7 +194,8 @@ impl From<HashPolicyError> for RejectReason {
             HashPolicyError::WeakParameters => Self::WeakParameters,
             HashPolicyError::OverCap => Self::OverCap,
             HashPolicyError::RefusedVariant => Self::RefusedVariant,
-            HashPolicyError::Malformed => Self::InvalidRecord,
+            // `plaintext` is handled before conversion; reaching here is a malformed input.
+            HashPolicyError::Malformed | HashPolicyError::Plaintext => Self::InvalidRecord,
         }
     }
 }
@@ -348,6 +358,8 @@ struct Validated {
     id: Option<Uuid>,
     /// The converted stored hash (never logged) and its weak flag.
     stored: Option<(String, bool)>,
+    /// A `plaintext` password (allowed and policy-checked), hashed or verified in `apply`.
+    plaintext: Option<PlaintextPassword>,
 }
 
 /// Parses and validates one line without storage access, except for the Firebase profile
@@ -356,6 +368,7 @@ fn validate(
     raw: &RawRecord,
     definitions: &[AttributeDefinition],
     check: &dyn AttributeSchemaCheck,
+    plaintext_allowed: bool,
 ) -> Result<(Validated, Option<Uuid>), RejectReason> {
     if raw.text.len() > MAX_RECORD_BYTES {
         return Err(RejectReason::InvalidRecord);
@@ -383,17 +396,26 @@ fn validate(
         check,
     )
     .map_err(|_| RejectReason::InvalidRecord)?;
-    let (stored, profile) = match record.password.take() {
-        None | Some(Value::Null) => (None, None),
-        Some(v) => {
-            let input = parse_import_value(v)?;
-            let profile = match &input {
-                ImportPassword::FirebaseScrypt { profile, .. } => Some(*profile),
-                _ => None,
-            };
-            let converted = convert_import(&input)?;
-            (Some((converted.stored, converted.weak)), profile)
-        }
+    let (stored, plaintext, profile) = match record.password.take() {
+        None | Some(Value::Null) => (None, None, None),
+        Some(v) => match parse_import_value(v)? {
+            ImportPassword::Plaintext { password } => {
+                if !plaintext_allowed {
+                    return Err(RejectReason::PlaintextNotAllowed);
+                }
+                check_password(&PasswordPolicy::default(), password.expose())
+                    .map_err(|_| RejectReason::WeakParameters)?;
+                (None, Some(password), None)
+            }
+            input => {
+                let profile = match &input {
+                    ImportPassword::FirebaseScrypt { profile, .. } => Some(*profile),
+                    _ => None,
+                };
+                let converted = convert_import(&input)?;
+                (Some((converted.stored, converted.weak)), None, profile)
+            }
+        },
     };
     Ok((
         Validated {
@@ -401,6 +423,7 @@ fn validate(
             email,
             id,
             stored,
+            plaintext,
         },
         profile,
     ))
@@ -416,11 +439,36 @@ fn rejected(line: usize, reason: RejectReason) -> RecordOutcome {
     }
 }
 
+/// The stored hash for a `plaintext` password: the current one if it already verifies the
+/// password (verify before hash, so a re-import is `unchanged`), else a fresh hash from the one
+/// password hasher. A verification error (e.g. a legacy hash that needs a profile) counts as no
+/// match, except an overloaded hasher, which is passed on.
+async fn plaintext_hash(
+    hasher: &dyn PasswordHasher,
+    password: &PlaintextPassword,
+    current: Option<&str>,
+) -> Result<String, CoreError> {
+    if let Some(phc) = current {
+        match hasher.verify(Some(phc), password.expose(), None).await {
+            Ok(c) if c.valid => return Ok(phc.to_owned()),
+            Ok(_) => {}
+            Err(CoreError::Overloaded) => return Err(CoreError::Overloaded),
+            Err(_) => {}
+        }
+    }
+    hasher.hash(password.expose()).await
+}
+
 /// The user import service (one implementation for the admin API and the CLI).
 pub struct UserImportService {
     pub storage: Arc<dyn Storage>,
     pub clock: Arc<dyn Clock>,
     pub check: Arc<dyn AttributeSchemaCheck>,
+    /// The one password hasher (Argon2id), used for `plaintext` passwords only.
+    pub hasher: Arc<dyn PasswordHasher>,
+    /// Accept `plaintext` passwords. Set from `PublicUrl::is_dev_mode()`, the one
+    /// development-URL rule; never from a separate flag.
+    pub plaintext_allowed: bool,
 }
 
 impl UserImportService {
@@ -448,7 +496,12 @@ impl UserImportService {
         let mut counts = ImportCounts::default();
 
         for raw in &req.records {
-            let outcome = match validate(raw, &definitions, self.check.as_ref()) {
+            let outcome = match validate(
+                raw,
+                &definitions,
+                self.check.as_ref(),
+                self.plaintext_allowed,
+            ) {
                 Err(reason) => rejected(raw.line, reason),
                 Ok((v, profile)) => {
                     let profile_ok = match profile {
@@ -522,7 +575,7 @@ impl UserImportService {
         &self,
         tenant: TenantId,
         line: usize,
-        v: Validated,
+        mut v: Validated,
         definitions: &[AttributeDefinition],
         req: &ImportRequest<'_>,
     ) -> Result<RecordOutcome, CoreError> {
@@ -544,6 +597,12 @@ impl UserImportService {
                     weak,
                 });
             }
+            if let Some(pw) = v.plaintext.take() {
+                v.stored = Some((
+                    plaintext_hash(self.hasher.as_ref(), &pw, None).await?,
+                    false,
+                ));
+            }
             return self.create(tenant, line, v, weak, req).await;
         };
 
@@ -561,11 +620,18 @@ impl UserImportService {
             .filter(|(k, _)| definitions.iter().any(|d| &d.name == *k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        let stored_phc = if v.stored.is_some() {
+        let stored_phc = if v.stored.is_some() || v.plaintext.is_some() {
             Some(users.password(tenant, user.id).await?.map(|c| c.phc))
         } else {
             None
         };
+        if let Some(pw) = v.plaintext.take() {
+            let current = stored_phc.as_ref().and_then(Option::as_deref);
+            v.stored = Some((
+                plaintext_hash(self.hasher.as_ref(), &pw, current).await?,
+                false,
+            ));
+        }
         let theirs = content_hash(&Content {
             email: &user.email,
             email_verified: user.email_verified,
@@ -786,7 +852,7 @@ mod tests {
     }
 
     fn reason(text: &str) -> RejectReason {
-        match validate(&raw(text), &[], &AnyValue) {
+        match validate(&raw(text), &[], &AnyValue, false) {
             Err(r) => r,
             Ok(_) => panic!("expected a rejection for {text}"),
         }
@@ -864,7 +930,7 @@ mod tests {
         let text = format!(
             r#"{{"email":" Alice@Example.com ","email_verified":true,"id":"{id}","password":{{"scheme":"bcrypt","hash":"{BCRYPT}"}}}}"#
         );
-        let (v, profile) = validate(&raw(&text), &[], &AnyValue).unwrap();
+        let (v, profile) = validate(&raw(&text), &[], &AnyValue, false).unwrap();
         assert_eq!(v.email, "alice@example.com");
         assert_eq!(v.id, Some(Uuid::parse_str(id).unwrap()));
         assert!(profile.is_none());
@@ -880,7 +946,7 @@ mod tests {
     #[test]
     fn firebase_record_names_its_profile() {
         let text = r#"{"email":"f@example.com","password":{"scheme":"firebase_scrypt","profile":"0b9a6b7e-1c2d-4e3f-8a9b-0c1d2e3f4a5b","salt":{"base64":"42xEC+ixf3L2lw=="},"hash":{"base64":"lSrfV15cpx95/sZS2W9c9Kp6i/LVgQNDNC/qzrCnh1SAyZvqmZqAjTdn3aoItz+VHjoZilo78198JAdRuid5lQ=="}}}"#;
-        let (_, profile) = validate(&raw(text), &[], &AnyValue).unwrap();
+        let (_, profile) = validate(&raw(text), &[], &AnyValue, false).unwrap();
         assert_eq!(
             profile,
             Some(Uuid::parse_str("0b9a6b7e-1c2d-4e3f-8a9b-0c1d2e3f4a5b").unwrap())
@@ -950,6 +1016,132 @@ mod tests {
         assert!(json.contains(r#""reason":"over_cap""#), "{json}");
         assert!(json.contains(r#""weak":1"#), "{json}");
         assert!(!json.contains('$'), "{json}");
+    }
+
+    /// Test double: "hashes" to `fake$<n>$<sha256 of the password>` with a per-call counter
+    /// standing in for the salt, so two hashes of one password differ like real PHC strings.
+    #[derive(Default)]
+    struct FakeHasher {
+        hashed: std::sync::atomic::AtomicUsize,
+    }
+
+    fn digest_hex(pw: &str) -> String {
+        sha256(pw.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    #[async_trait::async_trait]
+    impl PasswordHasher for FakeHasher {
+        async fn hash(&self, password: &str) -> Result<String, CoreError> {
+            let n = self
+                .hashed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(format!("fake${n}${}", digest_hex(password)))
+        }
+        async fn verify(
+            &self,
+            phc: Option<&str>,
+            password: &str,
+            _: Option<&crate::model::HashProfileMaterial>,
+        ) -> Result<crate::ports::PasswordCheck, CoreError> {
+            let valid = phc
+                .and_then(|p| p.rsplit_once('$'))
+                .is_some_and(|(_, d)| d == digest_hex(password));
+            Ok(crate::ports::PasswordCheck {
+                valid,
+                needs_rehash: false,
+            })
+        }
+    }
+
+    const PLAIN: &str = r#"{"email":"dev@example.com","password":{"scheme":"plaintext","password":"correct horse"}}"#;
+
+    #[test]
+    fn plaintext_rejected_outside_dev_mode() {
+        assert_eq!(reason(PLAIN), RejectReason::PlaintextNotAllowed);
+        assert_eq!(
+            RejectReason::PlaintextNotAllowed.as_str(),
+            "plaintext_not_allowed"
+        );
+        let json = serde_json::to_string(&rejected(1, RejectReason::PlaintextNotAllowed)).unwrap();
+        assert!(
+            json.contains(r#""reason":"plaintext_not_allowed""#),
+            "{json}"
+        );
+        assert!(!json.contains("correct horse"), "{json}");
+        // Allowed (development URL): accepted, kept for hashing, nothing converted yet.
+        let (v, profile) = validate(&raw(PLAIN), &[], &AnyValue, true).unwrap();
+        assert!(profile.is_none());
+        assert!(v.stored.is_none());
+        assert_eq!(v.plaintext.unwrap().expose(), "correct horse");
+        assert!(v.record.password.is_none());
+    }
+
+    #[test]
+    fn plaintext_below_password_policy_is_weak() {
+        let short =
+            r#"{"email":"dev@example.com","password":{"scheme":"plaintext","password":"short"}}"#;
+        match validate(&raw(short), &[], &AnyValue, true) {
+            Err(r) => assert_eq!(r, RejectReason::WeakParameters),
+            Ok(_) => panic!("a password below the policy minimum must be rejected"),
+        }
+        // Not allowed beats weak: the mode is checked first.
+        assert_eq!(reason(short), RejectReason::PlaintextNotAllowed);
+        let extra = r#"{"email":"dev@example.com","password":{"scheme":"plaintext","password":"correct horse","x":1}}"#;
+        match validate(&raw(extra), &[], &AnyValue, true) {
+            Err(r) => assert_eq!(r, RejectReason::InvalidRecord),
+            Ok(_) => panic!("unknown keys in a plaintext password object must be rejected"),
+        }
+    }
+
+    #[tokio::test]
+    async fn plaintext_reimport_is_unchanged() {
+        let hasher = FakeHasher::default();
+        let pw = PlaintextPassword::from("correct horse".to_owned());
+        // New user: hashed once.
+        let first = plaintext_hash(&hasher, &pw, None).await.unwrap();
+        assert!(!first.contains("correct horse"));
+        // Re-import: the stored hash verifies, so it is kept and nothing is hashed again.
+        let again = plaintext_hash(&hasher, &pw, Some(&first)).await.unwrap();
+        assert_eq!(again, first);
+        assert_eq!(hasher.hashed.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let claims = StandardClaims::default();
+        let attrs = Map::new();
+        let content = |phc: &str| {
+            content_hash(&Content {
+                email: "dev@example.com",
+                email_verified: false,
+                claims: &claims,
+                attributes: &attrs,
+                id: None,
+                password: Some(Some(sha256(phc.as_bytes()))),
+            })
+        };
+        assert_eq!(content(&again), content(&first), "same content: unchanged");
+        // A changed password does not verify: a fresh hash, so the content differs (conflict or,
+        // with update, updated).
+        let other = PlaintextPassword::from("battery staple".to_owned());
+        let changed = plaintext_hash(&hasher, &other, Some(&first)).await.unwrap();
+        assert_ne!(changed, first);
+        assert_ne!(content(&changed), content(&first));
+        // A stored hash the hasher cannot verify counts as no match.
+        let legacy = plaintext_hash(&hasher, &pw, Some("$anvil-unknown$"))
+            .await
+            .unwrap();
+        assert_ne!(legacy, "$anvil-unknown$");
+    }
+
+    #[test]
+    fn plaintext_record_debug_is_redacted() {
+        let rec: ImportRecord = serde_json::from_str(PLAIN).unwrap();
+        let dbg = format!("{rec:?}");
+        assert!(
+            !dbg.contains("correct horse") && dbg.contains("[redacted]"),
+            "{dbg}"
+        );
+        assert!(!format!("{:?}", raw(PLAIN)).contains("correct horse"));
     }
 
     #[test]

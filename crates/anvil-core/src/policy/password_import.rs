@@ -50,6 +50,7 @@
 //! | `django_pbkdf2` | `hash`: `pbkdf2_sha256$<iterations>$<salt>$<base64 hash>` (or `pbkdf2_sha1`); the salt string's UTF-8 bytes are the salt | `$anvil-pbkdf2$` |
 //! | `passlib_pbkdf2` | `hash`: `$pbkdf2-sha256$<iterations>$<ab64 salt>$<ab64 hash>` (also `$pbkdf2$` = SHA-1, `$pbkdf2-sha512$`); ab64 is base64 with `.` for `+`, no padding | `$anvil-pbkdf2$` |
 //! | `salted_sha2` | `alg` (`sha256`/`sha512`; `md5`/`sha1` refused), `position` (`prefix` = `H(salt‖password)`, `suffix` = `H(password‖salt)`), `salt` *bytes* (required, at least 8 bytes), `hash` *bytes* (digest length) | `$anvil-sha2$`, always weak |
+//! | `plaintext` | `password`: the clear-text password (test fixtures only) | not converted here: the import service hashes it with the Argon2id hasher, only on a development public URL (`plaintext_not_allowed` otherwise); [`convert_import`] refuses it |
 //!
 //! Refusals: an unknown `scheme` (including `md5`, `sha1`, `sha256` as a scheme) is `unknown_scheme`
 //! through [`parse_import_value`]; unsalted digests and MD5/SHA-1 salted digests are
@@ -61,6 +62,7 @@
 use std::fmt;
 
 use anvil_jose::encoding::{b64std, b64std_decode};
+use secrecy::{ExposeSecret, SecretString};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -84,6 +86,10 @@ pub enum HashPolicyError {
     /// Structurally invalid.
     #[error("malformed password hash")]
     Malformed,
+    /// A `plaintext` import input: it has no stored encoding until hashed with the password
+    /// hasher, which only the import service does (and only on development URLs).
+    #[error("plaintext import input needs the password hasher")]
+    Plaintext,
 }
 
 impl HashPolicyError {
@@ -96,6 +102,7 @@ impl HashPolicyError {
             Self::OverCap => "over_cap",
             Self::RefusedVariant => "refused_variant",
             Self::Malformed => "malformed",
+            Self::Plaintext => "plaintext",
         }
     }
 }
@@ -790,7 +797,7 @@ pub enum SaltedDigest {
 }
 
 /// The import schemes, as accepted in the `scheme` field of [`ImportPassword`].
-pub const IMPORT_SCHEMES: [&str; 8] = [
+pub const IMPORT_SCHEMES: [&str; 9] = [
     "bcrypt",
     "argon2",
     "scrypt",
@@ -799,7 +806,47 @@ pub const IMPORT_SCHEMES: [&str; 8] = [
     "django_pbkdf2",
     "passlib_pbkdf2",
     "salted_sha2",
+    "plaintext",
 ];
+
+/// The password of a `plaintext` import input. Never printed (`Debug` prints the length only),
+/// never serialised; compared only in tests and by value equality of [`ImportPassword`].
+#[derive(Clone)]
+pub struct PlaintextPassword(SecretString);
+
+impl PlaintextPassword {
+    /// The password, for the one hasher call.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        self.0.expose_secret()
+    }
+}
+
+impl From<String> for PlaintextPassword {
+    fn from(s: String) -> Self {
+        Self(SecretString::from(s))
+    }
+}
+
+impl PartialEq for PlaintextPassword {
+    fn eq(&self, other: &Self) -> bool {
+        self.expose() == other.expose()
+    }
+}
+
+impl Eq for PlaintextPassword {}
+
+impl fmt::Debug for PlaintextPassword {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "plaintext({} chars)", self.expose().chars().count())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PlaintextPassword {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        String::deserialize(d).map(Self::from)
+    }
+}
 
 /// The `password` object of an import record, tagged by `scheme`. Unknown fields are rejected.
 /// The accepted shapes are listed in the module docs. `Debug` prints the scheme and field lengths
@@ -844,6 +891,12 @@ pub enum ImportPassword {
         salt: Option<ByteField>,
         hash: ByteField,
     },
+    /// A clear-text password for test fixtures: hashed with the one Argon2id hasher by the import
+    /// service, and only accepted on a development public URL (`plaintext_not_allowed`
+    /// otherwise). [`convert_import`] refuses it with [`HashPolicyError::Plaintext`].
+    Plaintext {
+        password: PlaintextPassword,
+    },
 }
 
 impl ImportPassword {
@@ -859,6 +912,7 @@ impl ImportPassword {
             Self::DjangoPbkdf2 { .. } => "django_pbkdf2",
             Self::PasslibPbkdf2 { .. } => "passlib_pbkdf2",
             Self::SaltedSha2 { .. } => "salted_sha2",
+            Self::Plaintext { .. } => "plaintext",
         }
     }
 }
@@ -881,6 +935,9 @@ impl fmt::Debug for ImportPassword {
             }
             Self::SaltedSha2 { salt, hash, .. } => {
                 d.field("salt", salt).field("hash", hash);
+            }
+            Self::Plaintext { password } => {
+                d.field("password", password);
             }
         }
         d.finish_non_exhaustive()
@@ -922,6 +979,7 @@ impl fmt::Debug for Converted {
 /// floors (`weak_parameters`). The one conversion path for the admin API and the CLI.
 pub fn convert_import(input: &ImportPassword) -> Result<Converted, HashPolicyError> {
     match input {
+        ImportPassword::Plaintext { .. } => Err(HashPolicyError::Plaintext),
         ImportPassword::Bcrypt { hash } => match declared(parse_stored(hash))? {
             h @ StoredHash::Bcrypt { .. } => finish(&h),
             _ => Err(HashPolicyError::Malformed),
@@ -1894,6 +1952,37 @@ mod tests {
             v["salt"] = salt;
             assert_eq!(import(v), Err(HashPolicyError::Malformed));
         }
+    }
+
+    #[test]
+    fn plaintext_debug_is_redacted() {
+        let p = parse_import_value(
+            serde_json::json!({"scheme": "plaintext", "password": "s3cret-Passw0rd"}),
+        )
+        .unwrap();
+        assert_eq!(p.scheme(), "plaintext");
+        assert!(
+            matches!(&p, ImportPassword::Plaintext { password } if password.expose() == "s3cret-Passw0rd")
+        );
+        let out = format!("{p:?}");
+        assert!(!out.contains("s3cret"), "{out}");
+        assert!(out.contains("plaintext(15 chars)"), "{out}");
+        // No stored encoding without the hasher; the error carries no input.
+        let err = convert_import(&p).unwrap_err();
+        assert_eq!(err, HashPolicyError::Plaintext);
+        assert!(!format!("{err} {err:?}").contains("s3cret"));
+        // Unknown keys and wrong types stay refused.
+        assert_eq!(
+            parse_import_value(
+                serde_json::json!({"scheme": "plaintext", "password": "x", "hash": "y"})
+            ),
+            Err(HashPolicyError::Malformed)
+        );
+        assert_eq!(
+            parse_import_value(serde_json::json!({"scheme": "plaintext", "password": 42})),
+            Err(HashPolicyError::Malformed)
+        );
+        assert!(IMPORT_SCHEMES.contains(&"plaintext"));
     }
 
     #[test]
