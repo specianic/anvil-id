@@ -420,7 +420,10 @@ mod tests {
             before,
             "no hashing ran for over-cap hashes"
         );
-        assert!(t.elapsed() < Duration::from_millis(200));
+        // The counter above is the proof that nothing was hashed. This bound is a backstop only (a
+        // real m=4 GiB hash takes far longer or fails to allocate); it is generous so a loaded CI
+        // runner does not trip it (200 ms flaked on GitHub runners).
+        assert!(t.elapsed() < Duration::from_secs(2));
     }
 
     #[tokio::test]
