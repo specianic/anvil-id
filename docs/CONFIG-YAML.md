@@ -4,7 +4,8 @@ A tenant's configuration can be exported as one document, kept in version contro
 plan, and applied again, to the same installation or to a new one. Re-applying a document that is
 already in force changes nothing.
 
-- CLI: `anvilid tenant export|plan|apply` (YAML, secret references resolved locally).
+- CLI: `anvilid tenant export|plan|apply` (YAML, secret references resolved locally). Startup
+  seeding applies documents through the same code path.
 - Admin API: `GET /api/admin/v1/tenants/{slug}/config`, `POST …/config/plan`,
   `POST …/config/apply` (JSON, inline secrets only).
 - JSON Schema: [`docs/schemas/tenant-config-v1.json`](schemas/tenant-config-v1.json) (draft
@@ -54,7 +55,7 @@ an absent `logo` keeps the stored logo, and an absent `organizations` key touche
 | `null` | Remove the logo. |
 | `{data: <base64>}` | Set the logo from the image (standard base64; line breaks are ignored). The upload rules apply: PNG, JPEG or WebP, at most 256 KiB; SVG is refused. |
 | `{sha256: <hex>, content_type: image/png}` | A logo already stored in this tenant, by content hash. This is what an export writes. A hash the target tenant does not have is refused (`branding[0].logo: unknown logo hash`), so a document for another installation must carry the image. |
-| `{file: path}` | CLI only: the image file (relative to the document's directory) is inlined as `{data}`. The admin API refuses it with a 422 naming the field. |
+| `{file: path}` | CLI and startup seeding only: the image file (relative to the document's directory) is inlined as `{data}`. The admin API refuses it with a 422 naming the field. |
 
 ```yaml excerpt
 branding:
@@ -302,13 +303,14 @@ Secret fields are `clients[].secret`, `connections[].secret`,
 | `{configured: true}` | Keep the stored secret. |
 | `{configured: false}` | Clear it (connections; SMTP only together with removing `username`). Clients using `client_secret_basic`/`client_secret_post` and webhooks always have a secret. |
 | `{value: "…"}` | Set it. Equal to the stored secret = no change (compared in constant time; client secrets by hash). |
-| `{env: NAME}` | CLI only: the value of environment variable `NAME` on the machine running the CLI. |
-| `{file: path}` | CLI only: the file's contents without one trailing newline; relative paths are relative to the document's directory. |
+| `{env: NAME}` | CLI and startup seeding only: the value of environment variable `NAME` on the machine running `anvilid`. |
+| `{file: path}` | CLI and startup seeding only: the file's contents without one trailing newline; relative paths are relative to the document's directory. |
 | omitted | Keep the stored secret. |
 
-References are resolved by `anvilid` before the document reaches the configuration service. The
-admin API never reads the server's environment or files: a reference sent to the API is refused
-with a 422 naming the field.
+References are resolved by the operator side (the `anvilid tenant` CLI and startup seeding)
+before the document reaches the configuration service, never over the admin API: the API never
+reads the server's environment or files, and a reference sent to it is refused with a 422 naming
+the field.
 
 When a secret is needed but none is stored and none is given:
 

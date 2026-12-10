@@ -130,7 +130,7 @@ opentelemetry_sdk = { version = "0.33.1", default-features = false, features = [
 # OTLP over HTTP/protobuf on reqwest's blocking client (reqwest gains `blocking` above); no tonic/gRPC.
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace"] }
 tracing-opentelemetry = { version = "0.34.0", default-features = false }
-# YAML for the declarative tenant config (CLI only).
+# YAML for the declarative tenant config (CLI and startup seeding).
 serde-saphyr = "2.2.0"
 # Attribute JSON Schemas: offline only (no remote $ref resolution).
 jsonschema = { version = "0.63.1", default-features = false }
