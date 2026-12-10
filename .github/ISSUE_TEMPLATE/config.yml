@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/specianic/anvil-id/blob/main/SECURITY.md
+    about: Please report security problems privately as described in SECURITY.md, never in a public issue.
+  - name: Ask a question
+    url: https://github.com/specianic/anvil-id/discussions
+    about: Questions and ideas go to GitHub Discussions.
+  - name: Documentation
+    url: https://specianic.github.io/anvil-id/
+    about: Installation, integration guides and operations.

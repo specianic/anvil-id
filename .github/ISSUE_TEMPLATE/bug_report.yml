@@ -1,0 +1,79 @@
+name: Bug report
+description: Something in AnvilID does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        **Security problems do not belong here.** If the bug could let someone bypass authentication,
+        read data they should not, or otherwise weaken security, report it privately as described in
+        [SECURITY.md](https://github.com/specianic/anvil-id/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `anvilid --version`, or the commit you built from.
+      placeholder: anvilid 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - Release binary
+        - Container image
+        - Helm chart
+        - Docker Compose example
+        - Built from source
+        - Other (describe below)
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Storage backend
+      options:
+        - SQLite
+        - PostgreSQL
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence of steps that shows the problem. Include relevant configuration with every secret removed.
+      placeholder: |
+        1. Start `anvilid serve` with ...
+        2. Create a client with ...
+        3. Open ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Relevant log lines (stderr) or audit events. **Redact secrets first:** client secrets, tokens,
+        authorization codes, cookies, the KEK, database and SMTP passwords, and personal data such as
+        email addresses.
+      render: text
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Operating system, reverse proxy, browser, or anything that might matter.
