@@ -1404,6 +1404,7 @@ release 1.1 seed: plaintext passwords refused outside a development URL, line an
 release 1.1 seed: rejected records stop startup with line and reason code, no record contents in errors|crates/anvilid/tests/dx.rs|seed_failure_rejected_user
 release 1.1 seed: unknown seed files stop startup, named|crates/anvilid/tests/dx.rs|seed_failure_unknown_file
 release 1.1 dev mailbox: refused outside a development URL at startup|crates/anvilid/tests/dx.rs|dev_mailbox_refused_outside_dev_url
+release 1.1 anvilid dev: development URLs only|crates/anvilid/tests/dx.rs|dev_refuses_non_dev_public_url
 release 1.1 dev mailbox: routes absent when disabled|crates/anvil-web/tests/dev_mailbox.rs|mailbox_absent_when_disabled
 release 1.1 dev mailbox: tenant isolation|crates/anvil-web/tests/dev_mailbox.rs|mailbox_is_tenant_isolated
 release 1.1 dev mailbox: page escapes mail content and keeps the CSP|crates/anvil-web/tests/dev_mailbox.rs|mailbox_page_escapes_and_keeps_csp

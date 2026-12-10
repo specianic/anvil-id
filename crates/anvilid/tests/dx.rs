@@ -90,7 +90,6 @@ impl Launch {
         self
     }
 
-    #[allow(dead_code, reason = "used by later Phase 9 tests in this binary")]
     fn arg(mut self, arg: &str) -> Self {
         self.args.push(arg.to_owned());
         self
@@ -870,4 +869,372 @@ fn dev_mailbox_captures_mail_end_to_end() {
         code.len() >= 6 && code.chars().all(|c| c.is_ascii_digit()),
         "{mail}"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// anvilid dev (DX-03)
+// ---------------------------------------------------------------------------------------------
+
+/// `anvilid dev --port <free>` with the breach check off (offline tests); temporary data lands
+/// under `dir` (TMPDIR).
+fn dev(dir: &Path) -> Launch {
+    let port = free_port();
+    Launch {
+        cwd: dir.to_owned(),
+        port,
+        args: vec![
+            "dev".into(),
+            "--port".into(),
+            port.to_string(),
+            "--breach-check".into(),
+            "off".into(),
+        ],
+        env: BTreeMap::new(),
+    }
+    .env("TMPDIR", &dir.display().to_string())
+}
+
+/// The printed `Key: value` block, once the `Listening:` line is there.
+fn dev_details(server: &Server) -> BTreeMap<String, String> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let out = server.output();
+        if let Some(start) = out.find("AnvilID development instance is ready")
+            && out[start..].contains("\nListening: ")
+        {
+            return out[start..]
+                .lines()
+                .skip(1)
+                .take_while(|l| !l.is_empty())
+                .filter_map(|l| l.split_once(": "))
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect();
+        }
+        assert!(Instant::now() < deadline, "no details printed: {out}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Sends SIGTERM and waits for the exit status.
+fn terminate(server: &mut Server) -> ExitStatus {
+    let pid = server.child.id().to_string();
+    let killed = Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .expect("kill");
+    assert!(killed.success());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(status) = server.child.try_wait().expect("try_wait") {
+            std::thread::sleep(Duration::from_millis(200));
+            return status;
+        }
+        assert!(Instant::now() < deadline, "anvilid dev did not stop");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The printed data directory path (without the `(deleted on exit)` / `(kept)` suffix).
+fn data_dir_of(details: &BTreeMap<String, String>) -> PathBuf {
+    let value = &details["Data directory"];
+    let path = value
+        .rsplit_once(" (")
+        .map_or(value.as_str(), |(path, _)| path);
+    PathBuf::from(path)
+}
+
+/// Merges the `Set-Cookie` pairs of `resp` into `jar` (name -> value).
+fn keep_cookies(jar: &mut BTreeMap<String, String>, resp: &reqwest::blocking::Response) {
+    for pair in cookies(resp).split("; ").filter(|p| !p.is_empty()) {
+        if let Some((name, value)) = pair.split_once('=') {
+            jar.insert(name.to_owned(), value.to_owned());
+        }
+    }
+}
+
+fn cookie_header(jar: &BTreeMap<String, String>) -> String {
+    jar.iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn location(resp: &reqwest::blocking::Response) -> String {
+    resp.headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn query_param(url: &url::Url, name: &str) -> Option<String> {
+    url.query_pairs()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.into_owned())
+}
+
+/// Signs the printed user in to the printed app: authorization request (PKCE S256), the headless
+/// login flow bound to it, the authorization code at the redirect URI, then the token request
+/// with the printed client secret. Returns the token response.
+fn dev_sign_in(details: &BTreeMap<String, String>) -> serde_json::Value {
+    let issuer = &details["Issuer"];
+    let client_id = &details["Client ID"];
+    let redirect_uri = details["Redirect URIs"]
+        .split(' ')
+        .next()
+        .expect("a redirect URI")
+        .to_owned();
+    let discovery: serde_json::Value = http()
+        .get(&details["Discovery"])
+        .send()
+        .expect("discovery")
+        .json()
+        .expect("discovery JSON");
+
+    let verifier = format!("{}{}", secret(), secret());
+    let challenge =
+        anvil_jose::encoding::b64url(&anvil_jose::encoding::sha256(verifier.as_bytes()));
+    let state = secret();
+    let authorize = format!(
+        "{}?{}",
+        discovery["authorization_endpoint"].as_str().expect("authz"),
+        encode_pairs(&[
+            ("response_type", "code"),
+            ("client_id", client_id),
+            ("redirect_uri", &redirect_uri),
+            ("scope", "openid email profile"),
+            ("state", &state),
+            ("nonce", "dev-nonce"),
+            ("code_challenge", &challenge),
+            ("code_challenge_method", "S256"),
+        ])
+    );
+    let mut jar = BTreeMap::new();
+    let resp = http().get(&authorize).send().expect("authorize");
+    assert!(
+        resp.status().is_redirection(),
+        "authorize: {}",
+        resp.status()
+    );
+    keep_cookies(&mut jar, &resp);
+    let login = url::Url::parse(&location(&resp))
+        .or_else(|_| url::Url::parse(issuer).and_then(|b| b.join(&location(&resp))))
+        .expect("login URL");
+    let request = query_param(&login, "request").expect("request id in the sign-in redirect");
+
+    let api = format!("{issuer}/api/flows/v1/login");
+    let resp = http()
+        .post(&api)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::COOKIE, cookie_header(&jar))
+        .body(serde_json::json!({ "request": request }).to_string())
+        .send()
+        .expect("start login");
+    assert_eq!(resp.status().as_u16(), 200);
+    keep_cookies(&mut jar, &resp);
+    let v: serde_json::Value = resp.json().expect("flow JSON");
+    let flow = v["flow"]["id"].as_str().expect("flow id").to_owned();
+    let csrf = v["csrf_token"].as_str().expect("csrf_token").to_owned();
+    let resp = http()
+        .post(format!("{api}/{flow}"))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::COOKIE, cookie_header(&jar))
+        .header("x-csrf-token", &csrf)
+        .body(
+            serde_json::json!({
+                "method": "password",
+                "values": {
+                    "identifier": details["User email"],
+                    "password": details["User password"],
+                }
+            })
+            .to_string(),
+        )
+        .send()
+        .expect("password");
+    let status = resp.status().as_u16();
+    keep_cookies(&mut jar, &resp);
+    let v: serde_json::Value = resp.json().unwrap_or(serde_json::Value::Null);
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["step"], "completed", "{v}");
+    let continue_to = v["result"]["continue_to"]
+        .as_str()
+        .expect("continue_to")
+        .to_owned();
+
+    let resp = http()
+        .get(&continue_to)
+        .header(reqwest::header::COOKIE, cookie_header(&jar))
+        .send()
+        .expect("continue");
+    assert!(
+        resp.status().is_redirection(),
+        "continue: {}",
+        resp.status()
+    );
+    let back = url::Url::parse(&location(&resp)).expect("redirect back");
+    assert!(
+        back.as_str().starts_with(&redirect_uri),
+        "redirected to {back}"
+    );
+    assert_eq!(query_param(&back, "state").as_deref(), Some(state.as_str()));
+    let code = query_param(&back, "code").expect("authorization code");
+
+    let resp = http()
+        .post(
+            discovery["token_endpoint"]
+                .as_str()
+                .expect("token endpoint"),
+        )
+        .basic_auth(client_id, Some(&details["Client secret"]))
+        .header(
+            reqwest::header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded",
+        )
+        .body(encode_pairs(&[
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("redirect_uri", &redirect_uri),
+            ("code_verifier", &verifier),
+        ]))
+        .send()
+        .expect("token");
+    let status = resp.status().as_u16();
+    let body: serde_json::Value = resp.json().unwrap_or(serde_json::Value::Null);
+    assert_eq!(status, 200, "token: {body}");
+    body
+}
+
+#[test]
+fn dev_prints_working_details() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let launch = dev(dir.path());
+    let server = launch.start();
+    let details = dev_details(&server);
+    let issuer = format!("http://localhost:{}", launch.port);
+    assert_eq!(details["Issuer"], issuer);
+    assert_eq!(details["Client ID"], "dev-app");
+    assert_eq!(details["User email"], "dev@example.com");
+    assert_eq!(details["Admin client ID"], "dev-admin");
+    assert_eq!(details["Mailbox"], format!("{issuer}/dev/mailbox"));
+    assert!(details["Data directory"].ends_with("(deleted on exit)"));
+
+    // Discovery at the printed URL names the printed issuer.
+    let discovery: serde_json::Value = http()
+        .get(&details["Discovery"])
+        .send()
+        .expect("discovery")
+        .json()
+        .expect("discovery JSON");
+    assert_eq!(discovery["issuer"], details["Issuer"].as_str());
+
+    // The printed admin client gets an admin token.
+    let at = access_token(
+        &server,
+        &details["Admin client ID"],
+        &details["Admin client secret"],
+    );
+    let (status, body) = admin_get(&server, &at, "/tenants");
+    assert_eq!(status, 200, "{body}");
+
+    // The printed user signs in to the printed app and receives an ID token.
+    let tokens = dev_sign_in(&details);
+    let id_token = tokens["id_token"].as_str().expect("id_token");
+    assert_eq!(id_token.split('.').count(), 3, "{tokens}");
+    assert!(tokens["access_token"].is_string(), "{tokens}");
+
+    // Secrets appear only in the printed block, never in the log (stderr) lines.
+    let out = server.stop();
+    for key in ["Client secret", "User password", "Admin client secret"] {
+        assert_eq!(
+            out.matches(details[key].as_str()).count(),
+            1,
+            "{key} must appear once (the printed block): {out}"
+        );
+    }
+}
+
+#[test]
+fn dev_secrets_are_random_per_run() {
+    let dir_a = tempfile::tempdir().expect("tempdir");
+    let dir_b = tempfile::tempdir().expect("tempdir");
+    let a = dev(dir_a.path()).start();
+    let b = dev(dir_b.path()).start();
+    let (da, db) = (dev_details(&a), dev_details(&b));
+    for key in ["Client secret", "User password", "Admin client secret"] {
+        assert!(da[key].len() >= 32, "{key}: {}", da[key]);
+        assert_ne!(da[key], db[key], "{key} must differ between runs");
+    }
+    assert_ne!(data_dir_of(&da), data_dir_of(&db));
+}
+
+#[test]
+fn dev_removes_temp_dir_on_exit() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut server = dev(dir.path()).start();
+    let details = dev_details(&server);
+    let data = data_dir_of(&details);
+    assert!(data.starts_with(dir.path()), "{}", data.display());
+    assert!(data.join("anvilid.db").exists(), "{}", data.display());
+    let status = terminate(&mut server);
+    assert!(status.success(), "{status}: {}", server.output());
+    assert!(!data.exists(), "{} must be removed", data.display());
+
+    // With --data the directory stays, and a second run prints credentials that still work.
+    let keep = dir.path().join("keep");
+    let keep_arg = keep.display().to_string();
+    let mut first = dev(dir.path()).arg("--data").arg(&keep_arg).start();
+    let d1 = dev_details(&first);
+    assert!(d1["Data directory"].ends_with("(kept)"), "{d1:?}");
+    let status = terminate(&mut first);
+    assert!(status.success(), "{status}: {}", first.output());
+    assert!(keep.join("anvilid.db").exists());
+
+    let second = dev(dir.path()).arg("--data").arg(&keep_arg).start();
+    let d2 = dev_details(&second);
+    assert_eq!(d1["User password"], d2["User password"]);
+    assert_eq!(d1["Client secret"], d2["Client secret"]);
+    let tokens = dev_sign_in(&d2);
+    assert!(tokens["id_token"].is_string(), "{tokens}");
+    drop(second);
+    assert!(keep.exists());
+}
+
+#[test]
+fn dev_refuses_non_dev_public_url() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for url in ["https://id.example.com", "http://op.test"] {
+        let failed = dev(dir.path())
+            .arg("--public-url")
+            .arg(url)
+            .start_expect_failure();
+        assert!(!failed.status.success(), "{url}: {}", failed.output);
+        assert!(!failed.port_opened, "{url}: the port must never open");
+        assert!(
+            failed.output.contains("development URL"),
+            "{url}: {}",
+            failed.output
+        );
+    }
+    // Nothing was created under the temporary directory.
+    let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+        .expect("read dir")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with("anvilid-dev-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[test]
+fn dev_mailbox_url_answers() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let server = dev(dir.path()).start();
+    let details = dev_details(&server);
+    let resp = http()
+        .get(format!("{}/api/messages", details["Mailbox"]))
+        .send()
+        .expect("mailbox");
+    assert_eq!(resp.status().as_u16(), 200);
+    let v: serde_json::Value = resp.json().expect("mailbox JSON");
+    assert!(v.is_array() || v.is_object(), "{v}");
 }
