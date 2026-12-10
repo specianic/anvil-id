@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 09
 current_phase_name: release-1-1-developer-experience
 status: executing
-stopped_at: Completed 09-06-PLAN.md
-last_updated: "2026-12-10T19:19:01.672Z"
+stopped_at: Completed 09-07-PLAN.md
+last_updated: "2026-12-10T19:19:35.447Z"
 last_activity: 2026-11-28 (1.0.0 released)
 progress:
   total_phases: 10
   completed_phases: 4
   total_plans: 235
-  completed_plans: 213
+  completed_plans: 214
 ---
 
 # Project State
@@ -244,6 +244,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09 P01 | 35min | 2 tasks | 4 files |
 | Phase 09 P02 | 50min | 2 tasks | 12 files |
 | Phase 09 P06 | 11min | 2 tasks | 10 files |
+| Phase 09 P07 | 10min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -592,6 +593,7 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-01: dev_mailbox gated on PublicUrl::is_dev_mode only (insecure_http refused); Config::installation_mail() is the one mail rule; tenant_config::config_service/apply_document shared by CLI and startup seeding
 - [Phase 09]: 09-02: plaintext import scheme gated by PublicUrl::is_dev_mode() (insecure_http does not qualify), idempotent via verify-before-hash; users_import::import_reader is the shared streaming entry for CLI and seeding
 - [Phase 09]: 09-06: dev mailbox routes merged into the tenant router only when AppConfig.dev_mailbox is Some; latest without ?to= = newest; DELETE answers {deleted: n}; base.html has an empty head block
+- [Phase 09]: 09-07: env admin client provisioned in startup right after ensure_console_client; core refusals mapped to config errors naming admin_client_id / admin_client_secret[_file]; crates/anvilid/tests/dx.rs is the single Phase 9 anvilid integration binary (Launch/Server helpers)
 
 ### Roadmap Evolution
 
@@ -609,6 +611,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-10T19:19:01.668Z
-Stopped at: Completed 09-06-PLAN.md
+Last session: 2026-12-10T19:19:35.443Z
+Stopped at: Completed 09-07-PLAN.md
 Resume file: None

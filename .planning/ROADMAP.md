@@ -396,7 +396,7 @@ Plans:
 - [ ] 09-04-PLAN.md — BootstrapService::ensure_automation_client (create/rotate/refuse) (wave 1)
 - [x] 09-05-PLAN.md — Community: CONTRIBUTING + good first issues, issue/PR templates, roadmap page, CHANGELOG (wave 1)
 - [x] 09-06-PLAN.md — Dev mailbox page + JSON API, tenant-scoped, absent when disabled (wave 2)
-- [ ] 09-07-PLAN.md — Env admin client wiring + dx.rs test binary + map rows (wave 2)
+- [x] 09-07-PLAN.md — Env admin client wiring + dx.rs test binary + map rows (wave 2)
 - [ ] 09-08-PLAN.md — Seed on start + dev mailbox wiring + shared examples/seed (wave 3)
 - [ ] 09-09-PLAN.md — `anvilid dev` (wave 4)
 - [ ] 09-10-PLAN.md — GitHub Action, shared start script, compose/service/GitLab recipes, dx.yml (wave 4)
