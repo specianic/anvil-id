@@ -119,3 +119,21 @@ Gaps found in 1.0.0 (inputs):
 
 ---
 *Phase: 09-release-1-1-developer-experience*
+
+## Decisions after research (orchestrator defaults, 2026-12-10 — owner may override)
+1. **Seed layout:** a seed directory holds tenant YAML files (applied first) and user files named
+   `<tenant-slug>.ndjson` (imported after). A single file path is also accepted.
+2. **Plaintext passwords:** new `plaintext` scheme in the import format, hashed on import; idempotent by
+   verifying the plaintext against the stored hash first; refused outside dev mode with reason
+   `plaintext_not_allowed`. Same rule for the admin API import (service-container recipes seed via API).
+3. **Dev gates use `PublicUrl::is_dev_mode()`** (strict loopback http), never `AppConfig::dev_mode()`.
+4. **Seeded confidential clients must carry a secret** (env reference in the seed); no generated secret is
+   ever logged.
+5. **GitLab:** primary recipe runs the release binary inside the job; the service form is documented with
+   its networking limits. **Compose:** app shares AnvilID's network namespace (`network_mode`).
+6. **Mailbox codes:** carry the outbox payload's `code`/`link` on the outgoing mail plus URL extraction
+   from the text part; HTML page renders text parts only (CSP unchanged).
+7. **Example secrets** are generated per CI run and passed to AnvilID and the app via env references.
+8. **Second tenant as upstream OIDC** is documented only if one CI test proves it works.
+9. Multi-node Postgres: seeding runs under the existing `JobRepo` lease.
+10. Express quickstart reuses `examples/node-rp` (renaming would break qual04 and e2e).
