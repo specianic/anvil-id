@@ -376,6 +376,7 @@ Plans:
 ### Phase 9: Release 1.1 "Developer experience" (post-1.0 priority)
 **Goal**: A developer can put AnvilID into their local setup or CI in under a minute and test sign-in, email flows and APIs against it with no manual steps, which builds the developer audience 2.0 grows from
 **Depends on**: Phase 7 (1.0.0). Runs before any 2.0 work; Phase 8 (owner-gated) proceeds in parallel
+**Requirements**: DX-01, DX-02, DX-03, DX-04, DX-05, DX-06, DX-07, DX-08
 **Priority**: owner decision 2026-12-10 ("build docs and feature focused on the devex aspect to win hearts and build a audience ... put in the post v1 roadmap as priority")
 **Constraint**: CLAUDE.md applies; no test backdoors (e.g. minting tokens for arbitrary users). Every dev/test capability is a real, explicitly enabled feature built on the existing flows, refused or inert where unsafe
 **Success Criteria** (what must be TRUE):
