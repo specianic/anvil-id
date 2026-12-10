@@ -8,9 +8,58 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
+The developer-experience release: AnvilID becomes easy to develop and test against, locally and in
+CI. Every change is additive and off by default; there are no new migrations, and an instance that
+sets none of the new keys behaves as 1.0.0 did. See
+[docs/UPGRADING.md](docs/UPGRADING.md#10-to-11).
+
 ### Added
 
-### Changed
+- **Seed on start:** `ANVILID_SEED` (`seed`) applies tenant configuration documents and NDJSON user
+  files from a file or directory on every start, before the listener binds. It reuses the
+  `anvilid tenant apply` and `anvilid users import` code, never prunes or updates existing users,
+  stops startup on any error and runs under a cluster-wide lease. `examples/seed/` is the shared
+  seed of the examples and CI recipes.
+- **Admin client from the environment:** `ANVILID_ADMIN_CLIENT_ID` with
+  `ANVILID_ADMIN_CLIENT_SECRET` or `ANVILID_ADMIN_CLIENT_SECRET_FILE` creates, reconciles or rotates
+  a system-tenant client-credentials client for the management API at startup, so CI needs no setup
+  link. Changes are audited; foreign client shapes and the console client id are refused.
+- **`anvilid dev`:** one command for a ready local instance on `http://localhost:8080` with a
+  throwaway SQLite database, a sample client, a verified test user, an admin client and the
+  development mailbox. It prints issuer, credentials and URLs; `--data` keeps the directory and
+  the credentials.
+- **Development mailbox:** `ANVILID_DEV_MAILBOX` (`dev_mailbox`) captures outgoing mail in memory
+  (500 messages, tenant-scoped) and shows it at `/dev/mailbox`, with a JSON API
+  (`/dev/mailbox/api/messages`, `.../latest?to=`) that returns extracted links and codes for
+  tests. Only allowed with a development public URL. New theme template `dev_mailbox.html`.
+- **Plaintext import scheme** for test fixtures, accepted only on development URLs (new reject
+  reason `plaintext_not_allowed`).
+- **GitHub Action** (`uses: specianic/anvil-id@v1.1.0`) that starts a seeded AnvilID container and
+  outputs the issuer, admin credentials and mailbox URL, plus CI recipes for docker compose, GitHub
+  service containers and GitLab CI (`examples/ci/`), all tested in the new `dx` workflow.
+- **Framework quickstarts** with tested example applications for Express, Next.js with Auth.js,
+  Spring Boot, FastAPI, Go and Rust (`docs/quickstarts/`, `examples/`). The new `examples`
+  workflow signs in to each of them through the hosted login page and headlessly.
+- **Testcontainers recipes:** tested for Node and Rust, documented for Java, Go and Python
+  (`examples/testcontainers/`).
+- **Playwright headless sign-in helper** (`tests/e2e/lib/headless-signin.ts`) built on the
+  headless flow API.
+- **Guides:** [Test your app against AnvilID](docs/guides/testing-your-app.md) (including using a
+  second tenant as an upstream OIDC provider in tests) and [CI recipes](docs/guides/ci.md).
+- **Performance page** ([docs/performance.md](docs/performance.md)): measured startup time, image
+  size and idle memory, and the script that measures them.
+- **Contributor documentation:** CONTRIBUTING.md with curated good first issues, issue forms, a
+  pull request template, a public roadmap page and this changelog.
+
+### Deferred
+
+- Publishing the Testcontainers recipes as packages (npm, Maven, PyPI, crates.io).
+- Simulated social providers in development mode; the testing guide shows a second AnvilID tenant
+  as an upstream OIDC provider instead.
+- The small UX items listed in docs/UPGRADING.md (resend verification email, U-L9, C-L4, C-L6,
+  C-L7) are planned for 1.2.
 
 ## [1.0.0] - 2026-11-28
 
@@ -121,7 +170,8 @@ milestones and the 1.0 feature set.
 - Password sign-in, registration, email verification and recovery; setup page for the first
   administrator; management API.
 
-[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/specianic/anvil-id/releases/tag/v1.1.0
 [1.0.0]: https://github.com/specianic/anvil-id/releases/tag/v1.0.0
 [1.0.0-rc.4]: https://github.com/specianic/anvil-id/releases/tag/v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/specianic/anvil-id/releases/tag/v1.0.0-rc.3

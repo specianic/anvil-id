@@ -1409,6 +1409,15 @@ release 1.1 dev mailbox: routes absent when disabled|crates/anvil-web/tests/dev_
 release 1.1 dev mailbox: tenant isolation|crates/anvil-web/tests/dev_mailbox.rs|mailbox_is_tenant_isolated
 release 1.1 dev mailbox: page escapes mail content and keeps the CSP|crates/anvil-web/tests/dev_mailbox.rs|mailbox_page_escapes_and_keeps_csp
 release 1.1 dev mailbox: captured mail Debug redacts bodies|crates/anvil-mail/src/mailbox.rs|captured_mail_debug_redacts_bodies
+release 1.1 dev mailbox: capture store tenant-scoped|crates/anvil-mail/src/mailbox.rs|mailbox_is_tenant_scoped
+release 1.1 dev mailbox: mail without a tenant refused|crates/anvil-mail/src/mailbox.rs|mail_without_tenant_is_refused
+release 1.1 dev mailbox: capture store bounded|crates/anvil-mail/src/mailbox.rs|mailbox_is_bounded
+release 1.1 dev mailbox: only http(s) links become anchors|crates/anvil-web/src/dev_mailbox.rs|only_http_links_become_anchors
+release 1.1 plaintext import: refused on a production URL, nobody can sign in|$W/import_login.rs|plaintext_import_refused_on_production_url
+release 1.1 plaintext import: CLI refuses without a development URL|crates/anvilid/tests/users_import_cli.rs|plaintext_refused_without_development_url
+release 1.1 plaintext import: record Debug never shows the password|crates/anvil-core/src/service/user_import.rs|plaintext_record_debug_is_redacted
+release 1.1 seed: unknown seed files refused by name before any write|crates/anvilid/src/seed.rs|load_rejects_unknown_files_by_name
+release 1.1 seed: an invalid document stops startup|crates/anvilid/tests/dx.rs|seed_failure_invalid_document
 EOF
 )
 

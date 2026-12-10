@@ -5,6 +5,13 @@ AnvilID migrates its database automatically when `anvilid serve` starts (turn th
 database and the key-encryption key (KEK) before every upgrade; a downgrade means restoring that
 backup.
 
+**Upgrading to 1.1.0:**
+
+- From **1.0.0**: see [1.0 to 1.1](#10-to-11). Nothing in the database changes, and an instance
+  that sets none of the new keys behaves as 1.0.0 did.
+- From anything older: upgrade to 1.0.0 first as described below (or start 1.1.0 directly; it
+  applies the same migrations), then read [1.0 to 1.1](#10-to-11).
+
 **Upgrading to 1.0.0:**
 
 - From **1.0.0-rc.4**: see [1.0.0-rc.4 to 1.0.0](#100-rc4-to-100). Nothing in the database changes.
@@ -665,3 +672,80 @@ These four Low findings of the rc.4 review are deliberately not fixed in rc.4:
 
 The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
 [Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.0.0.
+
+## 1.0 to 1.1
+
+1.1 is the developer-experience release. Every change is additive: new configuration keys that
+are off by default, a new `anvilid dev` command, a development mailbox, a new import password
+scheme and new documentation. Operators who set none of the new keys see no behaviour change.
+
+### Migrations
+
+None. There is no new migration on either backend; `0011_release_1_0_rc4` (SQLite) and
+`0009_release_1_0_rc4` (Postgres) remain the newest, so a 1.0.0 database is already at the 1.1
+schema. Back up first anyway, as for every upgrade. A rolling upgrade from 1.0.0 is possible
+because the schema does not change.
+
+### New configuration keys
+
+All are unset (or `false`) by default. See [Operations](OPERATIONS.md) for the full rules.
+
+| Key | Environment | Meaning |
+|---|---|---|
+| `seed` | `ANVILID_SEED` | A tenant configuration document, an NDJSON user file or a directory of them, applied on every start before the listener binds. Idempotent: it never prunes and never updates existing users. A failure stops startup. Runs under a cluster-wide `seed` lease |
+| `dev_mailbox` | `ANVILID_DEV_MAILBOX` | Capture all outgoing mail in memory and show it at `/dev/mailbox` (and a JSON API) of each tenant. Refused at startup unless `public_url` is a development URL (`http` on `localhost`, `127.0.0.1` or `[::1]`); `insecure_http` does not qualify. Replaces SMTP delivery while on |
+| `admin_client_id` | `ANVILID_ADMIN_CLIENT_ID` | Create or reconcile a system-tenant admin API client (client credentials only) at startup |
+| `admin_client_secret` | `ANVILID_ADMIN_CLIENT_SECRET` | Its secret (32 to 512 characters, no whitespace). Secret: never logged, `config show` prints `***`, and there is no command-line flag |
+| `admin_client_secret_file` | `ANVILID_ADMIN_CLIENT_SECRET_FILE` | The secret read from a file instead (one trailing newline is stripped). Use either this or `admin_client_secret` |
+
+New command-line flags: `--seed`, `--dev-mailbox`, `--admin-client-id` and
+`--admin-client-secret-file`.
+
+Things to know when you use them:
+
+- Setting `admin_client_id` to the id of an existing client of a different shape (for example an
+  application with redirect URIs) stops startup; the existing client is left unchanged. Setting it to
+  an existing setup `mgmt-*` client id adopts that client and replaces its secret (audited as
+  `client_secret_rotated` with reason `environment`). The console client id `anvil-console` is
+  refused. A changed secret rotates the stored hash on the next start; the old secret stops working
+  at once. The setup link path is unchanged.
+- A seed must be self-contained: a confidential client in a seed document needs its secret in the
+  document (inline, `{env: ...}` or `{file: ...}`); a seed that would generate a secret stops
+  startup.
+
+### `anvilid dev`
+
+A new subcommand starts the normal server on `http://localhost:<port>` with a throwaway SQLite data
+directory, a sample client, a verified test user, an admin client and the development mailbox, and
+prints the details. It refuses a non-development public URL and a configured `database_url`. It is
+for development only and does not change `anvilid serve`.
+
+### User import
+
+- New password scheme `plaintext` (`"password": {"scheme": "plaintext", "password": "..."}`) for
+  test fixtures (see [Import and export](IMPORT-EXPORT.md)):
+  hashed with the server's Argon2id hasher on import, checked against the password policy, and
+  idempotent on re-import. It is accepted only when `public_url` is a development URL, by the
+  management API, `anvilid users import` and the seed.
+- New reject reason code `plaintext_not_allowed` in the import report (management API
+  `POST .../users/import` and the CLI). New values are additive under the
+  [compatibility policy](COMPATIBILITY.md); clients that switch on the reason code should handle
+  codes they do not know.
+
+### Themes
+
+- New template `dev_mailbox.html` (with `dev_mailbox.ftl` messages in `en` and `de`), rendered only
+  when the development mailbox is on.
+- `base.html` has a new, empty `{% block head %}`, which the mailbox page uses for its
+  auto-refresh. A theme that overrides `base.html` without the block still works; its mailbox page
+  just does not refresh by itself.
+
+### New in the repository
+
+The GitHub Action (`uses: specianic/anvil-id@v1.1.0`), CI recipes (`examples/ci/`), Testcontainers
+recipes (`examples/testcontainers/`), six framework quickstarts with tested example applications,
+and the guides [Test your app against AnvilID](guides/testing-your-app.md) and
+[CI recipes](guides/ci.md). None of these change the server.
+
+The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
+[Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.1.0; they are planned for 1.2.
