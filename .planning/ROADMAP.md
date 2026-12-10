@@ -394,7 +394,7 @@ Plans:
 - [ ] 09-02-PLAN.md — Dev-only `plaintext` import scheme (verify-before-hash) + shared import_reader (wave 1)
 - [ ] 09-03-PLAN.md — DevMailbox transport (ring buffer, MailTransport + TransportFactory, mail metadata) (wave 1)
 - [ ] 09-04-PLAN.md — BootstrapService::ensure_automation_client (create/rotate/refuse) (wave 1)
-- [ ] 09-05-PLAN.md — Community: CONTRIBUTING + good first issues, issue/PR templates, roadmap page, CHANGELOG (wave 1)
+- [x] 09-05-PLAN.md — Community: CONTRIBUTING + good first issues, issue/PR templates, roadmap page, CHANGELOG (wave 1)
 - [ ] 09-06-PLAN.md — Dev mailbox page + JSON API, tenant-scoped, absent when disabled (wave 2)
 - [ ] 09-07-PLAN.md — Env admin client wiring + dx.rs test binary + map rows (wave 2)
 - [ ] 09-08-PLAN.md — Seed on start + dev mailbox wiring + shared examples/seed (wave 3)

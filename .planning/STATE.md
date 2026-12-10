@@ -2,19 +2,18 @@
 gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
-current_phase: 07.1
-current_phase_name: operability and ux rc 4
-current_plan: Not started
-status: completed
-stopped_at: "07.1-19 Task 2: owner checkpoint (push main + tag v1.0.0-rc.4)"
-last_updated: "2026-11-28T19:42:01.357Z"
-last_activity: 2026-11-28
+current_phase: 09
+current_phase_name: release 1 1 developer experience
+current_plan: wave 1 in progress
+status: executing
+stopped_at: Completed 09-05-PLAN.md
+last_updated: "2026-12-10T18:56:12.783Z"
+last_activity: 2026-12-10
 progress:
-  total_phases: 8
+  total_phases: 10
   completed_phases: 4
-  total_plans: 215
-  completed_plans: 207
-  percent: 96
+  total_plans: 235
+  completed_plans: 208
 ---
 
 # Project State
@@ -239,6 +238,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 07.1 P21 | 150min | 3 tasks | 40 files |
 | Phase 07.1 P18 | 40min | 2 tasks | 8 files |
 | Phase 07.1 P19 | 150min | 1 tasks | 15 files |
+| Phase 09 P05 | 25min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -581,6 +581,7 @@ Recent decisions affecting current work:
 - [Phase 07.1]: 07.1-18: detour journeys shared in tests/e2e/lib/detours.ts (JS and no-JS specs run the same assertions); decision pages are swept for visible submit buttons; console axe waits for colour transitions
 - [Phase 07.1]: 07.1-19: rc.4 gate green locally (just ci, e2e sqlite+postgres 218/218, conformance 5 plans 0 failures); 1.0.0-rc.4 + SQLite 0011/Postgres 0009 pinned; push and v1.0.0-rc.4 tag await the owner
 - [Phase 07.1]: 07.1-19: deferred Lows U-L9, C-L4, C-L6, C-L7 grace period (UPGRADING); partial Medium remainders U-M11 resend verification and U-M16 UTC times recorded as known limitations
+- [Phase 09]: 09-05: CHANGELOG lists only tagged releases (0.3/0.4/beta.1 folded into rc.1); deferred rc.4 Low items are not good first issues; owner actions: enable Discussions, create labels/issues, Marketplace later
 
 ### Roadmap Evolution
 
@@ -598,6 +599,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-28T11:19:46.567Z
-Stopped at: 07.1-19 Task 2: owner checkpoint (push main + tag v1.0.0-rc.4)
+Last session: 2026-12-10T18:56:12.738Z
+Stopped at: Completed 09-05-PLAN.md
 Resume file: None
