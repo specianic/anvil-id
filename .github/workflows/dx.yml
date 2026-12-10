@@ -1,0 +1,221 @@
+# Developer experience gates (release 1.1): the GitHub Action (action.yml) and the CI recipes in
+# examples/ci/, each run against the image built once in this workflow. Local equivalent:
+# `just docker-image && just dx-recipes` (scripts/check-ci-recipes.sh).
+name: dx
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "action.yml"
+      - "scripts/anvilid-ci-start.sh"
+      - "scripts/check-ci-recipes.sh"
+      - "scripts/docker-image.sh"
+      - "scripts/build-musl.sh"
+      - "examples/**"
+      - "crates/**"
+      - "themes/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "Dockerfile"
+      - ".github/workflows/dx.yml"
+  pull_request:
+    paths:
+      - "action.yml"
+      - "scripts/anvilid-ci-start.sh"
+      - "scripts/check-ci-recipes.sh"
+      - "scripts/docker-image.sh"
+      - "scripts/build-musl.sh"
+      - "examples/**"
+      - "crates/**"
+      - "themes/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "Dockerfile"
+      - ".github/workflows/dx.yml"
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: build image and musl binary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The same entry point as `just docker-image` (musl build, size gate, smoke test).
+      - run: scripts/docker-image.sh anvilid:ci
+      - run: docker save anvilid:ci | gzip > anvilid-ci.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: anvilid-ci-image
+          path: anvilid-ci.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: anvilid-musl
+          path: target/x86_64-unknown-linux-musl/release/anvilid
+          retention-days: 3
+          if-no-files-found: error
+
+  action:
+    name: GitHub Action (uses ./)
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: anvilid-ci-image
+      - run: gunzip -c anvilid-ci.tar.gz | docker load
+      - name: Generate the example client secret
+        run: |
+          s=$(openssl rand -hex 32)
+          echo "::add-mask::$s"
+          echo "EXAMPLE_CLIENT_SECRET=$s" >> "$GITHUB_ENV"
+      - id: anvilid
+        uses: ./
+        with:
+          image: anvilid:ci
+          seed: examples/seed
+          pass-env: EXAMPLE_CLIENT_SECRET
+        env:
+          ANVILID_BREACH_CHECK: "off"
+      - name: Check the outputs
+        env:
+          ISSUER: ${{ steps.anvilid.outputs.issuer }}
+          DISCOVERY: ${{ steps.anvilid.outputs.discovery-url }}
+          ADMIN_ID: ${{ steps.anvilid.outputs.admin-client-id }}
+          ADMIN_SECRET: ${{ steps.anvilid.outputs.admin-client-secret }}
+          MAILBOX: ${{ steps.anvilid.outputs.mailbox-url }}
+        run: |
+          set -euo pipefail
+          test "$ISSUER" = "http://localhost:8080"
+          test -n "$ADMIN_SECRET"
+          issuer=$(curl -fsS "$DISCOVERY" | jq -er .issuer)
+          test "$issuer" = "$ISSUER"
+          at=$(curl -fsS -u "$ADMIN_ID:$ADMIN_SECRET" -d grant_type=client_credentials \
+            -d "scope=admin:read" "$ISSUER/t/system/token" | jq -er .access_token)
+          curl -fsS -H "Authorization: Bearer $at" "$ISSUER/api/admin/v1/tenants/default/clients?limit=200" |
+            jq -e '[.items[].client_id] | index("example-express") != null'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$MAILBOX")" = 200
+      - name: Remove the container
+        if: always() && steps.anvilid.outputs.container-id != ''
+        run: docker rm -f "${{ steps.anvilid.outputs.container-id }}"
+
+  compose:
+    name: docker compose recipe
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: anvilid-ci-image
+      - run: gunzip -c anvilid-ci.tar.gz | docker load
+      - run: scripts/check-ci-recipes.sh compose
+        env:
+          ANVILID_IMAGE: anvilid:ci
+
+  service-container:
+    name: GitHub service-container recipe (fresh image)
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: anvilid-ci-image
+      - run: gunzip -c anvilid-ci.tar.gz | docker load
+      # seed-via-api.sh needs PyYAML.
+      - run: python3 -c 'import yaml' || sudo apt-get install -y --no-install-recommends python3-yaml
+      # A service container is created before the checkout, so this job reproduces it with the
+      # start script (same ports/env, nothing mounted) and seeds through the admin API.
+      - run: scripts/check-ci-recipes.sh service
+        env:
+          ANVILID_IMAGE: anvilid:ci
+
+  gitlab-recipe:
+    name: GitLab recipe (job script, service form, YAML)
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: anvilid-ci-image
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: anvilid-musl
+          path: musl
+      - run: gunzip -c anvilid-ci.tar.gz | docker load
+      - run: chmod +x musl/anvilid
+      - run: python3 -c 'import yaml' || sudo apt-get install -y --no-install-recommends python3-yaml
+      - run: scripts/check-ci-recipes.sh gitlab
+        env:
+          ANVILID_IMAGE: anvilid:ci
+          ANVILID_BIN: musl/anvilid
+
+  # The literal services: block of examples/ci/github/service-container.yml against the published
+  # image (check-ci-recipes.sh service asserts both blocks are equal). Schedule and manual runs
+  # only: ghcr.io/specianic/anvil-id:1.1.0 does not exist until 1.1.0 is released, so this job fails
+  # (cannot pull) before the release and is not part of pull request checks.
+  admin-secret:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      secret: ${{ steps.gen.outputs.secret }}
+    steps:
+      - id: gen
+        run: echo "secret=$(openssl rand -hex 32)" >> "$GITHUB_OUTPUT"
+
+  service-container-published:
+    name: GitHub service-container recipe (published image)
+    needs: admin-secret
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      anvilid:
+        image: ghcr.io/specianic/anvil-id:1.1.0
+        ports:
+          - "127.0.0.1:8080:8080"
+        env:
+          ANVILID_PUBLIC_URL: http://localhost:8080
+          ANVILID_ADMIN_CLIENT_ID: ci-admin
+          ANVILID_ADMIN_CLIENT_SECRET: ${{ needs.admin-secret.outputs.secret }}
+          ANVILID_DEV_MAILBOX: "true"
+          ANVILID_BREACH_CHECK: "off"
+        options: --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      ANVILID_URL: http://localhost:8080
+      ANVILID_ADMIN_CLIENT_ID: ci-admin
+      ANVILID_ADMIN_CLIENT_SECRET: ${{ needs.admin-secret.outputs.secret }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generate the example client secret
+        run: |
+          s=$(openssl rand -hex 32)
+          echo "::add-mask::$s"
+          echo "EXAMPLE_CLIENT_SECRET=$s" >> "$GITHUB_ENV"
+      - run: python3 -c 'import yaml' || sudo apt-get install -y --no-install-recommends python3-yaml
+      - run: examples/ci/github/seed-via-api.sh examples/seed
+      - name: Check the seeded instance
+        run: |
+          set -euo pipefail
+          test "$(curl -fsS http://localhost:8080/.well-known/openid-configuration | jq -er .issuer)" = "http://localhost:8080"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:8080/dev/mailbox)" = 200
