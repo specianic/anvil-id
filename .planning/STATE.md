@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 09
 current_phase_name: release-1-1-developer-experience
 status: executing
-stopped_at: Completed 09-02-PLAN.md
-last_updated: "2026-12-10T19:06:15.362Z"
+stopped_at: Completed 09-06-PLAN.md
+last_updated: "2026-12-10T19:19:01.672Z"
 last_activity: 2026-11-28 (1.0.0 released)
 progress:
   total_phases: 10
   completed_phases: 4
   total_plans: 235
-  completed_plans: 212
+  completed_plans: 213
 ---
 
 # Project State
@@ -243,6 +243,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09 P03 | 9min | 2 tasks | 6 files |
 | Phase 09 P01 | 35min | 2 tasks | 4 files |
 | Phase 09 P02 | 50min | 2 tasks | 12 files |
+| Phase 09 P06 | 11min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -590,6 +591,7 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-03: DevMailbox (anvil_mail) is a MailTransport+TransportFactory over one bounded tenant-scoped ring buffer (500); refuses tenant-less mail; CapturedMail keeps text, payload code, payload link + text URLs
 - [Phase 09]: 09-01: dev_mailbox gated on PublicUrl::is_dev_mode only (insecure_http refused); Config::installation_mail() is the one mail rule; tenant_config::config_service/apply_document shared by CLI and startup seeding
 - [Phase 09]: 09-02: plaintext import scheme gated by PublicUrl::is_dev_mode() (insecure_http does not qualify), idempotent via verify-before-hash; users_import::import_reader is the shared streaming entry for CLI and seeding
+- [Phase 09]: 09-06: dev mailbox routes merged into the tenant router only when AppConfig.dev_mailbox is Some; latest without ?to= = newest; DELETE answers {deleted: n}; base.html has an empty head block
 
 ### Roadmap Evolution
 
@@ -607,6 +609,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-10T19:06:15.356Z
-Stopped at: Completed 09-02-PLAN.md
+Last session: 2026-12-10T19:19:01.668Z
+Stopped at: Completed 09-06-PLAN.md
 Resume file: None
