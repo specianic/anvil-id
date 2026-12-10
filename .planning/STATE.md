@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 09
 current_phase_name: release-1-1-developer-experience
 status: executing
-stopped_at: Completed 09-11-PLAN.md
-last_updated: "2026-12-10T20:08:07.992Z"
+stopped_at: Completed 09-12-PLAN.md
+last_updated: "2026-12-10T20:12:01.799Z"
 last_activity: 2026-11-28 (1.0.0 released)
 progress:
   total_phases: 10
   completed_phases: 4
   total_plans: 235
-  completed_plans: 218
+  completed_plans: 219
 ---
 
 # Project State
@@ -249,6 +249,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09 P09 | 25min | 2 tasks | 5 files |
 | Phase 09 P10 | 25min | 3 tasks | 12 files |
 | Phase 09 P11 | 12min | 2 tasks | 5 files |
+| Phase 09 P12 | 30min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -605,6 +606,9 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-10: one CI start script (scripts/anvilid-ci-start.sh) behind the composite Action and every recipe check; service-container recipes seed via the admin API (seed-via-api.sh resolves {env}/{file} locally)
 - [Phase 09]: measure-dx.sh reads idle memory from host /proc or a pid-namespace helper container (Docker Desktop); measure job reports, does not gate
 - [Phase 09]: anvilid-ci-start.sh readiness poll is 0.1 s (startup timing precision)
+- [Phase 09]: Example contract: example.env + run.sh reading ANVILID_ISSUER/CLIENT_ID/CLIENT_SECRET; scripts/example-signin.sh starts AnvilID only via anvilid-ci-start.sh
+- [Phase 09]: examples.spec.ts skipped without EXAMPLE_URL so the main e2e config is unaffected
+- [Phase 09]: Headless Playwright helper uses the public browser-mode flow API via context.request (no test-only endpoint)
 
 ### Roadmap Evolution
 
@@ -622,6 +626,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-10T20:08:07.988Z
-Stopped at: Completed 09-11-PLAN.md
+Last session: 2026-12-10T20:12:01.794Z
+Stopped at: Completed 09-12-PLAN.md
 Resume file: None
