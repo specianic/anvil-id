@@ -29,7 +29,8 @@
 #   ANVILID_CI_PORT           host port for the started AnvilID (default 8080; issuer follows)
 #   EXAMPLE_CLIENT_SECRET     the example clients' secret (default: generated)
 #   EXAMPLE_READY_TIMEOUT     seconds to wait for the app (default 900: first builds are slow)
-#   EXAMPLE_LOG_DIR           where the app log goes (default e2e-results/examples)
+#   EXAMPLE_LOG_DIR           where the app log goes (default e2e-results/example-logs; kept apart from
+#                             the Playwright output dir, which Playwright empties on start)
 set -euo pipefail
 
 log() { echo "example-signin: $*" >&2; }
@@ -79,7 +80,7 @@ if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
     echo "::add-mask::$EXAMPLE_CLIENT_SECRET"
 fi
 
-log_dir=${EXAMPLE_LOG_DIR:-$root/e2e-results/examples}
+log_dir=${EXAMPLE_LOG_DIR:-$root/e2e-results/example-logs}
 mkdir -p "$log_dir"
 app_log="$log_dir/$name-app.log"
 : >"$app_log"

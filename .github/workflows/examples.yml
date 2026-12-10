@@ -120,6 +120,7 @@ jobs:
           name: example-${{ matrix.example }}-results
           path: |
             e2e-results/examples
+            e2e-results/example-logs
             tests/e2e/playwright-report
           retention-days: 7
           if-no-files-found: ignore
