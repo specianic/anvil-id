@@ -4,7 +4,9 @@ This guide covers running AnvilID: the operator commands of the `anvilid` binary
 restores, key rotation, recovering administrator access, health checks), and, added in 0.4,
 running several nodes on Postgres, shared rate limiting with Redis, metrics, traces and logs, the
 outbound request policy, and the tenant registration policies; and, added in 1.0, the SAML
-experimental flag, the DNS lookup for domain verification and the daily domain re-check. Every
+experimental flag, the DNS lookup for domain verification and the daily domain re-check; and, added
+in 1.1, seeding on start, the automation admin client, the development mailbox and `anvilid dev`.
+Every
 command reads the same
 configuration as `anvilid serve` (config file, `ANVILID_*` environment variables, flags), so run
 it with the environment of the server it operates on. `anvilid config show` prints the effective
@@ -26,7 +28,10 @@ Contents: [What to back up](#what-to-back-up) ·
 [User import and export](#user-import-and-export) ·
 [Configuration keys added in 1.0](#configuration-keys-added-in-10) ·
 [SAML (experimental)](#saml-experimental) ·
-[Domain verification and the daily re-check](#domain-verification-and-the-daily-re-check)
+[Domain verification and the daily re-check](#domain-verification-and-the-daily-re-check) ·
+[Configuration keys added in 1.1](#configuration-keys-added-in-11) ·
+[Seeding on start](#seeding-on-start) · [Automation admin client](#automation-admin-client) ·
+[Development mailbox](#development-mailbox) · [anvilid dev](#anvilid-dev)
 
 Running version: `anvilid --version` on the host, or the console footer (signed-in console
 administrators only, from `GET /api/admin/v1/system/info`). No public endpoint, page or header
@@ -567,6 +572,261 @@ unreachable for more than a week, every verified domain eventually becomes pendi
 job: each run that checked something logs one `domain re-check ran` line with the counts
 (`checked`, `passed`, `failed`, `unverified`), and every unverification is an
 `org_domain_unverified` audit event.
+
+## Configuration keys added in 1.1
+
+| Key | Environment | Flag | Default | Meaning |
+|---|---|---|---|---|
+| `seed` | `ANVILID_SEED` | `--seed` | unset | Seed file or directory applied on every start, before the listener binds. See [Seeding on start](#seeding-on-start) |
+| `dev_mailbox` | `ANVILID_DEV_MAILBOX` | `--dev-mailbox` | `false` | Capture all outgoing email in an in-memory mailbox instead of sending it. Only allowed on a development public URL. See [Development mailbox](#development-mailbox) |
+| `admin_client_id` | `ANVILID_ADMIN_CLIENT_ID` | `--admin-client-id` | unset | Client id of the automation admin client in the system tenant. See [Automation admin client](#automation-admin-client) |
+| `admin_client_secret` | `ANVILID_ADMIN_CLIENT_SECRET` | none (secret: environment or config file only) | unset | Secret of the automation admin client, 32 to 512 characters, no whitespace. `config show` prints `***` |
+| `admin_client_secret_file` | `ANVILID_ADMIN_CLIENT_SECRET_FILE` | `--admin-client-secret-file` | unset | Path of a file holding that secret instead (one trailing newline is stripped). Use either this or `admin_client_secret`, not both |
+
+Startup refuses inconsistent settings and names the key, never the value:
+
+- `dev_mailbox` with a public URL that is not a development URL: `invalid configuration:
+  dev_mailbox: requires a development public URL (http on localhost, 127.0.0.1 or [::1])`.
+  `insecure_http = true` does not make another host name a development URL.
+- `admin_client_secret` or `admin_client_secret_file` without `admin_client_id` (the error names
+  `admin_client_id`), `admin_client_id` without a secret (the error names `admin_client_secret`),
+  and both secret keys at once.
+
+Empty values count as unset.
+
+## Seeding on start
+
+`ANVILID_SEED` points at a file or a directory that turns a fresh installation into one with
+tenants, clients and users, with no clicks. It is meant for development, test and CI instances,
+and for provisioning that should live next to the deployment. Seeding uses the same code as
+`anvilid config apply` ([Declarative tenant configuration](CONFIG-YAML.md)) and `anvilid users
+import` ([Importing and exporting users](IMPORT-EXPORT.md)). There is no second format.
+
+**Layout.** A directory may contain:
+
+| Entry | Meaning |
+|---|---|
+| `*.yaml`, `*.yml` | Tenant configuration documents (`kind: TenantConfig`, the format of `anvilid config export`) |
+| `<slug>.ndjson`, `<slug>.users.ndjson` | Users for tenant `<slug>`, in the user import format, one JSON object per line |
+| `*.md` and dotfiles | Ignored, so a seed directory can carry a README |
+
+Any other file, and any subdirectory, stops startup with an error that names it. YAML documents
+are applied first, then the user files, each group sorted by file name. A single file path works
+as well. [`examples/seed`](https://github.com/specianic/anvil-id/tree/main/examples/seed) is a
+complete seed directory (six example clients and a test user).
+
+**Order and idempotency.** The seed runs on every start: after the database migrations and the
+[automation admin client](#automation-admin-client), before the signing keys are checked and before
+the listener binds. Requests are therefore only served once the seed has been applied.
+
+- Documents are applied without pruning: resources the document declares are created or set back
+  to the document's values, and resources it does not mention are left alone. Changes made in the
+  console to something the seed declares are reverted at the next start.
+- Users are imported without updating: a new user is created, an existing user is never changed.
+  A record whose user already exists counts as `unchanged` when it matches (including the
+  plaintext password, which is checked against the stored hash) and as `conflict` otherwise.
+  Conflicts are logged as warnings and do not stop startup.
+- A second start with the same seed changes nothing. The summary line in the log shows what
+  happened: `seed: N documents (M changes), K users (C created, U unchanged, X conflict)`.
+
+**Failure policy.** Every seed error stops startup with a non-zero exit before the port opens
+(the error starts with `seed failed`):
+
+- a document that does not parse or validate (the error names the file), an unknown file;
+- a `{env: NAME}` reference whose variable is not set, or a `{file: path}` that cannot be read;
+- a confidential client using `client_secret_basic` or `client_secret_post` without a secret in
+  the seed. Seeds must be self-contained, so `{configured: true}` is refused too, and the server
+  never generates (and prints) a secret for a seed;
+- a rejected user record (`line N: reason`, with the reason codes of the user import).
+
+Secret references are resolved and checked for every file before anything is written. A later
+error (for example a rejected user) can leave earlier documents applied; fix the seed and start
+again, which is safe because seeding is idempotent.
+
+**Several nodes on Postgres.** The seed runs under the database lease `seed` (10 minute lease),
+so one node applies it at a time. A node that finds the lease taken retries until it is free and
+then applies the seed itself, which finds nothing left to change. If the lease is still held after
+120 seconds, startup stops with an error saying that another node is seeding.
+
+**Plaintext passwords.** User files may use the `plaintext` password scheme for test fixtures
+(`{"scheme": "plaintext", "password": "..."}`). AnvilID hashes the password with its own Argon2id
+hasher and stores only the hash. The scheme is accepted only when the public URL is a development
+URL (`http://localhost`, `http://127.0.0.1` or `http://[::1]`). On any other public URL the record
+is rejected with `plaintext_not_allowed` and startup stops. For real users, import existing hashes
+instead ([Importing and exporting users](IMPORT-EXPORT.md)).
+
+**Containers.** The image runs as a nonroot user: mount the seed read-only and make it readable by
+others (`chmod -R o+rX seed/`), for example
+`docker run -v "$PWD/seed:/seed:ro" -e ANVILID_SEED=/seed ...`. Pass the variables the seed
+references (`{env: NAME}`) into the container by name.
+
+## Automation admin client
+
+Setting `ANVILID_ADMIN_CLIENT_ID` and `ANVILID_ADMIN_CLIENT_SECRET` (or
+`ANVILID_ADMIN_CLIENT_SECRET_FILE`) gives automation a client for the admin API without going
+through the setup link: CI jobs, provisioning scripts and test suites. On every start, before the
+listener binds, `anvilid serve` makes sure a client with that id exists in the system tenant:
+
+- confidential, `client_secret_basic`, grant `client_credentials` only, no redirect URIs;
+- scopes `admin:read admin:write`;
+- tokens from `{public_url}/t/system/token`:
+
+```sh
+curl -u "$ANVILID_ADMIN_CLIENT_ID:$ANVILID_ADMIN_CLIENT_SECRET" \
+  -d grant_type=client_credentials -d "scope=admin:read admin:write" \
+  http://localhost:8080/t/system/token
+```
+
+**This client is a full system administrator.** Treat its secret like any other administrator
+credential: keep it in your secret store, prefer the `_FILE` variant in containers and
+orchestrators, and never commit it. The secret is never logged; `anvilid config show` prints
+`***`, and there is deliberately no command-line flag for the secret itself (only for the file
+path). AnvilID stores only a hash of it.
+
+**Validation.** The id must be a valid client id and must not be `anvil-console` (the console's
+own client). The secret must be 32 to 512 characters without whitespace. A secret file has one
+trailing newline stripped; a file that cannot be read stops startup with an error naming
+`admin_client_secret_file`, the path and the error kind, never the contents. Any refusal exits
+non-zero before the port opens and names the key.
+
+**Lifecycle.** Each start logs one line, `admin client <id>: created`, `unchanged`,
+`secret rotated` or `reconciled`, and audits every change with the reason `environment`:
+
+| Situation | Result | Audit event |
+|---|---|---|
+| No client with that id | created | `client_created` |
+| Same secret, same shape | unchanged | none |
+| Different secret | the stored hash is replaced | `client_secret_rotated` |
+| Scopes or other updatable settings changed (for example in the console) | set back | `client_updated` (with the field names) |
+| A system-tenant client with that id but another shape (redirect URIs, other grants, public, another authentication method) | **refused**: startup stops, the client is left unchanged | none |
+
+- **Rotation:** change the secret and restart. The old secret is refused at once (`401
+  invalid_client`). Access tokens issued before the restart stay valid until they expire.
+- **Setup clients:** if `admin_client_id` equals the id of an existing management client created
+  on the setup page (`mgmt-...`), that client has the same shape: it is taken over and its secret
+  is replaced by the configured one (audited as `client_secret_rotated`, reason `environment`).
+  Whoever used the old secret loses access.
+- **Removing it:** unsetting the variables leaves the client in place. Delete it in the console or
+  through the admin API when it is no longer needed.
+- The setup link and first administrator work as before. The automation client is an addition,
+  not a replacement for the setup page.
+
+## Development mailbox
+
+With `dev_mailbox = true` AnvilID sends no email at all. Every message (sign-in codes, magic links,
+verification and recovery mails, invitations) is captured in memory and shown on a page and a JSON
+API, so tests and developers can read them without an SMTP server.
+
+- **Development URLs only.** The key is refused unless the public URL is a development URL (http
+  on localhost, 127.0.0.1 or [::1]). Startup logs a warning while it is on.
+- **Replaces SMTP.** The mailbox is the only mail transport: neither `smtp_url` nor a tenant's own
+  SMTP settings are used (a warning is logged when `smtp_url` is set as well).
+- **Bounded and temporary.** It keeps the newest 500 messages (oldest dropped first), in the
+  memory of the process. Everything is lost on restart. Each node has its own mailbox.
+- **Tenant-scoped.** Each tenant sees only its own mail. Mail without a tenant (the console's SMTP
+  test) never goes to the mailbox.
+- **Asynchronous.** Mail goes through the outbox, which the background worker polls every 2
+  seconds. A message appears a moment after the action that sends it: poll for it (up to about 10
+  seconds) rather than reading once.
+
+Routes, relative to the tenant (`/t/{slug}/dev/mailbox...` for path tenants, `/dev/mailbox...`
+for the default tenant); when the key is off they do not exist (404):
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/dev/mailbox[?to=]` | HTML page, newest first: time, recipient, subject, template, codes, links and the text part (the HTML part is never rendered). Refreshes every 5 seconds |
+| GET | `/dev/mailbox/api/messages[?to=]` | `{"messages": [{id, received_at, to, subject, template, text, links, codes}]}`, newest first |
+| GET | `/dev/mailbox/api/messages/latest[?to=]` | One message object, or `404` `application/problem+json` when there is none |
+| DELETE | `/dev/mailbox/api/messages` | `{"deleted": n}` (this tenant's messages only) |
+
+`to` matches the bare address case-insensitively. `received_at` is RFC 3339. `codes` holds the
+one-time code of code mails, `links` the mail's link first and then every http(s) URL in the text.
+Responses are `Cache-Control: no-store`.
+
+**Keep it off the network.** The mailbox has no authentication: anyone who reaches it reads every
+sign-in code and recovery link, and can take over any account on the instance. Listen on
+`127.0.0.1` (the default for the binary), and in containers publish the port on the loopback
+interface only (`-p 127.0.0.1:8080:8080`). Do not run it on a shared host or expose it to a LAN.
+
+## anvilid dev
+
+`anvilid dev` starts a ready-to-use development instance with one command: the normal server
+(the same code as `anvilid serve`) on `http://localhost:8080`, a fresh SQLite database in a
+temporary directory, an app client, a verified test user, an automation admin client and the
+development mailbox. Once the listener is bound it prints everything needed to connect an app:
+
+```text
+AnvilID development instance is ready
+Issuer: http://localhost:8080
+Discovery: http://localhost:8080/.well-known/openid-configuration
+Client ID: dev-app
+Client secret: <random>
+Redirect URIs: http://localhost:3000/callback http://localhost:3000/api/auth/callback/anvilid http://localhost:5173/callback http://localhost:8000/callback http://localhost:8081/login/oauth2/code/anvilid http://localhost:8082/callback http://localhost:8083/callback
+User email: dev@example.com
+User password: <random>
+Admin client ID: dev-admin
+Admin client secret: <random>
+Admin token endpoint: http://localhost:8080/t/system/token
+Mailbox: http://localhost:8080/dev/mailbox
+Data directory: /tmp/anvilid-dev-<uuid> (deleted on exit)
+Listening: 127.0.0.1:8080
+Note: login rate limit raised to 1200 requests per minute for development
+Note: passwords are checked against the HIBP range API; pass --breach-check off to work offline
+```
+
+The block goes to stdout as one write (stdout also carries the audit log lines; logs go to
+stderr). Every line is `Key: value`, so scripts can read it. The `Note:` lines appear only when
+they apply. Secrets are random per run unless given.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--port <PORT>` | `8080` | Port of the issuer `http://localhost:<port>` and of the listener `127.0.0.1:<port>` |
+| `--data <DIR>` | a new temporary directory | Keep the data in `DIR` (same as `--data-dir`) |
+| `--redirect-uri <URI>` | the seven URIs above | Redirect URI of the app, exact match. Repeatable; replaces the defaults |
+| `--client-id <ID>` | `dev-app` | Client id of the app |
+| `--client-secret <SECRET>` | random | Client secret of the app |
+| `--user-email <EMAIL>` | `dev@example.com` | Email of the verified test user ("Dev User") |
+| `--user-password <PASSWORD>` | random | Password of the test user |
+| `--admin-client-id <ID>` | `dev-admin` | Id of the automation admin client (random secret, or `--admin-client-secret-file`) |
+| `--seed <PATH>` | none | An additional [seed](#seeding-on-start), applied after the dev items |
+
+Every `serve` flag is accepted as well (`--breach-check off`, `--listen`, ...). `dev-app` is a
+confidential `client_secret_basic` web client with `authorization_code` and `refresh_token`, PKCE
+required, `consent_mode: skip_first_party`, scopes `openid profile email offline_access`, and the
+root of each redirect URI's origin as post-logout redirect URI. The test user's password uses the
+plaintext import scheme (development URLs only).
+
+Rules:
+
+- `--public-url` must be a development URL. Anything else exits non-zero before the data
+  directory or the port is created.
+- A configured `database_url` is refused: `anvilid dev` always uses its own SQLite database.
+- The auth rate limit is raised to 1200 requests per minute only when none is configured.
+- If an automation admin client is configured through the environment or the config file and no
+  admin flag is given, that client is used instead of `dev-admin`.
+- The setup URL is logged as on any fresh installation, if you also want a console administrator.
+
+**Data directory.** Without `--data` the directory is created under the system temporary
+directory, its path is printed on stderr (`anvilid dev: data directory <path> (deleted on exit)`),
+and it is removed on a normal exit (Ctrl-C or SIGTERM: `anvilid dev: removed <path>`). A crash can
+leave it behind; the printed path tells you what to delete. With `--data DIR` the directory is
+kept, and the generated credentials are stored in `DIR/dev-credentials.json` (mode 0600) and
+reused on the next run, so the printed values keep working. A different `--user-password` for a
+user that was already created is refused (the user import never changes an existing user). Each
+start re-applies the dev tenant document to the `default` tenant, so `dev-app` is reconciled and
+settings of the `default` tenant changed in the console return to their defaults.
+
+**In a container.** Listen on all interfaces inside the container and publish the port on the
+host's loopback only:
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.1.0 \
+  dev --listen 0.0.0.0:8080
+```
+
+The printed block then ends with `Note: listening on all interfaces; publish the port on 127.0.0.1
+only`. Use the same port inside and outside the container, because the issuer is
+`http://localhost:<port>`.
 
 ## Limitations in 0.4
 

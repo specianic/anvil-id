@@ -49,6 +49,42 @@ Upgrading from an earlier release: see [docs/UPGRADING.md](docs/UPGRADING.md).
 - SAML 2.0 sign-in is experimental in 1.0: it is off by default behind the operator flag
   `saml_experimental` and is outside the compatibility promise ([docs/SAML.md](docs/SAML.md)).
 
+## Develop and test against AnvilID
+
+From 1.1 on, one command gives you a local identity provider with an app client, a test user, an
+admin client and a mailbox that catches every email:
+
+```bash
+anvilid dev
+# or, with the container image:
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.1.0 dev --listen 0.0.0.0:8080
+```
+
+It prints the issuer (`http://localhost:8080`), the client id and secret, the test user's email and
+password and the mailbox URL; the redirect URIs of common local dev servers are registered already.
+The data lives in a temporary directory that is deleted on exit.
+
+In GitHub Actions, the AnvilID action starts a seeded instance for your integration tests:
+
+```yaml
+- id: anvilid
+  uses: specianic/anvil-id@v1.1.0
+  with:
+    seed: path/to/seed        # tenant YAML and users, optional
+- run: npm test
+  env:
+    OIDC_ISSUER: ${{ steps.anvilid.outputs.issuer }}
+```
+
+- [Test your app against AnvilID](https://specianic.github.io/anvil-id/guides/testing-your-app.html):
+  local development, seeding, browser and headless sign-in in tests, reading emails, the admin API
+  and Testcontainers.
+- [CI recipes](https://specianic.github.io/anvil-id/guides/ci.html): the GitHub Action, a
+  GitHub service container, docker compose and GitLab CI.
+- [Quickstarts](https://specianic.github.io/anvil-id/quickstarts/) for Next.js with Auth.js,
+  Express, Spring Boot, FastAPI, Go and Rust, each a working app under [`examples/`](examples)
+  that CI signs in to on every change.
+
 ## Documentation
 
 The documentation site is at <https://specianic.github.io/anvil-id/>: install, integration and
