@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 09
 current_phase_name: release-1-1-developer-experience
 status: executing
-stopped_at: Completed 09-14-PLAN.md
-last_updated: "2026-12-10T20:26:14.446Z"
+stopped_at: Completed 09-19-PLAN.md
+last_updated: "2026-12-10T20:36:09.182Z"
 last_activity: 2026-11-28 (1.0.0 released)
 progress:
   total_phases: 10
   completed_phases: 4
   total_plans: 235
-  completed_plans: 225
+  completed_plans: 226
 ---
 
 # Project State
@@ -256,6 +256,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09 P16 | 12min | 2 tasks | 6 files |
 | Phase 09 P18 | 12min | 2 tasks | 7 files |
 | Phase 09 P14 | 20min | 2 tasks | 13 files |
+| Phase 09 P19 | 10min | 3 tasks | 16 files |
 
 ## Accumulated Context
 
@@ -621,6 +622,7 @@ Recent decisions affecting current work:
 - [Phase 09]: FastAPI example pins the full transitive set with == (no hashes: platform wheels make a one-machine hash list non-portable)
 - [Phase 09]: 09-18: Rust example reads email from UserInfo when the ID token lacks it (AnvilID puts email-scope claims in UserInfo)
 - [Phase 09]: Next.js example: Auth.js provider uses idToken: false because AnvilID's ID token has no email/profile claims when an access token is issued
+- [Phase 09]: 09-19: guide troubleshooting leads with UserInfo-not-ID-token; quickstart index linked as directory (mdBook README->index)
 
 ### Roadmap Evolution
 
@@ -638,6 +640,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-10T20:26:14.442Z
-Stopped at: Completed 09-14-PLAN.md
+Last session: 2026-12-10T20:36:09.178Z
+Stopped at: Completed 09-19-PLAN.md
 Resume file: None
