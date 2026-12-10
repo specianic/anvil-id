@@ -38,7 +38,7 @@ use secrecy::SecretBox;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use support::{Backend, PROD_URL, TestClock, TestResponse, start_time};
+use support::{Backend, DEV_URL, PROD_URL, TestClock, TestResponse, start_time};
 use ui_helpers::{Client, login};
 
 // --- known-answer inputs (research table; primary sources) ---------------------------------------
@@ -226,10 +226,15 @@ struct ImportApp {
 
 impl ImportApp {
     async fn new() -> Self {
+        Self::new_at(PROD_URL).await
+    }
+
+    /// The harness on the given public URL (`DEV_URL` makes it a development installation).
+    async fn new_at(public_url: &str) -> Self {
         let storage = Backend::from_env().storage().await;
         let clock = Arc::new(TestClock::new(start_time()));
         let kek = Arc::new(Kek::generate());
-        let config = AppConfig::new(PublicUrl::parse(PROD_URL).expect("public url"));
+        let config = AppConfig::new(PublicUrl::parse(public_url).expect("public url"));
         let hasher = Arc::new(HookedHasher {
             inner: PasswordDispatcher::new(
                 Argon2Pool::new(argon2::Params::new(256, 1, 1, None).expect("params"), 4)
@@ -281,6 +286,8 @@ impl ImportApp {
             storage: Arc::clone(&self.storage),
             clock: Arc::clone(&self.clock) as Arc<dyn anvil_core::ports::Clock>,
             check: Arc::new(JsonSchemaCheck::new()),
+            hasher: Arc::clone(&self.hasher) as Arc<dyn PasswordHasher>,
+            plaintext_allowed: self.config.public_url.is_dev_mode(),
         }
     }
 
@@ -1037,6 +1044,111 @@ impl tracing::Subscriber for Capture {
     }
     fn enter(&self, _: &tracing::span::Id) {}
     fn exit(&self, _: &tracing::span::Id) {}
+}
+
+#[tokio::test]
+async fn plaintext_import_signs_in() {
+    const PW: &str = "fixture-Passw0rd-1";
+    const PW2: &str = "fixture-Passw0rd-2";
+    let app = ImportApp::new_at(DEV_URL).await;
+    let email = "seed@example.com";
+    let plain = |pw: &str| serde_json::json!({"scheme": "plaintext", "password": pw});
+    let line = record(email, Some(&plain(PW)));
+
+    // A dry run hashes and writes nothing.
+    let dry = app.import(std::slice::from_ref(&line), true, false).await;
+    assert_eq!(dry.counts.created, 1, "{dry:?}");
+    assert_eq!(app.user_count().await, 0);
+
+    let report = app.import(std::slice::from_ref(&line), false, false).await;
+    assert_eq!(report.counts.created, 1, "{report:?}");
+    assert!(!report.records[0].weak);
+    let phc = app.phc_of(email).await.unwrap();
+    assert!(
+        phc.starts_with("$argon2id$"),
+        "hashed with the Argon2id hasher"
+    );
+    assert!(!phc.contains(PW));
+    assert!(
+        ui_login(&app, email, PW).await,
+        "signs in with the imported password"
+    );
+    assert!(!ui_login(&app, email, "definitely-not-it-42").await);
+
+    // Seeding again converges: verify before hash keeps the stored hash.
+    let again = app.import(std::slice::from_ref(&line), false, false).await;
+    assert_eq!(again.counts.unchanged, 1, "{again:?}");
+    assert_eq!(app.phc_of(email).await.unwrap(), phc);
+
+    // A changed password is a conflict, and with update it replaces the old one.
+    let changed = record(email, Some(&plain(PW2)));
+    let conflict = app
+        .import(std::slice::from_ref(&changed), false, false)
+        .await;
+    assert_eq!(conflict.counts.conflict, 1, "{conflict:?}");
+    assert_eq!(app.phc_of(email).await.unwrap(), phc);
+    let updated = app
+        .import(std::slice::from_ref(&changed), false, true)
+        .await;
+    assert_eq!(updated.counts.updated, 1, "{updated:?}");
+    assert!(ui_login(&app, email, PW2).await);
+    assert!(!ui_login(&app, email, PW).await);
+
+    // Below the password policy: rejected.
+    let weak = app
+        .import(
+            &[record("weak@example.com", Some(&plain("short")))],
+            false,
+            false,
+        )
+        .await;
+    assert_eq!(
+        weak.records[0].reason,
+        Some(RejectReason::WeakParameters),
+        "{weak:?}"
+    );
+
+    // The plaintext never reaches a report or the audit log.
+    let events = app
+        .storage
+        .audit()
+        .query(
+            app.tenant.id,
+            &AuditQuery {
+                limit: 500,
+                ..AuditQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+    let mut haystacks = vec![
+        serde_json::to_string(&report).unwrap(),
+        serde_json::to_string(&updated).unwrap(),
+        format!("{report:?} {updated:?}"),
+    ];
+    for e in &events.items {
+        haystacks.push(serde_json::to_string(e.details.as_map()).unwrap());
+        haystacks.push(format!("{e:?}"));
+    }
+    for h in &haystacks {
+        assert!(!h.contains("fixture-Passw0rd"), "plaintext in {h}");
+    }
+}
+
+#[tokio::test]
+async fn plaintext_import_refused_on_production_url() {
+    let app = ImportApp::new().await;
+    let line = record(
+        "seed@example.com",
+        Some(&serde_json::json!({"scheme": "plaintext", "password": "fixture-Passw0rd-1"})),
+    );
+    let report = app.import(&[line], false, false).await;
+    assert_eq!(report.counts.rejected, 1, "{report:?}");
+    assert_eq!(
+        report.records[0].reason,
+        Some(RejectReason::PlaintextNotAllowed)
+    );
+    assert_eq!(app.user_count().await, 0);
 }
 
 #[tokio::test]

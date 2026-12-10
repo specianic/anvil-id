@@ -1121,6 +1121,11 @@ import policy: unknown and refused schemes, no smuggling|crates/anvil-core/src/p
 import policy: unknown and refused schemes, no smuggling|crates/anvil-core/src/policy/password_import.rs|import_rejects_unknown_fields
 import policy: redaction|crates/anvil-core/src/policy/password_import.rs|policy_error_never_echoes_input
 import policy: redaction|crates/anvil-core/src/policy/password_import.rs|import_password_debug_redacts
+user import: plaintext passwords only on development URLs|crates/anvil-core/src/service/user_import.rs|plaintext_rejected_outside_dev_mode
+user import: plaintext passwords only on development URLs|crates/anvil-web/tests/security_import.rs|admin_import_refuses_plaintext_outside_dev_url
+user import: plaintext passwords only on development URLs|crates/anvil-web/tests/security_import.rs|admin_import_refuses_plaintext_with_insecure_http
+user import: plaintext password policy enforced|crates/anvil-core/src/service/user_import.rs|plaintext_below_password_policy_is_weak
+user import: plaintext never in Debug|crates/anvil-core/src/policy/password_import.rs|plaintext_debug_is_redacted
 dispatcher: caps checked before any hashing|crates/anvil-web/src/adapters/password/mod.rs|dispatcher_argon2_over_cap_fails_closed_without_hashing
 dispatcher: caps checked before any hashing|crates/anvil-web/src/adapters/password/mod.rs|dispatcher_scrypt_over_cap_fails_closed_without_hashing
 dispatcher: caps checked before any hashing|crates/anvil-web/src/adapters/password/mod.rs|dispatcher_pbkdf2_over_cap_fails_closed

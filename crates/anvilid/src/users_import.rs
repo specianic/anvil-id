@@ -6,6 +6,9 @@
 //! [`IMPORT_BATCH_MAX`] records, so files of any size use bounded memory. Blank lines are skipped
 //! (line numbers stay those of the file). Each batch records one `users_imported` audit event.
 //!
+//! The import itself is [`import_reader`] (also used by startup seeding). `plaintext` passwords
+//! are accepted only when the configured public URL is a development URL.
+//!
 //! The summary (counts per outcome, the number of weak hashes, rejected line numbers with their
 //! reason codes, and conflicting line numbers) goes to stdout; errors go to stderr. Hashes,
 //! salts and record contents are never printed. The exit status is non-zero when any record was
@@ -17,6 +20,7 @@ use std::sync::Arc;
 
 use anvil_core::clock::SystemClock;
 use anvil_core::model::{AuditActor, RequestContext};
+use anvil_core::ports::Storage;
 use anvil_core::service::user_import::{
     IMPORT_BATCH_MAX, ImportCounts, ImportRequest, MAX_RECORD_BYTES, Outcome, RawRecord,
     RejectReason, UserImportService,
@@ -87,13 +91,14 @@ fn next_line(reader: &mut impl BufRead, buf: &mut Vec<u8>) -> std::io::Result<bo
     Ok(true)
 }
 
-/// The aggregated result of all batches.
-#[derive(Default)]
-struct Summary {
-    counts: ImportCounts,
-    batches: usize,
-    rejected: Vec<(usize, RejectReason)>,
-    conflicts: Vec<usize>,
+/// The aggregated result of all batches: counts, line numbers and reason codes only, never
+/// record contents.
+#[derive(Debug, Default)]
+pub(crate) struct Summary {
+    pub(crate) counts: ImportCounts,
+    pub(crate) batches: usize,
+    pub(crate) rejected: Vec<(usize, RejectReason)>,
+    pub(crate) conflicts: Vec<usize>,
 }
 
 impl Summary {
@@ -129,39 +134,54 @@ impl Summary {
     }
 }
 
-/// Runs `users import`.
-pub async fn run(cfg: &Config, args: &ImportArgs) -> anyhow::Result<()> {
-    let input: Box<dyn Read> = if args.file.as_os_str() == "-" {
-        Box::new(std::io::stdin())
-    } else {
-        Box::new(
-            std::fs::File::open(&args.file)
-                .with_context(|| format!("failed to open {}", args.file.display()))?,
-        )
-    };
-    let (storage, _kek) = startup::open_for_cli(cfg).await?;
-    let tenant = storage
-        .tenants()
-        .get_by_slug(&args.tenant)
-        .await
-        .context("tenant lookup failed")?
-        .with_context(|| format!("tenant `{}` does not exist", args.tenant))?;
-    let service = UserImportService {
+/// Per-run options of [`import_reader`].
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ImportOptions<'a> {
+    pub(crate) dry_run: bool,
+    pub(crate) update: bool,
+    pub(crate) source: Option<&'a str>,
+}
+
+/// The import service as the binary wires it: the one password hasher, and `plaintext`
+/// passwords only on a development public URL (the same rule as the admin API).
+pub(crate) fn import_service(
+    cfg: &Config,
+    storage: Arc<dyn Storage>,
+) -> anyhow::Result<UserImportService> {
+    Ok(UserImportService {
         storage,
         clock: Arc::new(SystemClock),
         check: Arc::new(JsonSchemaCheck::new()),
-    };
+        hasher: startup::password_hasher()?,
+        plaintext_allowed: cfg.public_url.is_dev_mode(),
+    })
+}
+
+/// Streams NDJSON from `reader` into the tenant `tenant_slug` in batches of at most
+/// [`IMPORT_BATCH_MAX`] records (bounded memory; over-long lines capped at
+/// [`MAX_RECORD_BYTES`] + 1 bytes and rejected by the service). Blank lines are skipped, line
+/// numbers stay those of the input. Shared by `users import` and startup seeding.
+pub(crate) async fn import_reader(
+    service: &UserImportService,
+    tenant_slug: &str,
+    mut reader: impl BufRead,
+    opts: ImportOptions<'_>,
+) -> anyhow::Result<Summary> {
+    let tenant = service
+        .storage
+        .tenants()
+        .get_by_slug(tenant_slug)
+        .await
+        .context("tenant lookup failed")?
+        .with_context(|| format!("tenant `{tenant_slug}` does not exist"))?;
     let ctx = RequestContext::system();
-    let mut reader = BufReader::new(input);
     let mut summary = Summary::default();
     let mut buf = Vec::new();
     let mut line_no = 0usize;
     let mut batch: Vec<RawRecord> = Vec::with_capacity(IMPORT_BATCH_MAX);
     let mut eof = false;
     while !eof {
-        if next_line(&mut reader, &mut buf)
-            .with_context(|| format!("failed to read {}", args.file.display()))?
-        {
+        if next_line(&mut reader, &mut buf).context("failed to read the import input")? {
             line_no += 1;
             if buf.iter().all(u8::is_ascii_whitespace) {
                 continue;
@@ -187,9 +207,9 @@ pub async fn run(cfg: &Config, args: &ImportArgs) -> anyhow::Result<()> {
                 tenant.id,
                 ImportRequest {
                     records: std::mem::take(&mut batch),
-                    dry_run: args.dry_run,
-                    update: args.update,
-                    source: args.source.as_deref(),
+                    dry_run: opts.dry_run,
+                    update: opts.update,
+                    source: opts.source,
                     actor: AuditActor::system(),
                     ctx: &ctx,
                 },
@@ -206,6 +226,32 @@ pub async fn run(cfg: &Config, args: &ImportArgs) -> anyhow::Result<()> {
             }
         }
     }
+    Ok(summary)
+}
+
+/// Runs `users import`.
+pub async fn run(cfg: &Config, args: &ImportArgs) -> anyhow::Result<()> {
+    let input: Box<dyn Read> = if args.file.as_os_str() == "-" {
+        Box::new(std::io::stdin())
+    } else {
+        Box::new(
+            std::fs::File::open(&args.file)
+                .with_context(|| format!("failed to open {}", args.file.display()))?,
+        )
+    };
+    let (storage, _kek) = startup::open_for_cli(cfg).await?;
+    let service = import_service(cfg, storage)?;
+    let summary = import_reader(
+        &service,
+        &args.tenant,
+        BufReader::new(input),
+        ImportOptions {
+            dry_run: args.dry_run,
+            update: args.update,
+            source: args.source.as_deref(),
+        },
+    )
+    .await?;
     summary.print(&args.tenant, args.dry_run);
     if summary.counts.rejected > 0 {
         bail!(

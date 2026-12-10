@@ -41,12 +41,15 @@ use crate::state::AppState;
 pub(crate) const NDJSON: &str = "application/x-ndjson";
 
 impl AppState {
-    /// The user import service (same wiring as the CLI).
+    /// The user import service (same wiring as the CLI). `plaintext` passwords only on a
+    /// development public URL (`insecure_http` does not qualify).
     fn admin_user_import(&self) -> UserImportService {
         UserImportService {
             storage: self.storage_arc(),
             clock: self.clock_arc(),
             check: Arc::new(JsonSchemaCheck::new()),
+            hasher: self.hasher_arc(),
+            plaintext_allowed: self.config().public_url.is_dev_mode(),
         }
     }
 }
@@ -94,7 +97,8 @@ pub struct ImportRecordView {
     /// `created`, `unchanged`, `conflict`, `updated` or `rejected`.
     pub outcome: String,
     /// Why the record was rejected: `invalid_email`, `invalid_record`, `unknown_scheme`,
-    /// `weak_parameters`, `over_cap`, `refused_variant`, `unknown_profile` or `id_conflict`.
+    /// `weak_parameters`, `over_cap`, `refused_variant`, `unknown_profile`, `id_conflict` or
+    /// `plaintext_not_allowed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// The created, updated or matching user.

@@ -420,3 +420,46 @@ async fn profile_delete_referenced_conflict() {
         404,
     );
 }
+
+fn plaintext_record(email: &str) -> String {
+    json!({"email": email, "password": {"scheme": "plaintext", "password": "fixture-Passw0rd-1"}})
+        .to_string()
+}
+
+/// Imports one plaintext record through the admin API and returns the record's outcome.
+async fn import_plaintext(app: &TestApp) -> serde_json::Value {
+    let write = admin_token(app, "admin:users:write").await;
+    let resp = import(app, &write, "", plaintext_record("seed@example.com")).await;
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    assert!(!resp.text().contains("fixture-Passw0rd"), "{}", resp.text());
+    body_json(&resp)["records"][0].clone()
+}
+
+#[tokio::test]
+async fn admin_import_refuses_plaintext_outside_dev_url() {
+    let app = app().await;
+    let record = import_plaintext(&app).await;
+    assert_eq!(record["outcome"], "rejected", "{record}");
+    assert_eq!(record["reason"], "plaintext_not_allowed", "{record}");
+    assert_eq!(user_count(&app).await, 0);
+
+    // Positive control: the same request on a development URL creates the user.
+    let dev = TestApp::dev().await;
+    let record = import_plaintext(&dev).await;
+    assert_eq!(record["outcome"], "created", "{record}");
+}
+
+#[tokio::test]
+async fn admin_import_refuses_plaintext_with_insecure_http() {
+    let app = TestApp::with(|c| {
+        c.rate_limits.admin = RateQuota::per_second(100_000, 100_000);
+        c.public_url = anvil_core::model::PublicUrl::parse("http://op.test").expect("url");
+        c.insecure_http = true;
+    })
+    .await;
+    assert!(!app.config.public_url.is_dev_mode());
+    let record = import_plaintext(&app).await;
+    assert_eq!(record["outcome"], "rejected", "{record}");
+    assert_eq!(record["reason"], "plaintext_not_allowed", "{record}");
+    assert_eq!(user_count(&app).await, 0);
+}

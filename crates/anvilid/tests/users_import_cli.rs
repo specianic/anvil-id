@@ -315,3 +315,22 @@ async fn large_file_runs_in_batches() {
         imported_before + 3
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plaintext_refused_without_development_url() {
+    let inst = Instance::new().await;
+    let file = inst.write(
+        "plain.ndjson",
+        &[json!({"email": "seed@example.com",
+            "password": {"scheme": "plaintext", "password": "fixture-Passw0rd-1"}})
+        .to_string()],
+    );
+    // run_in sets ANVILID_PUBLIC_URL=https://id.example.test: not a development URL.
+    let out = inst.run(&["users", "import", file.to_str().unwrap()]);
+    assert!(!out.status.success(), "a rejected record fails the command");
+    let text = stdout(&out);
+    assert!(text.contains("line 1: plaintext_not_allowed"), "{text}");
+    let all = format!("{text}{}", stderr(&out));
+    assert!(!all.contains("fixture-Passw0rd"), "{all}");
+    assert_eq!(inst.users().await, 0);
+}

@@ -150,6 +150,15 @@ fn argon2_permits() -> usize {
     std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
 }
 
+/// The one PasswordHasher: Argon2id plus the imported legacy schemes, all in one bounded pool.
+/// The single construction site for the server and the CLI commands that hash (`users import`).
+pub(crate) fn password_hasher() -> anyhow::Result<Arc<dyn PasswordHasher>> {
+    Ok(Arc::new(PasswordDispatcher::new(Argon2Pool::new(
+        Argon2Pool::owasp_params(),
+        argon2_permits(),
+    )?)))
+}
+
 /// What telemetry hands to the web layer.
 #[derive(Default)]
 pub struct Observability {
@@ -171,11 +180,7 @@ pub async fn start(cfg: &Config, observability: Observability) -> anyhow::Result
     let limiter = limiter::build_limiter(cfg, Arc::clone(&clock), &kek).await?;
     let storage =
         storage::open_storage(url, cfg.migrations(), cfg.database_max_connections).await?;
-    // The one PasswordHasher: Argon2id plus the imported legacy schemes, all in one bounded pool.
-    let hasher: Arc<dyn PasswordHasher> = Arc::new(PasswordDispatcher::new(Argon2Pool::new(
-        Argon2Pool::owasp_params(),
-        argon2_permits(),
-    )?));
+    let hasher = password_hasher()?;
     let policy = PasswordPolicy::default();
 
     let bootstrap = BootstrapService {

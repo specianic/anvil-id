@@ -14990,7 +14990,7 @@
               "string",
               "null"
             ],
-            "description": "Why the record was rejected: `invalid_email`, `invalid_record`, `unknown_scheme`,\n`weak_parameters`, `over_cap`, `refused_variant`, `unknown_profile` or `id_conflict`."
+            "description": "Why the record was rejected: `invalid_email`, `invalid_record`, `unknown_scheme`,\n`weak_parameters`, `over_cap`, `refused_variant`, `unknown_profile`, `id_conflict` or\n`plaintext_not_allowed`."
           },
           "user_id": {
             "type": [

@@ -118,6 +118,28 @@ vendor format.
 Any other scheme (for example `md5`, `sha1`, SHA-crypt or LDAP `{SSHA}`) is refused with
 `unknown_scheme`.
 
+#### Plaintext passwords (development only)
+
+For test fixtures, a record may carry a clear-text password:
+
+```json
+{"email": "alice@example.com", "email_verified": true, "password": {"scheme": "plaintext", "password": "alice-dev-password"}}
+```
+
+- It is accepted only when the public URL is a development URL (plain `http` on `localhost`,
+  `127.0.0.1` or `[::1]`). Everywhere else, including a plain `http` URL allowed by `insecure_http`, the record
+  is rejected with `plaintext_not_allowed`. The rule is the same for the command line and the
+  management API.
+- The password must meet the password policy (at least 8 characters), else `weak_parameters`.
+- It is hashed on import with the same Argon2id hasher as sign-up. The clear text is never stored,
+  logged, audited or returned in the report.
+- Importing the same record again reports `unchanged`: if the stored password hash already
+  matches the password, it is kept. A different password reports `conflict` (or `updated` with
+  `--update`). So a fixture file can be imported on every start.
+
+Use a real hash scheme for production migrations; this one exists only to give test users a known
+password.
+
 Examples:
 
 ```json
@@ -245,6 +267,7 @@ the record carries one. It never changes the email, the username, the status or 
 | `refused_variant` | A known but refused variant (bcrypt `$2x$`) |
 | `unknown_profile` | `firebase_scrypt` names a hash profile the tenant does not have |
 | `id_conflict` | The `id` is used by another user, or the email belongs to a user with another id |
+| `plaintext_not_allowed` | A `plaintext` password while the public URL is not a development URL |
 
 ### Report
 
