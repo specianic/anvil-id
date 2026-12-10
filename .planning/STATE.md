@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 09
 current_phase_name: release-1-1-developer-experience
 status: executing
-stopped_at: Completed 09-07-PLAN.md
-last_updated: "2026-12-10T19:19:35.447Z"
+stopped_at: Completed 09-08-PLAN.md
+last_updated: "2026-12-10T19:33:59.100Z"
 last_activity: 2026-11-28 (1.0.0 released)
 progress:
   total_phases: 10
   completed_phases: 4
   total_plans: 235
-  completed_plans: 214
+  completed_plans: 215
 ---
 
 # Project State
@@ -245,6 +245,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09 P02 | 50min | 2 tasks | 12 files |
 | Phase 09 P06 | 11min | 2 tasks | 10 files |
 | Phase 09 P07 | 10min | 2 tasks | 6 files |
+| Phase 09 P08 | 35min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -594,6 +595,9 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-02: plaintext import scheme gated by PublicUrl::is_dev_mode() (insecure_http does not qualify), idempotent via verify-before-hash; users_import::import_reader is the shared streaming entry for CLI and seeding
 - [Phase 09]: 09-06: dev mailbox routes merged into the tenant router only when AppConfig.dev_mailbox is Some; latest without ?to= = newest; DELETE answers {deleted: n}; base.html has an empty head block
 - [Phase 09]: 09-07: env admin client provisioned in startup right after ensure_console_client; core refusals mapped to config errors naming admin_client_id / admin_client_secret[_file]; crates/anvilid/tests/dx.rs is the single Phase 9 anvilid integration binary (Launch/Server helpers)
+- [Phase 09]: 09-08: Seed dirs skip *.md and dotfiles; any other unknown entry stops startup naming it
+- [Phase 09]: 09-08: Seeded confidential secret-based clients need an inline (env/file/value) secret; seed runs under JobRepo lease 'seed' before ensure_signing_keys
+- [Phase 09]: 09-08: dev_mailbox replaces smtp_url and tenant SMTP delivery (one DevMailbox as outbox transport + factory and in AppConfig)
 
 ### Roadmap Evolution
 
@@ -611,6 +615,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-10T19:19:35.443Z
-Stopped at: Completed 09-07-PLAN.md
+Last session: 2026-12-10T19:33:59.096Z
+Stopped at: Completed 09-08-PLAN.md
 Resume file: None
