@@ -407,7 +407,7 @@ Plans:
 - [x] 09-15-PLAN.md — Spring Boot example (wave 6)
 - [x] 09-16-PLAN.md — FastAPI example (wave 6)
 - [x] 09-17-PLAN.md — Go example (wave 6)
-- [ ] 09-18-PLAN.md — Rust example (wave 6)
+- [x] 09-18-PLAN.md — Rust example (wave 6)
 - [ ] 09-19-PLAN.md — Testing guide, CI recipes page, quickstart pages, OPERATIONS/README (wave 7)
 - [ ] 09-20-PLAN.md — Gate: security map, 1.1.0 bump, UPGRADING/CHANGELOG, full gate, owner checkpoint for push + tag (wave 8)
 
