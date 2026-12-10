@@ -157,7 +157,17 @@ if [[ -n "$ARGS" ]]; then
 fi
 
 log "starting $IMAGE on 127.0.0.1:$PORT (issuer $PUBLIC_URL)"
-cid=$("${run[@]}") || die "docker run failed"
+# docker run can fail after creating the container (for example when the port is taken): the
+# cid file names it so it is removed instead of left behind.
+cidfile=$(mktemp -u)
+if ! cid=$("${run[0]}" "${run[1]}" --cidfile "$cidfile" "${run[@]:2}"); then
+    if [[ -s "$cidfile" ]]; then
+        docker rm -f "$(cat "$cidfile")" >/dev/null 2>&1 || true
+    fi
+    rm -f "$cidfile"
+    die "docker run failed"
+fi
+rm -f "$cidfile"
 
 fail() {
     log "error: $*"
