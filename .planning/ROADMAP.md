@@ -403,7 +403,7 @@ Plans:
 - [x] 09-11-PLAN.md — Startup/size/memory measurement script, CI job, performance page (wave 5)
 - [x] 09-12-PLAN.md — Example harness, Playwright headless helper, examples.yml, Express (node-rp) quickstart (wave 5)
 - [x] 09-13-PLAN.md — Testcontainers recipes (Node, Rust tested; Java/Go/Python documented) + upstream-tenant check (wave 5)
-- [ ] 09-14-PLAN.md — Next.js / Auth.js example (wave 6)
+- [x] 09-14-PLAN.md — Next.js / Auth.js example (wave 6)
 - [x] 09-15-PLAN.md — Spring Boot example (wave 6)
 - [x] 09-16-PLAN.md — FastAPI example (wave 6)
 - [x] 09-17-PLAN.md — Go example (wave 6)
