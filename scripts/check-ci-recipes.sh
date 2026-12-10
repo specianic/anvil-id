@@ -72,9 +72,12 @@ PY
     FILES+=("$out" "$out.seed1" "$out.seed2")
     secret=$(gen)
     # The service block: public URL, admin client, dev mailbox, breach check off; nothing mounted.
-    ANVILID_CI_IMAGE=$ANVILID_IMAGE ANVILID_CI_PORT=$port ANVILID_CI_ADMIN_CLIENT_SECRET=$secret \
-        ANVILID_BREACH_CHECK=off scripts/anvilid-ci-start.sh >"$out"
+    # GITHUB_OUTPUT is dropped so the start script prints its outputs to "$out" under Actions too.
+    env -u GITHUB_OUTPUT ANVILID_CI_IMAGE="$ANVILID_IMAGE" ANVILID_CI_PORT="$port" \
+        ANVILID_CI_ADMIN_CLIENT_SECRET="$secret" ANVILID_BREACH_CHECK=off \
+        scripts/anvilid-ci-start.sh >"$out"
     CIDS+=("$(output container-id "$out")")
+    [[ -n "${CIDS[-1]}" ]] || die "start script printed no container-id"
     local issuer="http://localhost:$port"
     [[ "$(output issuer "$out")" == "$issuer" ]] || die "issuer output is not $issuer"
 
@@ -135,11 +138,13 @@ PY
     secret=$(gen)
     docker network create "$net" >/dev/null
     NETS+=("$net")
-    ANVILID_CI_IMAGE=$ANVILID_IMAGE ANVILID_CI_PORT=$((port + 1)) ANVILID_CI_NETWORK=$net \
-        ANVILID_CI_NETWORK_ALIAS=anvilid ANVILID_CI_PUBLIC_URL=http://anvilid:8080 \
-        ANVILID_CI_ADMIN_CLIENT_SECRET=$secret ANVILID_INSECURE_HTTP=true ANVILID_BREACH_CHECK=off \
+    env -u GITHUB_OUTPUT ANVILID_CI_IMAGE="$ANVILID_IMAGE" ANVILID_CI_PORT="$((port + 1))" \
+        ANVILID_CI_NETWORK="$net" ANVILID_CI_NETWORK_ALIAS=anvilid \
+        ANVILID_CI_PUBLIC_URL=http://anvilid:8080 ANVILID_CI_ADMIN_CLIENT_SECRET="$secret" \
+        ANVILID_INSECURE_HTTP=true ANVILID_BREACH_CHECK=off \
         scripts/anvilid-ci-start.sh >"$out"
     CIDS=("$(output container-id "$out")" "${CIDS[@]}")
+    [[ -n "${CIDS[0]}" ]] || die "start script printed no container-id (service form)"
     [[ -z "$(output mailbox-url "$out")" ]] || die "service form must not enable the dev mailbox"
     # shellcheck disable=SC2016
     docker run --rm --network "$net" -e "S=$secret" --entrypoint /bin/sh "$CURL_IMAGE" -c '
