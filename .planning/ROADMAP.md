@@ -29,6 +29,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 7: Release 1.0 "Credible for business" (Certification and release)** - PAR, headless flow API, agent consent, user import/export, API stability, OpenID certification, external security review
 - [x] **Phase 07.1: Operability and UX (rc.4)** (INSERTED) - UX review fixes, console user management, guided defaults, Specianic design system, YAML logos/orgs, e2e for every fix (completed 2026-11-28)
 - [ ] **Phase 8: Release 1.x "Certified" (post-1.0)** - OpenID certification filed, external security review with fixes, SAML sign-in tested against real IdPs and experimental flag removed
+- [ ] **Phase 9: Release 1.1 "Developer experience" (post-1.0 priority)** - AnvilID as the easiest IdP to develop and test against: seed on start, `anvilid dev`, dev mailbox, CI recipes and GitHub Action, framework quickstarts with tested examples
 
 ## Phase Details
 
@@ -371,6 +372,21 @@ Plans:
   2. An external security review (scope docs/SECURITY-REVIEW-SCOPE.md, incl. SAML) is completed and its findings fixed in 1.x releases (gap plans), within the compatibility policy
   3. SAML sign-in passes the manual real-IdP checklist (e.g. AWS IAM Identity Center, Okta) in addition to the CI interop suite, and the experimental flag is removed (owner decision)
 **Plans**: 07-24, 07-25 (+ review gap plans), 07-26 carried over from Phase 7 (plan files stay in the Phase 7 directory)
+
+### Phase 9: Release 1.1 "Developer experience" (post-1.0 priority)
+**Goal**: A developer can put AnvilID into their local setup or CI in under a minute and test sign-in, email flows and APIs against it with no manual steps, which builds the developer audience 2.0 grows from
+**Depends on**: Phase 7 (1.0.0). Runs before any 2.0 work; Phase 8 (owner-gated) proceeds in parallel
+**Priority**: owner decision 2026-12-10 ("build docs and feature focused on the devex aspect to win hearts and build a audience ... put in the post v1 roadmap as priority")
+**Constraint**: CLAUDE.md applies; no test backdoors (e.g. minting tokens for arbitrary users). Every dev/test capability is a real, explicitly enabled feature built on the existing flows, refused or inert where unsafe
+**Success Criteria** (what must be TRUE):
+  1. Seed on start: AnvilID applies a tenant config document and imports test users from files at startup (idempotent), and CI can obtain admin API access with a client whose secret comes from the environment, without the interactive setup link
+  2. `anvilid dev` starts an ephemeral instance with a localhost app and a test user and prints ready-to-paste issuer, client and user details
+  3. An explicitly enabled dev mailbox (refused outside development URLs) captures outgoing email and exposes it in a page and a JSON endpoint so tests can read codes and links
+  4. An official GitHub Action plus GitHub service-container, GitLab CI and docker compose recipes start AnvilID with a seed and wait for readiness; each is exercised in AnvilID's own CI
+  5. A "Test your app against AnvilID" guide and framework quickstarts (at least Next.js/Auth.js, Express, Spring Boot, FastAPI, Go, Rust) each ship a runnable example under examples/ that CI signs into
+  6. Should-haves considered in planning: Testcontainers modules (Node, Java, Go, Python, Rust), headless-API test login helpers (e.g. a Playwright fixture), dev-mode simulated social providers, published startup/size/memory numbers
+  7. Community groundwork: GitHub Discussions, CONTRIBUTING with good first issues, public roadmap and readable release notes (owner actions where needed)
+**Plans**: TBD (run /gsd:plan-phase 9)
 
 ## Progress
 
