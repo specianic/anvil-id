@@ -519,3 +519,355 @@ fn admin_client_secret_never_logged() {
     assert!(shown.contains("admin_client_secret"), "{shown}");
     assert!(!shown.contains(&secret), "secret in config show: {shown}");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Seed on start (DX-01) and the development mailbox (DX-04)
+// ---------------------------------------------------------------------------------------------
+
+/// The repository's shared example seed (examples/seed).
+fn examples_seed() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/seed")
+}
+
+/// Writes a seed directory `<dir>/seed` with the given files; returns its path.
+fn write_seed(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
+    let seed = dir.join("seed");
+    std::fs::create_dir_all(&seed).expect("seed dir");
+    for (name, text) in files {
+        std::fs::write(seed.join(name), text).expect("write seed file");
+    }
+    seed
+}
+
+fn seeded(dir: &Path, seed: &Path) -> Launch {
+    Launch::serve(dir).env("ANVILID_SEED", &seed.display().to_string())
+}
+
+/// `serve` with the example seed, its client secret and an admin client.
+fn with_examples(dir: &Path, admin_secret: &str) -> Launch {
+    with_admin(dir, "ci-admin", admin_secret)
+        .env("ANVILID_SEED", &examples_seed().display().to_string())
+        .env("EXAMPLE_CLIENT_SECRET", &secret())
+}
+
+/// The `items` of an admin list endpoint.
+fn admin_items(server: &Server, at: &str, path: &str) -> Vec<serde_json::Value> {
+    let (status, body) = admin_get(server, at, path);
+    assert_eq!(status, 200, "{path}: {body}");
+    let v: serde_json::Value = serde_json::from_str(&body).expect("JSON list");
+    v["items"].as_array().cloned().unwrap_or_default()
+}
+
+fn example_client_ids(server: &Server, at: &str) -> Vec<String> {
+    let mut ids: Vec<String> = admin_items(server, at, "/tenants/default/clients")
+        .iter()
+        .filter_map(|c| c["client_id"].as_str())
+        .filter(|id| id.starts_with("example-"))
+        .map(str::to_owned)
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn user_emails(server: &Server, at: &str) -> Vec<String> {
+    admin_items(server, at, "/tenants/default/users")
+        .iter()
+        .filter_map(|u| u["email"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Asserts a startup refusal: non-zero exit, the port never opened.
+fn assert_refused(failed: &Failed) {
+    assert!(!failed.status.success(), "{}", failed.output);
+    assert!(!failed.port_opened, "the listener must never bind");
+}
+
+const DEFAULT_DOC: &str = "version: 1\nkind: TenantConfig\ntenant:\n  slug: default\n  \
+                           display_name: Default\n";
+
+#[test]
+fn seed_examples_dir_applies() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let admin = secret();
+    let server = with_examples(dir.path(), &admin).start();
+    let at = access_token(&server, "ci-admin", &admin);
+    assert_eq!(
+        example_client_ids(&server, &at),
+        [
+            "example-express",
+            "example-fastapi",
+            "example-go",
+            "example-nextjs",
+            "example-rust",
+            "example-spring"
+        ]
+    );
+    assert!(
+        user_emails(&server, &at).contains(&"alice@example.com".to_owned()),
+        "seeded user missing"
+    );
+    assert!(
+        server.output().contains(
+            "seed: 1 documents (6 changes), 1 users (1 created, 0 unchanged, 0 conflict)"
+        ),
+        "{}",
+        server.output()
+    );
+}
+
+#[test]
+fn seed_is_idempotent() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let admin = secret();
+    let launch = with_examples(dir.path(), &admin);
+    let first = launch.start();
+    let at = access_token(&first, "ci-admin", &admin);
+    let clients = example_client_ids(&first, &at);
+    let users = user_emails(&first, &at);
+    first.stop();
+
+    let second = launch.start();
+    assert!(
+        second.output().contains(
+            "seed: 1 documents (0 changes), 1 users (0 created, 1 unchanged, 0 conflict)"
+        ),
+        "{}",
+        second.output()
+    );
+    let at = access_token(&second, "ci-admin", &admin);
+    assert_eq!(example_client_ids(&second, &at), clients);
+    assert_eq!(user_emails(&second, &at), users);
+}
+
+#[test]
+fn seed_failure_invalid_document() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let seed = write_seed(dir.path(), &[("broken.yaml", "version: [unclosed\n")]);
+    let failed = seeded(dir.path(), &seed).start_expect_failure();
+    assert_refused(&failed);
+    assert!(failed.output.contains("seed failed"), "{}", failed.output);
+    assert!(failed.output.contains("broken.yaml"), "{}", failed.output);
+}
+
+#[test]
+fn seed_failure_rejected_user() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let marker = "zebra-record-contents";
+    let users = format!(
+        "{{\"email\": \"bob@example.com\", \"email_verified\": true}}\n\
+         {{\"email\": \"{marker}\", \"email_verified\": true}}\n"
+    );
+    let seed = write_seed(dir.path(), &[("default.ndjson", &users)]);
+    let failed = seeded(dir.path(), &seed).start_expect_failure();
+    assert_refused(&failed);
+    assert!(
+        failed.output.contains("line 2: invalid_email"),
+        "{}",
+        failed.output
+    );
+    assert!(
+        failed.output.contains("default.ndjson"),
+        "{}",
+        failed.output
+    );
+    assert!(
+        !failed.output.contains(marker),
+        "record contents in the output: {}",
+        failed.output
+    );
+}
+
+#[test]
+fn seed_failure_unknown_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let seed = write_seed(
+        dir.path(),
+        &[("default.yaml", DEFAULT_DOC), ("notes.txt", "x")],
+    );
+    let failed = seeded(dir.path(), &seed).start_expect_failure();
+    assert_refused(&failed);
+    assert!(failed.output.contains("notes.txt"), "{}", failed.output);
+}
+
+#[test]
+fn seed_rejects_confidential_client_without_secret() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let doc = format!(
+        "{DEFAULT_DOC}clients:\n  - client_id: no-secret-app\n    name: App\n    client_type: \
+         confidential\n    application_type: web\n    auth_method: client_secret_basic\n    \
+         redirect_uris: [http://localhost:3000/callback]\n    grant_types: [authorization_code]\n    \
+         scopes: [openid]\n"
+    );
+    let seed = write_seed(dir.path(), &[("default.yaml", &doc)]);
+    let failed = seeded(dir.path(), &seed).start_expect_failure();
+    assert_refused(&failed);
+    assert!(
+        failed
+            .output
+            .contains("seeded confidential clients need a secret")
+            && failed.output.contains("no-secret-app"),
+        "{}",
+        failed.output
+    );
+    // Nothing was generated or printed in its place.
+    assert!(!failed.output.contains("Generated"), "{}", failed.output);
+}
+
+#[test]
+fn seed_plaintext_refused_outside_dev_url() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let seed = write_seed(
+        dir.path(),
+        &[(
+            "default.ndjson",
+            "{\"email\": \"alice@example.com\", \"email_verified\": true, \"password\": \
+             {\"scheme\": \"plaintext\", \"password\": \"alice-example-password\"}}\n",
+        )],
+    );
+    let failed = seeded(dir.path(), &seed)
+        .env("ANVILID_PUBLIC_URL", "http://op.test")
+        .env("ANVILID_INSECURE_HTTP", "true")
+        .start_expect_failure();
+    assert_refused(&failed);
+    assert!(
+        failed.output.contains("line 1: plaintext_not_allowed"),
+        "{}",
+        failed.output
+    );
+    assert!(
+        !failed.output.contains("alice-example-password"),
+        "{}",
+        failed.output
+    );
+}
+
+#[test]
+fn seed_new_tenant_has_all_signing_keys() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let doc = "version: 1\nkind: TenantConfig\ntenant:\n  slug: acme\n  display_name: Acme\n  \
+               settings:\n    signing_algs: [RS256, ES256, Ed25519]\n";
+    let seed = write_seed(dir.path(), &[("acme.yaml", doc)]);
+    let server = seeded(dir.path(), &seed).start();
+    let resp = http()
+        .get(format!("{}/t/acme/jwks", server.base()))
+        .send()
+        .expect("jwks");
+    assert_eq!(resp.status().as_u16(), 200);
+    let jwks: serde_json::Value = resp.json().expect("jwks JSON");
+    let mut algs: Vec<String> = jwks["keys"]
+        .as_array()
+        .expect("keys")
+        .iter()
+        .filter_map(|k| k["alg"].as_str().map(str::to_owned))
+        .collect();
+    algs.sort();
+    algs.dedup();
+    assert_eq!(algs, ["ES256", "Ed25519", "RS256"], "{jwks}");
+}
+
+#[test]
+fn dev_mailbox_refused_outside_dev_url() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let failed = Launch::serve(dir.path())
+        .env("ANVILID_DEV_MAILBOX", "true")
+        .env("ANVILID_PUBLIC_URL", "http://op.test")
+        .env("ANVILID_INSECURE_HTTP", "true")
+        .start_expect_failure();
+    assert_refused(&failed);
+    assert!(failed.output.contains("dev_mailbox"), "{}", failed.output);
+}
+
+/// The `name=value` pairs of every `Set-Cookie` header, as one `Cookie` header value.
+fn cookies(resp: &reqwest::blocking::Response) -> String {
+    resp.headers()
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .filter_map(|v| v.split(';').next())
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+#[test]
+fn dev_mailbox_captures_mail_end_to_end() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let doc = format!("{DEFAULT_DOC}  settings:\n    email_otp: true\n");
+    let seed = write_seed(
+        dir.path(),
+        &[
+            ("default.yaml", &doc),
+            (
+                "default.ndjson",
+                "{\"email\": \"alice@example.com\", \"email_verified\": true}\n",
+            ),
+        ],
+    );
+    // No SMTP anywhere: the mailbox is the installation mail that lets the seed enable codes.
+    let server = seeded(dir.path(), &seed)
+        .env("ANVILID_DEV_MAILBOX", "true")
+        .start();
+    assert!(
+        server.output().contains("dev mailbox enabled at"),
+        "{}",
+        server.output()
+    );
+
+    // Headless flow API (no browser signal): start a login, request an email code.
+    let api = format!("{}/api/flows/v1/login", server.base());
+    let resp = http()
+        .post(&api)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body("{}")
+        .send()
+        .expect("start login");
+    assert_eq!(resp.status().as_u16(), 200);
+    let cookie = cookies(&resp);
+    let v: serde_json::Value = resp.json().expect("flow JSON");
+    let flow = v["flow"]["id"].as_str().expect("flow id").to_owned();
+    let csrf = v["csrf_token"].as_str().expect("csrf_token").to_owned();
+    let resp = http()
+        .post(format!("{api}/{flow}"))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
+        .body(
+            serde_json::json!({
+                "method": "email_code_request",
+                "values": {"email": "alice@example.com"}
+            })
+            .to_string(),
+        )
+        .send()
+        .expect("request code");
+    let status = resp.status().as_u16();
+    let v: serde_json::Value = resp.json().unwrap_or(serde_json::Value::Null);
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["form"]["id"], "email-code", "{v}");
+
+    let latest = format!(
+        "{}/dev/mailbox/api/messages/latest?{}",
+        server.base(),
+        encode_pairs(&[("to", "alice@example.com")])
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mail = loop {
+        let resp = http().get(&latest).send().expect("mailbox");
+        if resp.status().as_u16() == 200 {
+            let m: serde_json::Value = resp.json().expect("mail JSON");
+            if m["template"] == "login_code" {
+                break m;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no login code captured: {}",
+            server.output()
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let code = mail["codes"][0].as_str().unwrap_or_default();
+    assert!(
+        code.len() >= 6 && code.chars().all(|c| c.is_ascii_digit()),
+        "{mail}"
+    );
+}

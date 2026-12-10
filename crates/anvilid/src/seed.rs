@@ -94,8 +94,8 @@ fn read_item(path: &Path, kind: Kind) -> anyhow::Result<Option<SeedItem>> {
     Ok(match kind {
         Kind::Skip => None,
         Kind::Yaml => {
-            let document = tenant_config::read_document(path)
-                .with_context(|| format!("seed: {origin}"))?;
+            let document =
+                tenant_config::read_document(path).with_context(|| format!("seed: {origin}"))?;
             Some(SeedItem::Config {
                 origin,
                 document: Box::new(document),
@@ -252,7 +252,10 @@ async fn take_lease(ctx: &SeedContext<'_>) -> anyhow::Result<()> {
 }
 
 /// Applies the items in order under the seed lease. Any failure stops at that item.
-pub(crate) async fn apply(ctx: &SeedContext<'_>, items: Vec<SeedItem>) -> anyhow::Result<SeedReport> {
+pub(crate) async fn apply(
+    ctx: &SeedContext<'_>,
+    items: Vec<SeedItem>,
+) -> anyhow::Result<SeedReport> {
     check_secrets(&items)?;
     take_lease(ctx).await?;
     let result = apply_items(ctx, items).await;
@@ -335,7 +338,8 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    const DOC: &str = "version: 1\nkind: TenantConfig\ntenant:\n  slug: {slug}\n  display_name: X\n";
+    const DOC: &str =
+        "version: 1\nkind: TenantConfig\ntenant:\n  slug: {slug}\n  display_name: X\n";
 
     fn temp_dir() -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -392,7 +396,9 @@ mod tests {
         let single = load(&dir.join("a.ndjson")).expect("single");
         assert_eq!(origins(&single), ["a.ndjson"]);
         let single = load(&dir.join("z.yaml")).expect("single");
-        assert!(matches!(&single[..], [SeedItem::Config { document, .. }] if document.tenant.slug == "z"));
+        assert!(
+            matches!(&single[..], [SeedItem::Config { document, .. }] if document.tenant.slug == "z")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -465,7 +471,11 @@ mod tests {
                 "{secret}: {err}"
             );
         }
-        let post = doc_with_client(serde_json::Value::Null, "client_secret_post", "confidential");
+        let post = doc_with_client(
+            serde_json::Value::Null,
+            "client_secret_post",
+            "confidential",
+        );
         assert!(check_secrets(&[post]).is_err());
         let ok = doc_with_client(
             serde_json::json!({"value": "a-test-secret"}),

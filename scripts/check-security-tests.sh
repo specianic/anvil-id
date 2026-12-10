@@ -1398,6 +1398,16 @@ release 1.1 admin client: wrong secret is invalid_client|crates/anvilid/tests/dx
 release 1.1 admin client: no refresh_token, password or authorization_code grant, no authorize redirect|crates/anvilid/tests/dx.rs|admin_client_rejects_other_grants
 release 1.1 admin client: restart with a new secret rejects the old one and audits the rotation|crates/anvilid/tests/dx.rs|admin_client_rotation_on_restart
 release 1.1 secret hygiene: admin client secret never in server output or config show|crates/anvilid/tests/dx.rs|admin_client_secret_never_logged
+release 1.1 seed: a confidential client without a provided secret stops startup (no generated secret)|crates/anvilid/tests/dx.rs|seed_rejects_confidential_client_without_secret
+release 1.1 seed: confidential client secret pre-check before any write|crates/anvilid/src/seed.rs|confidential_clients_need_a_provided_secret
+release 1.1 seed: plaintext passwords refused outside a development URL, line and reason named|crates/anvilid/tests/dx.rs|seed_plaintext_refused_outside_dev_url
+release 1.1 seed: rejected records stop startup with line and reason code, no record contents in errors|crates/anvilid/tests/dx.rs|seed_failure_rejected_user
+release 1.1 seed: unknown seed files stop startup, named|crates/anvilid/tests/dx.rs|seed_failure_unknown_file
+release 1.1 dev mailbox: refused outside a development URL at startup|crates/anvilid/tests/dx.rs|dev_mailbox_refused_outside_dev_url
+release 1.1 dev mailbox: routes absent when disabled|crates/anvil-web/tests/dev_mailbox.rs|mailbox_absent_when_disabled
+release 1.1 dev mailbox: tenant isolation|crates/anvil-web/tests/dev_mailbox.rs|mailbox_is_tenant_isolated
+release 1.1 dev mailbox: page escapes mail content and keeps the CSP|crates/anvil-web/tests/dev_mailbox.rs|mailbox_page_escapes_and_keeps_csp
+release 1.1 dev mailbox: captured mail Debug redacts bodies|crates/anvil-mail/src/mailbox.rs|captured_mail_debug_redacts_bodies
 EOF
 )
 
