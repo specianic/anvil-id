@@ -1,0 +1,16 @@
+{
+  "name": "anvilid-testcontainers-node",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Testcontainers recipe: start AnvilID in a Node test",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "testcontainers": "12.2.2"
+  }
+}
