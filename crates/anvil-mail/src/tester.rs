@@ -49,6 +49,10 @@ impl SmtpTester for LettreSmtpTester {
             subject: TEST_SUBJECT.to_owned(),
             text: "This is a test email from AnvilID. Your SMTP settings work.\n".to_owned(),
             html: "<p>This is a test email from AnvilID. Your SMTP settings work.</p>".to_owned(),
+            tenant: None,
+            template: None,
+            code: None,
+            links: Vec::new(),
         };
         let outcome = tokio::time::timeout(self.timeout, transport.send(mail)).await;
         // Closing the pooled connection is best effort and bounded as well.

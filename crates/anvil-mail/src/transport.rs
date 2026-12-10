@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use anvil_core::model::SmtpTls;
+use anvil_core::model::{SmtpTls, TenantId};
 use anvil_core::ports::SmtpConnection;
 use lettre::message::{Mailbox, MultiPart};
 use lettre::transport::smtp::authentication::Credentials;
@@ -26,14 +26,24 @@ pub struct OutgoingMail {
     pub subject: String,
     pub text: String,
     pub html: String,
+    /// Tenant the mail belongs to (`None` only for the administrator's SMTP test send).
+    pub tenant: Option<TenantId>,
+    /// Template kind the mail was rendered from (e.g. `login_code`).
+    pub template: Option<String>,
+    /// The payload's one-time `code`, when present. Secret: never logged.
+    pub code: Option<String>,
+    /// The payload's `link`, when present. Secret: never logged. SMTP ignores it (the link is
+    /// part of the rendered bodies); the dev mailbox exposes it for tests.
+    pub links: Vec<String>,
 }
 
-/// Bodies contain single-use links; only the recipient and subject are shown.
+/// Bodies, codes and links contain single-use secrets; only the recipient and subject are shown.
 impl std::fmt::Debug for OutgoingMail {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OutgoingMail")
             .field("to", &self.to)
             .field("subject", &self.subject)
+            .field("template", &self.template)
             .finish_non_exhaustive()
     }
 }
@@ -240,10 +250,15 @@ mod tests {
             subject: "Hello".into(),
             text: "token-in-text".into(),
             html: "token-in-html".into(),
+            tenant: Some(TenantId::new_v7()),
+            template: Some("login_code".into()),
+            code: Some("code-123456".into()),
+            links: vec!["https://id.test/l?token=link-token".into()],
         };
         let dbg = format!("{mail:?}");
         assert!(dbg.contains("alice@example.test") && dbg.contains("Hello"));
         assert!(!dbg.contains("token-in-text") && !dbg.contains("token-in-html"));
+        assert!(!dbg.contains("code-123456") && !dbg.contains("link-token"));
     }
 
     #[tokio::test]
@@ -257,6 +272,10 @@ mod tests {
                 subject: "Hi".into(),
                 text: "plain".into(),
                 html: "<p>html</p>".into(),
+                tenant: None,
+                template: None,
+                code: None,
+                links: Vec::new(),
             })
             .unwrap();
         let raw = String::from_utf8(msg.formatted()).unwrap();
@@ -269,6 +288,10 @@ mod tests {
                 subject: "Hi".into(),
                 text: String::new(),
                 html: String::new(),
+                tenant: None,
+                template: None,
+                code: None,
+                links: Vec::new(),
             })
             .is_err()
         );

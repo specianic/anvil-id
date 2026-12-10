@@ -9,17 +9,23 @@
 //! - [`check`]: [`check::TemplateChecker`], the compile/sample-render check for tenant template
 //!   overrides, and the per-kind variable contract.
 //! - [`tester`]: [`tester::LettreSmtpTester`], the synchronous SMTP test send.
+//! - [`mailbox`]: [`mailbox::DevMailbox`], the development mailbox. A development feature: the
+//!   binary enables it only on development URLs, where it replaces every transport (installation
+//!   and per-tenant SMTP). It keeps a bounded ring buffer of mails in memory (lost on restart),
+//!   readable per tenant, with the codes and links tests need.
 //!
 //! Message bodies and links contain single-use tokens. Nothing in this crate logs them, and
 //! [`transport::OutgoingMail`]'s `Debug` output shows only the recipient and subject.
 
 pub mod check;
+pub mod mailbox;
 pub mod render;
 pub mod tester;
 pub mod transport;
 pub mod worker;
 
 pub use check::TemplateChecker;
+pub use mailbox::{CapturedMail, DevMailbox};
 pub use render::EmailRenderer;
 pub use tester::LettreSmtpTester;
 pub use transport::{MailTransport, OutgoingMail, SmtpTransport};

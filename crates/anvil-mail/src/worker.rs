@@ -282,6 +282,10 @@ impl OutboxWorker {
                 subject,
                 text,
                 html,
+                tenant: None,
+                template: None,
+                code: None,
+                links: Vec::new(),
             })
             .await?)
     }
