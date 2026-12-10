@@ -5,7 +5,7 @@ single binary that starts with no configuration (SQLite by default, Postgres for
 provides an OpenID Connect provider, sign-in with passwords, passkeys and TOTP, self-service account
 pages, a management API and an admin console.
 
-This documentation describes AnvilID 1.0. From 1.0.0 on, every public surface changes additively
+This documentation describes AnvilID 1.1. From 1.0.0 on, every public surface changes additively
 only within 1.x ([Compatibility policy](COMPATIBILITY.md)). AnvilID passes the OpenID conformance
 suite in CI for Basic OP, Config OP, Form Post, RP-Initiated Logout and Back-Channel Logout; formal
 OpenID certification is planned ([OpenID certification runbook](CERTIFICATION.md)). An external

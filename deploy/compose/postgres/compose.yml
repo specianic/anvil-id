@@ -10,7 +10,7 @@
 #                      outside the host; without it the encrypted data cannot be read.
 #   POSTGRES_PASSWORD  database password, URL-safe: `openssl rand -hex 24`
 #   ANVILID_PUBLIC_URL public base URL (default http://localhost:8080; use https behind a proxy)
-#   ANVILID_IMAGE      image (default ghcr.io/specianic/anvil-id:1.0.0)
+#   ANVILID_IMAGE      image (default ghcr.io/specianic/anvil-id:1.1.0)
 #
 # Add the observability overlay (OpenTelemetry Collector + Prometheus) with
 #   -f deploy/compose/observability/compose.yml
@@ -34,7 +34,7 @@ services:
     # Not published: only anvilid reaches the database.
 
   anvilid:
-    image: ${ANVILID_IMAGE:-ghcr.io/specianic/anvil-id:1.0.0}
+    image: ${ANVILID_IMAGE:-ghcr.io/specianic/anvil-id:1.1.0}
     restart: unless-stopped
     depends_on:
       postgres:

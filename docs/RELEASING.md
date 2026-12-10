@@ -43,7 +43,15 @@ Tags with a suffix (`v0.2.0-rc.1`) produce a GitHub prerelease and do not move `
    scripts/check-migrations.sh
    ```
 
-   Add upgrade notes for the release to [`docs/UPGRADING.md`](UPGRADING.md).
+   Add upgrade notes for the release to [`docs/UPGRADING.md`](UPGRADING.md) and move the
+   `Unreleased` entries of [`CHANGELOG.md`](https://github.com/specianic/anvil-id/blob/main/CHANGELOG.md)
+   under the new version. In the same commit, update every pinned image tag and version to the
+   release version: the GitHub Action's default image (`action.yml`), the CI recipes
+   (`examples/ci/`), the Testcontainers recipes (`examples/testcontainers/`), the deploy compose
+   files and `deploy/README.md`, the install snippets in `README.md` and `docs/INSTALL.md`, and the
+   Helm chart's `appVersion` (bump the chart `version` too). The Action is referenced by the same
+   tag (`uses: specianic/anvil-id@vX.Y.Z`), so its default image must be the image that tag
+   publishes. `git grep -n "<previous version>"` finds stragglers.
 3. Optional dry run: run the `release` workflow manually (`gh workflow run release.yml --ref main`).
    It builds and packages every target and runs the image gate, but pushes, attests and releases
    nothing.

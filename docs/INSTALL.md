@@ -38,7 +38,7 @@ install (see the [Releases](https://github.com/specianic/anvil-id/releases) page
 platform:
 
 ```sh
-V=1.0.0
+V=1.1.0
 T=x86_64-unknown-linux-musl
 curl -fLO "https://github.com/specianic/anvil-id/releases/download/v$V/anvilid-$V-$T.tar.gz"
 curl -fLO "https://github.com/specianic/anvil-id/releases/download/v$V/anvilid-$V-$T.tar.gz.sha256"

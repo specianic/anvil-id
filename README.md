@@ -2,7 +2,7 @@
 
 The easiest open-source identity and access platform to self-host.
 
-> **Status: 1.0.0.** From 1.0.0 on AnvilID follows semantic versioning: within 1.x every public
+> **Status: 1.1.0.** From 1.0.0 on AnvilID follows semantic versioning: within 1.x every public
 > surface changes additively only ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
 AnvilID is a single binary that starts with no configuration (SQLite by default, Postgres for
@@ -101,7 +101,7 @@ and [docs/RELEASING.md](docs/RELEASING.md) for what is published and how to veri
 **Container image** (linux/amd64, linux/arm64, under 50 MB, runs as nonroot):
 
 ```bash
-docker run -p 8080:8080 -v anvilid-data:/data ghcr.io/specianic/anvil-id:1.0.0
+docker run -p 8080:8080 -v anvilid-data:/data ghcr.io/specianic/anvil-id:1.1.0
 ```
 
 Data (SQLite database and key-encryption key) lives in `/data` in the container; the volume
@@ -111,7 +111,7 @@ Data (SQLite database and key-encryption key) lives in `/data` in the container;
 `x86_64-apple-darwin` as needed):
 
 ```bash
-V=1.0.0
+V=1.1.0
 T=x86_64-unknown-linux-musl
 curl -fLO "https://github.com/specianic/anvil-id/releases/download/v$V/anvilid-$V-$T.tar.gz"
 curl -fLO "https://github.com/specianic/anvil-id/releases/download/v$V/anvilid-$V-$T.tar.gz.sha256"

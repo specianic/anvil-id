@@ -15,7 +15,7 @@ body:
     attributes:
       label: Version
       description: Output of `anvilid --version`, or the commit you built from.
-      placeholder: anvilid 1.0.0
+      placeholder: anvilid 1.1.0
     validations:
       required: true
   - type: dropdown
