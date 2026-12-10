@@ -1,0 +1,75 @@
+# AnvilID + your app with docker compose, for CI or local integration tests.
+#
+#   export ANVILID_ADMIN_CLIENT_SECRET=$(openssl rand -hex 32) EXAMPLE_CLIENT_SECRET=$(openssl rand -hex 32)
+#   docker compose -f examples/ci/compose/compose.yml up -d --wait
+#   ...
+#   docker compose -f examples/ci/compose/compose.yml down -v
+#
+# check.sh next to this file runs exactly that and asserts the result.
+#
+# The app shares AnvilID's network namespace (network_mode: service:anvilid), so the app, your
+# test browser on the host and AnvilID all use the same issuer string, http://localhost:<port>.
+# A separate network would give the app http://anvilid:8080, which is a different issuer from the
+# one the browser sees and not a development URL (no dev mailbox, no plaintext seed passwords).
+# Ports are published on 127.0.0.1 only: the dev mailbox must not be reachable from the network.
+# Because the app joins AnvilID's namespace, the app's ports are published on the anvilid service.
+name: anvilid-ci
+
+services:
+  anvilid:
+    image: ${ANVILID_IMAGE:-ghcr.io/specianic/anvil-id:1.1.0}
+    environment:
+      # Listen and publish on the same port so the issuer is the same inside and outside.
+      ANVILID_LISTEN: 0.0.0.0:${ANVILID_PORT:-8080}
+      ANVILID_PUBLIC_URL: http://localhost:${ANVILID_PORT:-8080}
+      ANVILID_SEED: /seed
+      ANVILID_DEV_MAILBOX: "true"
+      ANVILID_ADMIN_CLIENT_ID: ${ANVILID_ADMIN_CLIENT_ID:-ci-admin}
+      ANVILID_ADMIN_CLIENT_SECRET: ${ANVILID_ADMIN_CLIENT_SECRET:?set ANVILID_ADMIN_CLIENT_SECRET (openssl rand -hex 32)}
+      # Referenced by the seed ({env: EXAMPLE_CLIENT_SECRET}); give your app the same value.
+      EXAMPLE_CLIENT_SECRET: ${EXAMPLE_CLIENT_SECRET:?set EXAMPLE_CLIENT_SECRET (openssl rand -hex 32)}
+      # CI: no outbound breach-check lookups.
+      ANVILID_BREACH_CHECK: "off"
+    volumes:
+      # Must be readable by the image's nonroot user (a normal checkout is).
+      - ${ANVILID_SEED_DIR:-../../seed}:/seed:ro
+    ports:
+      - "127.0.0.1:${ANVILID_PORT:-8080}:${ANVILID_PORT:-8080}"
+      # The app's port (the app runs in this service's network namespace).
+      - "127.0.0.1:${APP_PORT:-3000}:${APP_PORT:-3000}"
+    # Exec form: the image is distroless and has no shell (no CMD-SHELL).
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/anvilid", "healthcheck"]
+      interval: 1s
+      timeout: 3s
+      start_period: 30s
+      retries: 60
+
+  # Stand-in for your app: it reaches AnvilID on localhost (shared namespace), fetches discovery
+  # and gets an admin token, then reports healthy. Replace it with your app's image.
+  app:
+    image: curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+    network_mode: service:anvilid
+    depends_on:
+      anvilid:
+        condition: service_healthy
+    environment:
+      ISSUER: http://localhost:${ANVILID_PORT:-8080}
+      ADMIN_CLIENT_ID: ${ANVILID_ADMIN_CLIENT_ID:-ci-admin}
+      ADMIN_CLIENT_SECRET: ${ANVILID_ADMIN_CLIENT_SECRET:?set ANVILID_ADMIN_CLIENT_SECRET}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        curl -fsS "$$ISSUER/.well-known/openid-configuration" | grep -q "\"issuer\":\"$$ISSUER\""
+        curl -fsS -u "$$ADMIN_CLIENT_ID:$$ADMIN_CLIENT_SECRET" \
+          -d grant_type=client_credentials -d "scope=admin:read" \
+          "$$ISSUER/t/system/token" | grep -q '"access_token"'
+        echo "app: discovery and token via $$ISSUER ok"
+        touch /tmp/ok
+        exec sleep 86400
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ok"]
+      interval: 1s
+      timeout: 2s
+      retries: 60

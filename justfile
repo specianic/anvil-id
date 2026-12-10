@@ -109,6 +109,15 @@ qual04 backend="sqlite":
 docker-image:
     scripts/docker-image.sh
 
+# Run the CI recipes in examples/ci/ (compose, GitHub service container, GitLab) against the local
+# anvilid:ci image and musl binary; build them first with `just docker-image` (plan 09-10).
+dx-recipes which="all":
+    ANVILID_IMAGE="${ANVILID_IMAGE:-anvilid:ci}" scripts/check-ci-recipes.sh {{which}}
+
+# Sign in to one framework example against a seeded AnvilID (scripts/example-signin.sh, plan 09-12).
+example name="node-rp":
+    scripts/example-signin.sh {{name}}
+
 # Short run of every fuzz target (plan 02-17).
 fuzz-smoke:
     scripts/fuzz.sh smoke

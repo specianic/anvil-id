@@ -1,0 +1,61 @@
+# AnvilID in GitLab CI (copy the jobs into your .gitlab-ci.yml; see examples/ci/README.md).
+#
+# Primary form: the release binary runs inside the job (anvilid-in-job.sh). The job, its browser
+# and AnvilID share one network namespace, so the issuer is http://localhost:8080, a development
+# URL: the dev mailbox and the example seed (plaintext test password) work, and nothing listens on
+# the network. The download is checked against the release's .sha256 file.
+#
+# Set the CI/CD variable ANVILID_ADMIN_CLIENT_SECRET (masked, 32+ characters) if your tests use the
+# admin API; otherwise the script generates one per job.
+
+variables:
+  ANVILID_VERSION: "1.1.0"
+  ANVILID_ARCHIVE: anvilid-${ANVILID_VERSION}-x86_64-unknown-linux-musl
+
+integration-tests:
+  # Your test image; it needs bash, curl, tar and sha256sum.
+  image: node:22-bookworm
+  variables:
+    ANVILID_BIN: ${CI_PROJECT_DIR}/${ANVILID_ARCHIVE}/anvilid
+    ANVILID_SEED: examples/seed
+  before_script:
+    - base="https://github.com/specianic/anvil-id/releases/download/v${ANVILID_VERSION}"
+    - curl -fsSLO "${base}/${ANVILID_ARCHIVE}.tar.gz"
+    - curl -fsSLO "${base}/${ANVILID_ARCHIVE}.tar.gz.sha256"
+    - sha256sum -c "${ANVILID_ARCHIVE}.tar.gz.sha256"
+    - tar -xzf "${ANVILID_ARCHIVE}.tar.gz"
+  script:
+    # Replace the command with your tests. They get ANVILID_ISSUER, ANVILID_ADMIN_CLIENT_ID,
+    # ANVILID_ADMIN_CLIENT_SECRET, EXAMPLE_CLIENT_SECRET and ANVILID_MAILBOX_URL.
+    - examples/ci/gitlab/anvilid-in-job.sh sh -c 'curl -fsS "$ANVILID_ISSUER/.well-known/openid-configuration"'
+
+# Alternative: AnvilID as a GitLab service (hidden job, starts with a dot: copy and rename it to
+# use it). Limits of this form:
+# - The job reaches the service by its alias, so the issuer is http://anvilid:8080. That is not a
+#   development URL: plain http needs ANVILID_INSECURE_HTTP, the dev mailbox is refused and the
+#   seed's plaintext test password is refused (import hashed passwords or create users through the
+#   admin API).
+# - Services start before the repository is cloned and do not see it: seed through the admin API
+#   (seed-via-api.sh) with the tenant documents only.
+# - Your app's redirect URIs and the browser must use the same hostnames; callbacks on localhost
+#   work only for an app running inside the job.
+# - GitLab passes the job's variables to the service as well.
+.anvilid-as-service:
+  image: node:22-bookworm
+  services:
+    - name: ghcr.io/specianic/anvil-id:1.1.0
+      alias: anvilid
+      variables:
+        ANVILID_PUBLIC_URL: http://anvilid:8080
+        ANVILID_INSECURE_HTTP: "true"
+        ANVILID_BREACH_CHECK: "off"
+        ANVILID_ADMIN_CLIENT_ID: ci-admin
+        # ANVILID_ADMIN_CLIENT_SECRET comes from the masked CI/CD variable of the same name.
+  variables:
+    ANVILID_URL: http://anvilid:8080
+    ANVILID_ADMIN_CLIENT_ID: ci-admin
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends jq python3-yaml
+    - export EXAMPLE_CLIENT_SECRET="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+    - examples/ci/github/seed-via-api.sh examples/seed/default.yaml
+    - curl -fsS http://anvilid:8080/.well-known/openid-configuration
