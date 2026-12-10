@@ -387,7 +387,29 @@ Plans:
   5. A "Test your app against AnvilID" guide and framework quickstarts (at least Next.js/Auth.js, Express, Spring Boot, FastAPI, Go, Rust) each ship a runnable example under examples/ that CI signs into
   6. Should-haves considered in planning: Testcontainers modules (Node, Java, Go, Python, Rust), headless-API test login helpers (e.g. a Playwright fixture), dev-mode simulated social providers, published startup/size/memory numbers
   7. Community groundwork: GitHub Discussions, CONTRIBUTING with good first issues, public roadmap and readable release notes (owner actions where needed)
-**Plans**: TBD (run /gsd:plan-phase 9)
+**Plans**: 20 plans in 8 waves
+
+Plans:
+- [ ] 09-01-PLAN.md — Config keys (seed, dev_mailbox, env admin client) + shared ConfigService builder/apply (wave 1)
+- [ ] 09-02-PLAN.md — Dev-only `plaintext` import scheme (verify-before-hash) + shared import_reader (wave 1)
+- [ ] 09-03-PLAN.md — DevMailbox transport (ring buffer, MailTransport + TransportFactory, mail metadata) (wave 1)
+- [ ] 09-04-PLAN.md — BootstrapService::ensure_automation_client (create/rotate/refuse) (wave 1)
+- [ ] 09-05-PLAN.md — Community: CONTRIBUTING + good first issues, issue/PR templates, roadmap page, CHANGELOG (wave 1)
+- [ ] 09-06-PLAN.md — Dev mailbox page + JSON API, tenant-scoped, absent when disabled (wave 2)
+- [ ] 09-07-PLAN.md — Env admin client wiring + dx.rs test binary + map rows (wave 2)
+- [ ] 09-08-PLAN.md — Seed on start + dev mailbox wiring + shared examples/seed (wave 3)
+- [ ] 09-09-PLAN.md — `anvilid dev` (wave 4)
+- [ ] 09-10-PLAN.md — GitHub Action, shared start script, compose/service/GitLab recipes, dx.yml (wave 4)
+- [ ] 09-11-PLAN.md — Startup/size/memory measurement script, CI job, performance page (wave 5)
+- [ ] 09-12-PLAN.md — Example harness, Playwright headless helper, examples.yml, Express (node-rp) quickstart (wave 5)
+- [ ] 09-13-PLAN.md — Testcontainers recipes (Node, Rust tested; Java/Go/Python documented) + upstream-tenant check (wave 5)
+- [ ] 09-14-PLAN.md — Next.js / Auth.js example (wave 6)
+- [ ] 09-15-PLAN.md — Spring Boot example (wave 6)
+- [ ] 09-16-PLAN.md — FastAPI example (wave 6)
+- [ ] 09-17-PLAN.md — Go example (wave 6)
+- [ ] 09-18-PLAN.md — Rust example (wave 6)
+- [ ] 09-19-PLAN.md — Testing guide, CI recipes page, quickstart pages, OPERATIONS/README (wave 7)
+- [ ] 09-20-PLAN.md — Gate: security map, 1.1.0 bump, UPGRADING/CHANGELOG, full gate, owner checkpoint for push + tag (wave 8)
 
 ## Progress
 
