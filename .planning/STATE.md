@@ -2,18 +2,15 @@
 gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
-current_phase: 09
-current_phase_name: release 1 1 developer experience
-current_plan: wave 1 in progress
-status: executing
-stopped_at: Completed 09-05-PLAN.md
-last_updated: "2026-12-10T18:56:12.783Z"
-last_activity: 2026-12-10
+status: unknown
+stopped_at: Completed 09-04-PLAN.md
+last_updated: "2026-12-10T18:57:48.034Z"
+last_activity: 2026-11-28 (1.0.0 released)
 progress:
   total_phases: 10
   completed_phases: 4
   total_plans: 235
-  completed_plans: 208
+  completed_plans: 209
 ---
 
 # Project State
@@ -239,6 +236,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 07.1 P18 | 40min | 2 tasks | 8 files |
 | Phase 07.1 P19 | 150min | 1 tasks | 15 files |
 | Phase 09 P05 | 25min | 2 tasks | 8 files |
+| Phase 09 P04 | 25min | 2 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -582,6 +580,7 @@ Recent decisions affecting current work:
 - [Phase 07.1]: 07.1-19: rc.4 gate green locally (just ci, e2e sqlite+postgres 218/218, conformance 5 plans 0 failures); 1.0.0-rc.4 + SQLite 0011/Postgres 0009 pinned; push and v1.0.0-rc.4 tag await the owner
 - [Phase 07.1]: 07.1-19: deferred Lows U-L9, C-L4, C-L6, C-L7 grace period (UPGRADING); partial Medium remainders U-M11 resend verification and U-M16 UTC times recorded as known limitations
 - [Phase 09]: 09-05: CHANGELOG lists only tagged releases (0.3/0.4/beta.1 folded into rc.1); deferred rc.4 Low items are not good first issues; owner actions: enable Discussions, create labels/issues, Marketplace later
+- [Phase 09]: 09-04: ensure_automation_client adopts any automation-shaped system client (incl. mgmt-*), refuses foreign shapes with Conflict, never reconciles the name; audit reason environment
 
 ### Roadmap Evolution
 
@@ -599,6 +598,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-10T18:56:12.738Z
-Stopped at: Completed 09-05-PLAN.md
+Last session: 2026-12-10T18:57:48.030Z
+Stopped at: Completed 09-04-PLAN.md
 Resume file: None
