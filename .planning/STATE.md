@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 09
 current_phase_name: release-1-1-developer-experience
 status: executing
-stopped_at: Completed 09-13-PLAN.md
-last_updated: "2026-12-10T20:19:55.876Z"
+stopped_at: Completed 09-17-PLAN.md
+last_updated: "2026-12-10T20:23:54.620Z"
 last_activity: 2026-11-28 (1.0.0 released)
 progress:
   total_phases: 10
   completed_phases: 4
   total_plans: 235
-  completed_plans: 220
+  completed_plans: 222
 ---
 
 # Project State
@@ -251,6 +251,8 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09 P11 | 12min | 2 tasks | 5 files |
 | Phase 09 P12 | 30min | 3 tasks | 9 files |
 | Phase 09 P13 | 15min | 3 tasks | 8 files |
+| Phase 09 P15 | 15min | 2 tasks | 11 files |
+| Phase 09 P17 | 10min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -611,6 +613,8 @@ Recent decisions affecting current work:
 - [Phase 09]: examples.spec.ts skipped without EXAMPLE_URL so the main e2e config is unaffected
 - [Phase 09]: Headless Playwright helper uses the public browser-mode flow API via context.request (no test-only endpoint)
 - [Phase 09]: 09-13: second tenant as upstream OIDC for tenant default works (e2e passes; needs fetch_userinfo: true) - documentable
+- [Phase 09]: 09-15: Spring Boot example relies on Spring Security 7 default PKCE (no customizer); harness run proves S256
+- [Phase 09]: 09-17: Go example run.sh builds to gitignored bin/ and execs; go.mod go 1.25.0 with GOTOOLCHAIN=auto
 
 ### Roadmap Evolution
 
@@ -628,6 +632,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-10T20:19:55.872Z
-Stopped at: Completed 09-13-PLAN.md
+Last session: 2026-12-10T20:23:54.616Z
+Stopped at: Completed 09-17-PLAN.md
 Resume file: None
