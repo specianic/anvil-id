@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use anvil_core::clock::SystemClock;
 use anvil_core::model::{AuditActor, RequestContext};
-use anvil_core::ports::Storage;
+use anvil_core::ports::{Clock, PasswordHasher, Storage};
 use anvil_core::service::user_import::{
     IMPORT_BATCH_MAX, ImportCounts, ImportRequest, MAX_RECORD_BYTES, Outcome, RawRecord,
     RejectReason, UserImportService,
@@ -142,19 +142,22 @@ pub(crate) struct ImportOptions<'a> {
     pub(crate) source: Option<&'a str>,
 }
 
-/// The import service as the binary wires it: the one password hasher, and `plaintext`
-/// passwords only on a development public URL (the same rule as the admin API).
+/// The import service as the binary wires it: the given (one) password hasher, and `plaintext`
+/// passwords only on a development public URL (the same rule as the admin API). Used by
+/// `users import` and by startup seeding (with the server's hasher and clock).
 pub(crate) fn import_service(
     cfg: &Config,
     storage: Arc<dyn Storage>,
-) -> anyhow::Result<UserImportService> {
-    Ok(UserImportService {
+    hasher: Arc<dyn PasswordHasher>,
+    clock: Arc<dyn Clock>,
+) -> UserImportService {
+    UserImportService {
         storage,
-        clock: Arc::new(SystemClock),
+        clock,
         check: Arc::new(JsonSchemaCheck::new()),
-        hasher: startup::password_hasher()?,
+        hasher,
         plaintext_allowed: cfg.public_url.is_dev_mode(),
-    })
+    }
 }
 
 /// Streams NDJSON from `reader` into the tenant `tenant_slug` in batches of at most
@@ -240,7 +243,12 @@ pub async fn run(cfg: &Config, args: &ImportArgs) -> anyhow::Result<()> {
         )
     };
     let (storage, _kek) = startup::open_for_cli(cfg).await?;
-    let service = import_service(cfg, storage)?;
+    let service = import_service(
+        cfg,
+        storage,
+        startup::password_hasher()?,
+        Arc::new(SystemClock),
+    );
     let summary = import_reader(
         &service,
         &args.tenant,

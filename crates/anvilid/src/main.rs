@@ -9,6 +9,7 @@ mod jobs;
 mod keys;
 mod limiter;
 mod recover;
+mod seed;
 mod server;
 mod startup;
 mod storage;
