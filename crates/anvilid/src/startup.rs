@@ -1,6 +1,6 @@
 //! Server startup: data directory, serve lock and KEK → storage → production adapters →
 //! bootstrap (first start prints the one-time setup URL) → reconciliation (console client,
-//! signing keys for every tenant's enabled algorithms) → the full router.
+//! environment admin client, signing keys for every tenant's enabled algorithms) → the full router.
 
 use std::sync::Arc;
 
@@ -204,6 +204,11 @@ pub async fn start(cfg: &Config, observability: Observability) -> anyhow::Result
         .ensure_console_client(&cfg.public_url)
         .await
         .context("failed to reconcile the console client")?;
+    // The environment-provided admin client (DX-02): created, reconciled or rotated before the
+    // listener binds; a refusal stops startup. Without it the setup link is the only way in.
+    if let Some(source) = &cfg.admin_client {
+        crate::admin_client::ensure(&bootstrap, source).await?;
+    }
     let rotation = KeyRotationService {
         storage: Arc::clone(&storage),
         kek: Arc::clone(&kek),

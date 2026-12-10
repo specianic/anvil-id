@@ -1,5 +1,6 @@
 //! The `anvilid` binary: CLI entry point and wiring of concrete adapters.
 
+mod admin_client;
 mod backup;
 mod config;
 mod datadir;

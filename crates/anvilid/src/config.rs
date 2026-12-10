@@ -865,10 +865,6 @@ pub struct TlsFiles {
 /// Where the secret of the environment-provided admin client comes from. The secret file is read
 /// (and the secret validated) at startup, before the listener binds, not during [`Config::resolve`].
 #[derive(Debug, Clone)]
-#[allow(
-    dead_code,
-    reason = "read by the environment admin client at startup (plan 09-07)"
-)]
 pub enum AdminClientSource {
     /// Secret given inline (`admin_client_secret`, env or config file only).
     Inline { id: String, secret: SecretString },
@@ -878,10 +874,6 @@ pub enum AdminClientSource {
 
 impl AdminClientSource {
     /// The configured client id.
-    #[allow(
-        dead_code,
-        reason = "read by the environment admin client at startup (plan 09-07)"
-    )]
     pub fn id(&self) -> &str {
         match self {
             Self::Inline { id, .. } | Self::File { id, .. } => id,
@@ -946,10 +938,6 @@ pub struct Config {
     /// Development mailbox instead of SMTP delivery (only with a development public URL).
     pub dev_mailbox: bool,
     /// Client-credentials admin client of the system tenant ensured on start.
-    #[allow(
-        dead_code,
-        reason = "read by the environment admin client at startup (plan 09-07)"
-    )]
     pub admin_client: Option<AdminClientSource>,
     /// Non-fatal findings, logged as warnings on start.
     pub warnings: Vec<String>,
