@@ -2,7 +2,9 @@
 gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
-status: unknown
+current_phase: 09
+current_phase_name: release-1-1-developer-experience
+status: executing
 stopped_at: Completed 09-02-PLAN.md
 last_updated: "2026-12-10T19:06:15.362Z"
 last_activity: 2026-11-28 (1.0.0 released)
@@ -20,7 +22,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-25)
 
 **Core value:** A standards-correct, secure OIDC provider that anyone can run in two minutes.
-**Current focus:** Phase 07.1: Operability and UX (rc.4). Gate 07.1-19 green locally (just ci, e2e sqlite and postgres 218/218, conformance 5 plans with 0 failures), anvilid 1.0.0-rc.4 committed locally; waiting for the owner to authorize the push to main and the v1.0.0-rc.4 tag. Then 07-27 (1.0.0 final). Older owner gates still open: 04-33/v0.3.0, 05-29/v0.4.0, 06-27/v1.0.0-beta.1
+**Current focus:** Phase 9: Release 1.1 "Developer experience". Executing 20 plans in 8 waves; wave 1 (09-01..09-05) complete.
 
 ## Current Position
 
@@ -30,7 +32,8 @@ e2e 46193421018, conformance 46193420993, release-build, saml-interop, docs, dep
 :latest same digest sha256:9d0ffa88…e15b, pullable anonymously; docs site https://specianic.github.io/anvil-id/
 published (docs run 46199310614, HTTP 200).
 **Phase 7:** complete for 1.0.0 (07-24, 07-25, 07-26 moved to Phase 8 by owner decision 2026-11-28).
-**Next:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
+**Now:** Phase 9 "1.1 Developer experience" executing (owner go-ahead 2026-12-10); wave 1 done.
+**Parallel:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
 SAML real-IdP checklist (e.g. AWS IAM Identity Center / Okta) and experimental-flag removal.
 Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP server (owner-deferred).
 **Last Activity:** 2026-11-28 (1.0.0 released)
