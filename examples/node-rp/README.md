@@ -9,6 +9,56 @@ the newly issued one. It also supports RP-initiated logout and back-channel logo
 The end-to-end tests in `tests/e2e` use this RP. openid-client checks the ID token, `iss`,
 `nonce` and PKCE strictly, so the RP also tests AnvilID's provider behaviour.
 
+## Quickstart (Express)
+
+This directory is also the Express quickstart. Node.js 22 and a running AnvilID with an app
+client registered are all you need.
+
+**Option A: `anvilid dev`.** It provisions the client `dev-app` (its redirect URIs include
+`http://localhost:3000/callback`) and a test user, and prints the client secret and the user's
+password:
+
+```sh
+anvilid dev
+# in a second terminal, with the printed values:
+cd examples/node-rp
+ANVILID_ISSUER=http://localhost:8080 \
+ANVILID_CLIENT_ID=dev-app \
+ANVILID_CLIENT_SECRET=<printed client secret> \
+./run.sh
+```
+
+**Option B: the shared example seed** ([`examples/seed`](../seed/README.md)), with the client
+`example-express` and the user `alice@example.com`:
+
+```sh
+export EXAMPLE_CLIENT_SECRET="$(openssl rand -hex 32)"
+ANVILID_SEED=examples/seed anvilid serve
+# in a second terminal (same EXAMPLE_CLIENT_SECRET):
+ANVILID_ISSUER=http://localhost:8080 \
+ANVILID_CLIENT_ID=example-express \
+ANVILID_CLIENT_SECRET="$EXAMPLE_CLIENT_SECRET" \
+examples/node-rp/run.sh
+```
+
+`run.sh` installs the pinned dependencies (`npm ci`) and starts the server. It maps
+`ANVILID_ISSUER`, `ANVILID_CLIENT_ID` and `ANVILID_CLIENT_SECRET` onto `ISSUER`, `CLIENT_ID` and
+`CLIENT_SECRET` (see [Configuration](#configuration)). Open <http://localhost:3000>, choose
+**Log in** and sign in. The app shows:
+
+- the authorization code flow with PKCE (S256), `state` and `nonce`, with the ID token validated
+  by openid-client;
+- the user's claims from UserInfo on `/me`;
+- a refresh-token grant on `/refresh`, storing the rotated refresh token;
+- RP-initiated and back-channel logout (see [Logout](#logout)).
+
+`scripts/example-signin.sh node-rp` (`just example node-rp`) runs all of this automatically. It
+starts a seeded AnvilID container (`anvilid:ci`, built with `just docker-image`) and this app, then
+signs in through the login page and through the headless Playwright helper
+(`tests/e2e/lib/headless-signin.ts`). `example.env` declares the app's URL, client and paths for
+that harness. The [OIDC app guide](../../docs/guides/oidc-app.md) explains the integration step by
+step.
+
 ## Requirements
 
 - Node.js 20 or newer
