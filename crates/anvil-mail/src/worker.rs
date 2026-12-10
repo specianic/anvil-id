@@ -12,6 +12,9 @@
 //! - A payload without an `email` variable gets the row's recipient as `email` (notices sealed
 //!   before the address is known, such as the `password_changed` notice of a recovery). A
 //!   payload-provided `email` is never replaced.
+//! - Each [`OutgoingMail`] carries the row's tenant and template kind and the payload's `code`
+//!   and `link` (when present), for the development mailbox
+//!   ([`DevMailbox`](crate::mailbox::DevMailbox)). The SMTP transport ignores them.
 //! - Logs and `last_error` contain the outbox id, template name and error kind only, never the
 //!   message body, the payload or links (they carry single-use tokens).
 //!
@@ -263,6 +266,9 @@ impl OutboxWorker {
         let mut payload = open_payload(&self.kek, row.tenant_id, &row.payload)
             .map_err(|_| DeliveryError::Payload)?;
         fill_recipient(&mut payload, &row.to);
+        // Metadata for the development mailbox; SMTP ignores it (the values are in the bodies).
+        let code = payload.get("code").cloned();
+        let links = payload.get("link").cloned().into_iter().collect();
         let (subject, text, html) = match EmailKind::parse(&row.template) {
             Some(kind) => {
                 let override_ = self
@@ -282,10 +288,10 @@ impl OutboxWorker {
                 subject,
                 text,
                 html,
-                tenant: None,
-                template: None,
-                code: None,
-                links: Vec::new(),
+                tenant: Some(row.tenant_id),
+                template: Some(row.template.clone()),
+                code,
+                links,
             })
             .await?)
     }
