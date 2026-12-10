@@ -175,8 +175,13 @@ pub struct Observability {
     pub trace_context: Option<TraceContextHook>,
 }
 
-/// Runs startup up to (not including) binding the listener.
-pub async fn start(cfg: &Config, observability: Observability) -> anyhow::Result<Started> {
+/// Runs startup up to (not including) binding the listener. `extra_seed` holds in-memory seed
+/// items (`anvilid dev`) applied before the items of `cfg.seed`, in the same single seed run.
+pub async fn start(
+    cfg: &Config,
+    observability: Observability,
+    extra_seed: Vec<crate::seed::SeedItem>,
+) -> anyhow::Result<Started> {
     let url = cfg.database_url.expose_secret();
     let backend = Backend::from_url(url)?;
     let (lock, kek) = prepare_data_dir(cfg, backend)?;
@@ -249,8 +254,11 @@ pub async fn start(cfg: &Config, observability: Observability) -> anyhow::Result
     }
     // Seed on start (DX-01): before the signing keys, so seeded tenants get a key for every
     // enabled algorithm below; any failure stops startup before the listener binds.
+    let mut items = extra_seed;
     if let Some(path) = &cfg.seed {
-        let items = crate::seed::load(path).context("seed failed")?;
+        items.extend(crate::seed::load(path).context("seed failed")?);
+    }
+    if !items.is_empty() {
         run_seed(cfg, &storage, &kek, &clock, &outbound, &hasher, items).await?;
     }
     let rotation = KeyRotationService {

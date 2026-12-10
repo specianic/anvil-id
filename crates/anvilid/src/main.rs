@@ -4,6 +4,7 @@ mod admin_client;
 mod backup;
 mod config;
 mod datadir;
+mod dev;
 mod healthcheck;
 mod jobs;
 mod keys;
@@ -57,6 +58,9 @@ struct Cli {
 enum Command {
     /// Run the server (installs on first start and prints a one-time setup URL).
     Serve(CliOverrides),
+    /// Start a throwaway local instance for development: ephemeral SQLite data, a ready app
+    /// (`dev-app`), a test user, an admin client and the dev mailbox; prints the details.
+    Dev(Box<dev::DevArgs>),
     /// Apply database migrations and exit.
     Migrate(CliOverrides),
     /// Inspect the configuration.
@@ -151,7 +155,8 @@ enum AdminCommand {
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
-        Command::Serve(args) => serve(&load(&args)?),
+        Command::Serve(args) => serve(&load(&args)?, ServeExtras::default()),
+        Command::Dev(args) => dev::run(*args),
         Command::Migrate(args) => migrate(&load(&args)?),
         Command::Config {
             cmd: ConfigCommand::Show(args),
@@ -339,8 +344,16 @@ async fn backup_restore(cfg: &Config, args: &backup::RestoreArgs) -> anyhow::Res
     backup::restore(cfg, args).await
 }
 
+/// What `anvilid dev` adds to the normal `serve`: in-memory seed items applied with the startup
+/// seed, and a callback run once the listener is bound (before requests are served).
+#[derive(Default)]
+struct ServeExtras {
+    seed: Vec<seed::SeedItem>,
+    on_listening: Option<Box<dyn FnOnce(std::net::SocketAddr) + Send>>,
+}
+
 #[tokio::main(flavor = "multi_thread")]
-async fn serve(cfg: &Config) -> anyhow::Result<()> {
+async fn serve(cfg: &Config, extras: ServeExtras) -> anyhow::Result<()> {
     let telemetry =
         telemetry::init_tracing(cfg.log_format, telemetry::OtelConfig::from_config(cfg))?;
     log_warnings(cfg);
@@ -360,6 +373,7 @@ async fn serve(cfg: &Config) -> anyhow::Result<()> {
             metrics: metrics.clone().map(telemetry::endpoint),
             trace_context: telemetry.trace_context_hook(),
         },
+        extras.seed,
     )
     .await?;
 
@@ -427,6 +441,9 @@ async fn serve(cfg: &Config) -> anyhow::Result<()> {
 
     let scheme = if tls.is_some() { "https" } else { "http" };
     tracing::info!(public_url = %cfg.public_url, "listening on {scheme}://{addr}");
+    if let Some(on_listening) = extras.on_listening {
+        on_listening(addr);
+    }
     let result = server::run(listener, started.app, tls, stop_rx).await;
 
     // The server stopped: make sure the jobs and the metrics listener stop too (also when the
