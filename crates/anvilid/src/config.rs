@@ -3,9 +3,10 @@
 //! Precedence: CLI flags > `ANVILID_*` environment > `anvilid.toml` > defaults. Each layer is kept
 //! as its own figment dictionary so `config show` can report where every value came from.
 //!
-//! Secrets (`kek`, `smtp_url`, credentials inside `database_url`) are accepted from the environment
-//! and the config file only (never as CLI flags, which other users can read from the process
-//! list), are held as [`SecretString`] once resolved, and are redacted by [`show`].
+//! Secrets (`kek`, `smtp_url`, `redis_url`, `admin_client_secret`, credentials inside
+//! `database_url`) are accepted from the environment and the config file only (never as CLI flags,
+//! which other users can read from the process list), are held as [`SecretString`] once resolved,
+//! and are redacted by [`show`].
 //!
 //! Phase 3 keys (0.2): `trusted_proxies` / `trusted_proxy_header` (client IP behind reverse
 //! proxies, OPS-06), `rate_limit_*` (SEC-05), `key_rotation_days` (SEC-02) and
@@ -27,6 +28,12 @@
 //! through 1.0; a warning is logged when on) and `domain_verification_resolvers` (DNS resolvers
 //! for organization domain verification, `ip` or `ip:port` entries, port 53 by default; empty =
 //! the system resolver configuration).
+//!
+//! Phase 9 keys (1.1): `seed` (tenant configuration document or directory applied on start),
+//! `dev_mailbox` (in-memory development mailbox; refused unless the public URL is a development
+//! URL, `insecure_http` does not qualify) and `admin_client_id` with `admin_client_secret` (secret,
+//! env or file only) or `admin_client_secret_file` (client-credentials admin client of the system
+//! tenant).
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
@@ -116,10 +123,15 @@ pub const KEYS: &[&str] = &[
     "database_max_connections",
     "saml_experimental",
     "domain_verification_resolvers",
+    "seed",
+    "dev_mailbox",
+    "admin_client_id",
+    "admin_client_secret",
+    "admin_client_secret_file",
 ];
 
 /// Keys whose value is a secret as a whole.
-const SECRET_KEYS: &[&str] = &["kek", "smtp_url", "redis_url"];
+const SECRET_KEYS: &[&str] = &["kek", "smtp_url", "redis_url", "admin_client_secret"];
 
 /// Configuration flags shared by every subcommand. Every field is optional so that figment, not
 /// clap, applies defaults and precedence.
@@ -322,6 +334,29 @@ pub struct CliOverrides {
     #[arg(long, value_name = "ADDRS")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domain_verification_resolvers: Option<String>,
+
+    /// Tenant configuration document (or directory of documents) applied on every start.
+    #[arg(long, value_name = "PATH")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seed: Option<PathBuf>,
+
+    /// Development mailbox: outgoing email is kept in memory and shown in a local page instead of
+    /// being sent; refused unless the public URL is a development URL (http on localhost,
+    /// 127.0.0.1 or [::1]) [default: off].
+    #[arg(long)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dev_mailbox: bool,
+
+    /// Client id of a client-credentials admin client of the system tenant ensured on start; the
+    /// secret comes from admin_client_secret (env or file only) or --admin-client-secret-file.
+    #[arg(long, value_name = "ID")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub admin_client_id: Option<String>,
+
+    /// File holding the secret of the admin client (requires --admin-client-id).
+    #[arg(long, value_name = "PATH")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub admin_client_secret_file: Option<PathBuf>,
 }
 
 /// A duration given as a string (`10s`, `500ms`, `1m`, `2h`, `10`) or as a number of seconds
@@ -458,6 +493,11 @@ pub struct RawConfig {
     pub saml_experimental: bool,
     /// `None` or empty = the system resolver configuration.
     pub domain_verification_resolvers: Option<ListValue>,
+    pub seed: Option<PathBuf>,
+    pub dev_mailbox: bool,
+    pub admin_client_id: Option<String>,
+    pub admin_client_secret: Option<String>,
+    pub admin_client_secret_file: Option<PathBuf>,
 }
 
 impl fmt::Debug for RawConfig {
@@ -510,6 +550,11 @@ impl Default for RawConfig {
             database_max_connections: DEFAULT_DATABASE_MAX_CONNECTIONS,
             saml_experimental: false,
             domain_verification_resolvers: None,
+            seed: None,
+            dev_mailbox: false,
+            admin_client_id: None,
+            admin_client_secret: None,
+            admin_client_secret_file: None,
         }
     }
 }
@@ -817,6 +862,33 @@ pub struct TlsFiles {
     pub key: PathBuf,
 }
 
+/// Where the secret of the environment-provided admin client comes from. The secret file is read
+/// (and the secret validated) at startup, before the listener binds, not during [`Config::resolve`].
+#[derive(Debug, Clone)]
+#[allow(
+    dead_code,
+    reason = "read by the environment admin client at startup (plan 09-07)"
+)]
+pub enum AdminClientSource {
+    /// Secret given inline (`admin_client_secret`, env or config file only).
+    Inline { id: String, secret: SecretString },
+    /// Secret read from a file (`admin_client_secret_file`).
+    File { id: String, path: PathBuf },
+}
+
+impl AdminClientSource {
+    /// The configured client id.
+    #[allow(
+        dead_code,
+        reason = "read by the environment admin client at startup (plan 09-07)"
+    )]
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Inline { id, .. } | Self::File { id, .. } => id,
+        }
+    }
+}
+
 /// The validated configuration.
 #[derive(Debug)]
 pub struct Config {
@@ -868,6 +940,17 @@ pub struct Config {
     pub saml_experimental: bool,
     /// Explicit DNS resolvers for domain verification; empty = system configuration.
     pub domain_verification_resolvers: Vec<SocketAddr>,
+    /// Tenant configuration document or directory applied on start.
+    #[allow(dead_code, reason = "read by startup seeding (plan 09-08)")]
+    pub seed: Option<PathBuf>,
+    /// Development mailbox instead of SMTP delivery (only with a development public URL).
+    pub dev_mailbox: bool,
+    /// Client-credentials admin client of the system tenant ensured on start.
+    #[allow(
+        dead_code,
+        reason = "read by the environment admin client at startup (plan 09-07)"
+    )]
+    pub admin_client: Option<AdminClientSource>,
     /// Non-fatal findings, logged as warnings on start.
     pub warnings: Vec<String>,
 }
@@ -887,6 +970,13 @@ impl Config {
         } else {
             Migrations::Skip
         }
+    }
+
+    /// Whether the installation can send mail: an installation SMTP URL or the development
+    /// mailbox. This is the one rule for "installation mail transport"; everything that gates on
+    /// it (AppConfig, ConfigService) uses this method.
+    pub fn installation_mail(&self) -> bool {
+        self.smtp_url.is_some() || self.dev_mailbox
     }
 
     /// Validates the merged configuration and derives the dependent defaults.
@@ -1160,6 +1250,26 @@ impl Config {
                 format!("must be between 1 and {MAX_DATABASE_MAX_CONNECTIONS}"),
             ));
         }
+        // The one development-URL rule (http on a loopback name); insecure_http does not qualify.
+        if raw.dev_mailbox && !public_url.is_dev_mode() {
+            return Err(field_error(
+                "dev_mailbox",
+                "requires a development public URL (http on localhost, 127.0.0.1 or [::1])",
+            ));
+        }
+        if raw.dev_mailbox {
+            warnings.push(
+                "dev_mailbox is set: outgoing email is not sent but shown in the development \
+                 mailbox"
+                    .to_owned(),
+            );
+        }
+        let seed = raw.seed.filter(|p| !p.as_os_str().is_empty());
+        let admin_client = admin_client_source(
+            raw.admin_client_id,
+            raw.admin_client_secret,
+            raw.admin_client_secret_file,
+        )?;
 
         Ok(Self {
             kek_file: raw
@@ -1195,8 +1305,46 @@ impl Config {
             database_max_connections: raw.database_max_connections,
             saml_experimental: raw.saml_experimental,
             domain_verification_resolvers,
+            seed,
+            dev_mailbox: raw.dev_mailbox,
+            admin_client,
             warnings,
         })
+    }
+}
+
+/// Pairs the admin client id with exactly one secret source. Errors name keys, never values.
+fn admin_client_source(
+    id: Option<String>,
+    secret: Option<String>,
+    secret_file: Option<PathBuf>,
+) -> anyhow::Result<Option<AdminClientSource>> {
+    let id = id.map(|i| i.trim().to_owned()).filter(|i| !i.is_empty());
+    let secret = secret.filter(|s| !s.trim().is_empty());
+    let secret_file = secret_file.filter(|p| !p.as_os_str().is_empty());
+    match (id, secret, secret_file) {
+        (None, None, None) => Ok(None),
+        (_, Some(_), Some(_)) => Err(field_error(
+            "admin_client_secret",
+            "use either admin_client_secret or admin_client_secret_file, not both",
+        )),
+        (None, Some(_), None) => Err(field_error(
+            "admin_client_id",
+            "admin_client_secret requires admin_client_id",
+        )),
+        (None, None, Some(_)) => Err(field_error(
+            "admin_client_id",
+            "admin_client_secret_file requires admin_client_id",
+        )),
+        (Some(_), None, None) => Err(field_error(
+            "admin_client_secret",
+            "admin_client_id requires admin_client_secret or admin_client_secret_file",
+        )),
+        (Some(id), Some(secret), None) => Ok(Some(AdminClientSource::Inline {
+            id,
+            secret: SecretString::from(secret),
+        })),
+        (Some(id), None, Some(path)) => Ok(Some(AdminClientSource::File { id, path })),
     }
 }
 
@@ -1382,6 +1530,14 @@ pub fn show(layers: &Layers, raw: &RawConfig) -> String {
                     entries.join(", ")
                 }
             }
+            "seed" => opt_path(raw.seed.as_ref()),
+            "dev_mailbox" => raw.dev_mailbox.to_string(),
+            "admin_client_id" => opt_str(raw.admin_client_id.as_ref()),
+            "admin_client_secret" => match raw.admin_client_secret.as_deref().map(str::trim) {
+                Some(s) if !s.is_empty() => "***".to_owned(),
+                _ => "<unset>".to_owned(),
+            },
+            "admin_client_secret_file" => opt_path(raw.admin_client_secret_file.as_ref()),
             _ => continue,
         };
         out.push_str(&format!("{key} = {value} ({})\n", layers.source(key)));
@@ -1855,5 +2011,223 @@ mod tests {
             default_smtp_from(&url),
             "AnvilID <no-reply@id.example.test>"
         );
+    }
+
+    const ADMIN_SECRET: &str = "admin-secret-value-0123456789abcdefghij";
+
+    #[test]
+    fn dev_mailbox_requires_dev_url() {
+        for url in [
+            "http://localhost:8080",
+            "http://127.0.0.1:8080",
+            "http://[::1]:8080",
+        ] {
+            let env = [("public_url", s(url)), ("dev_mailbox", s("true"))];
+            let cfg = resolve(&layers(&CliOverrides::default(), &env, None)).expect(url);
+            assert!(cfg.dev_mailbox, "{url}");
+        }
+        let env = [
+            ("public_url", s("https://id.example.com")),
+            ("dev_mailbox", s("true")),
+        ];
+        let err = resolve(&layers(&CliOverrides::default(), &env, None))
+            .expect_err("https production URL")
+            .to_string();
+        assert!(err.contains("dev_mailbox"), "{err}");
+        // https on localhost is not a development URL either.
+        let cli = CliOverrides {
+            public_url: Some("https://localhost:8443".to_owned()),
+            dev_mailbox: true,
+            ..Default::default()
+        };
+        let err = resolve(&layers(&cli, &[], None))
+            .expect_err("https localhost")
+            .to_string();
+        assert!(err.contains("dev_mailbox"), "{err}");
+        // Off by default.
+        let cfg = resolve(&layers(&CliOverrides::default(), &[], None)).expect("defaults");
+        assert!(!cfg.dev_mailbox);
+    }
+
+    #[test]
+    fn dev_mailbox_refused_with_insecure_http() {
+        let env = [
+            ("public_url", s("http://op.test")),
+            ("insecure_http", s("true")),
+            ("dev_mailbox", s("true")),
+        ];
+        let err = resolve(&layers(&CliOverrides::default(), &env, None))
+            .expect_err("insecure_http does not qualify")
+            .to_string();
+        assert!(err.contains("dev_mailbox"), "{err}");
+    }
+
+    #[test]
+    fn admin_client_secret_requires_id() {
+        let env = [("admin_client_secret", s(ADMIN_SECRET))];
+        let err = resolve(&layers(&CliOverrides::default(), &env, None))
+            .expect_err("secret without id")
+            .to_string();
+        assert!(err.contains("admin_client_id"), "{err}");
+        assert!(!err.contains(ADMIN_SECRET), "{err}");
+        let cli = CliOverrides {
+            admin_client_secret_file: Some(PathBuf::from("/run/secrets/admin")),
+            ..Default::default()
+        };
+        let err = resolve(&layers(&cli, &[], None))
+            .expect_err("secret file without id")
+            .to_string();
+        assert!(err.contains("admin_client_id"), "{err}");
+    }
+
+    #[test]
+    fn admin_client_id_requires_secret() {
+        let env = [("admin_client_id", s("ci-admin"))];
+        let err = resolve(&layers(&CliOverrides::default(), &env, None))
+            .expect_err("id without secret")
+            .to_string();
+        assert!(err.contains("admin_client_secret"), "{err}");
+
+        let env = [
+            ("admin_client_id", s("ci-admin")),
+            ("admin_client_secret", s(ADMIN_SECRET)),
+        ];
+        let cfg = resolve(&layers(&CliOverrides::default(), &env, None)).expect("inline");
+        match cfg.admin_client.as_ref().expect("admin client") {
+            AdminClientSource::Inline { id, secret } => {
+                assert_eq!(id, "ci-admin");
+                assert_eq!(secret.expose_secret(), ADMIN_SECRET);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(!format!("{cfg:?}").contains(ADMIN_SECRET));
+
+        let cli = CliOverrides {
+            admin_client_id: Some("ci-admin".to_owned()),
+            ..Default::default()
+        };
+        let env = [("admin_client_secret_file", s("/run/secrets/admin"))];
+        let cfg = resolve(&layers(&cli, &env, None)).expect("file");
+        match cfg.admin_client.as_ref().expect("admin client") {
+            AdminClientSource::File { id, path } => {
+                assert_eq!(id, "ci-admin");
+                assert_eq!(path, &PathBuf::from("/run/secrets/admin"));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        let cfg = resolve(&layers(&CliOverrides::default(), &[], None)).expect("defaults");
+        assert!(cfg.admin_client.is_none());
+    }
+
+    #[test]
+    fn admin_client_secret_env_and_file_conflict() {
+        let env = [
+            ("admin_client_id", s("ci-admin")),
+            ("admin_client_secret", s(ADMIN_SECRET)),
+            ("admin_client_secret_file", s("/run/secrets/admin")),
+        ];
+        let err = resolve(&layers(&CliOverrides::default(), &env, None))
+            .expect_err("both secret sources")
+            .to_string();
+        assert!(err.contains("use either"), "{err}");
+        assert!(err.contains("admin_client_secret_file"), "{err}");
+        assert!(!err.contains(ADMIN_SECRET), "{err}");
+    }
+
+    #[test]
+    fn admin_client_secret_is_redacted() {
+        let env = [
+            ("admin_client_id", s("ci-admin")),
+            ("admin_client_secret", s(ADMIN_SECRET)),
+        ];
+        let l = layers(&CliOverrides::default(), &env, None);
+        let out = show(&l, &l.raw().expect("raw"));
+        assert!(
+            out.contains("admin_client_secret = *** (env ANVILID_ADMIN_CLIENT_SECRET)"),
+            "{out}"
+        );
+        assert!(
+            out.contains("admin_client_id = ci-admin (env ANVILID_ADMIN_CLIENT_ID)"),
+            "{out}"
+        );
+        assert!(!out.contains(ADMIN_SECRET), "{out}");
+        assert!(SECRET_KEYS.contains(&"admin_client_secret"));
+
+        // A wrongly typed secret is reported by key, never by value.
+        let file = [(
+            "admin_client_secret",
+            Value::from(vec![Value::from(ADMIN_SECRET.to_owned())]),
+        )];
+        let err = layers(&CliOverrides::default(), &[], Some(&file))
+            .raw()
+            .expect_err("array secret")
+            .to_string();
+        assert!(err.contains("admin_client_secret"), "{err}");
+        assert!(!err.contains(ADMIN_SECRET), "{err}");
+
+        // There is no command-line flag for the secret (process lists are readable).
+        #[derive(clap::Parser)]
+        struct Cli {
+            #[command(flatten)]
+            overrides: CliOverrides,
+        }
+        use clap::Parser as _;
+        assert!(Cli::try_parse_from(["anvilid", "--admin-client-secret", ADMIN_SECRET]).is_err());
+        let ok = Cli::try_parse_from([
+            "anvilid",
+            "--admin-client-id",
+            "ci-admin",
+            "--admin-client-secret-file",
+            "/run/secrets/admin",
+            "--seed",
+            "/seed",
+            "--dev-mailbox",
+        ])
+        .expect("non-secret flags");
+        assert_eq!(ok.overrides.admin_client_id.as_deref(), Some("ci-admin"));
+        assert!(ok.overrides.dev_mailbox);
+    }
+
+    #[test]
+    fn seed_and_dev_mailbox_read_from_env() {
+        for key in [
+            "seed",
+            "dev_mailbox",
+            "admin_client_id",
+            "admin_client_secret",
+            "admin_client_secret_file",
+        ] {
+            assert!(
+                KEYS.contains(&key),
+                "{key} missing from KEYS (env layer drops it)"
+            );
+        }
+        let env = [("seed", s("/seed/tenants")), ("dev_mailbox", s("true"))];
+        let l = layers(&CliOverrides::default(), &env, None);
+        let cfg = resolve(&l).expect("cfg");
+        assert_eq!(cfg.seed, Some(PathBuf::from("/seed/tenants")));
+        assert!(cfg.dev_mailbox);
+        assert_eq!(l.source("seed"), Source::Env("ANVILID_SEED".to_owned()));
+        let out = show(&l, &l.raw().expect("raw"));
+        assert!(
+            out.contains("seed = /seed/tenants (env ANVILID_SEED)"),
+            "{out}"
+        );
+        assert!(
+            out.contains("dev_mailbox = true (env ANVILID_DEV_MAILBOX)"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn installation_mail_rule() {
+        let cfg = resolve(&layers(&CliOverrides::default(), &[], None)).expect("cfg");
+        assert!(!cfg.installation_mail());
+        let env = [("smtp_url", s("smtp://mail.example.test"))];
+        let cfg = resolve(&layers(&CliOverrides::default(), &env, None)).expect("cfg");
+        assert!(cfg.installation_mail());
+        let env = [("dev_mailbox", s("true"))];
+        let cfg = resolve(&layers(&CliOverrides::default(), &env, None)).expect("cfg");
+        assert!(cfg.installation_mail());
     }
 }
