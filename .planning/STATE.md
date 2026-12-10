@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 09
 current_phase_name: release-1-1-developer-experience
 status: executing
-stopped_at: Completed 09-08-PLAN.md
-last_updated: "2026-12-10T19:33:59.100Z"
+stopped_at: Completed 09-09-PLAN.md
+last_updated: "2026-12-10T19:56:20.701Z"
 last_activity: 2026-11-28 (1.0.0 released)
 progress:
   total_phases: 10
   completed_phases: 4
   total_plans: 235
-  completed_plans: 215
+  completed_plans: 216
 ---
 
 # Project State
@@ -246,6 +246,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09 P06 | 11min | 2 tasks | 10 files |
 | Phase 09 P07 | 10min | 2 tasks | 6 files |
 | Phase 09 P08 | 35min | 3 tasks | 11 files |
+| Phase 09 P09 | 25min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -598,6 +599,7 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-08: Seed dirs skip *.md and dotfiles; any other unknown entry stops startup naming it
 - [Phase 09]: 09-08: Seeded confidential secret-based clients need an inline (env/file/value) secret; seed runs under JobRepo lease 'seed' before ensure_signing_keys
 - [Phase 09]: 09-08: dev_mailbox replaces smtp_url and tenant SMTP delivery (one DevMailbox as outbox transport + factory and in AppConfig)
+- [Phase 09]: anvilid dev runs the normal serve with synthesized CLI overrides and in-memory seed items (startup::start extra_seed); --data remembers generated credentials in dev-credentials.json
 
 ### Roadmap Evolution
 
@@ -615,6 +617,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-10T19:33:59.096Z
-Stopped at: Completed 09-08-PLAN.md
+Last session: 2026-12-10T19:56:20.697Z
+Stopped at: Completed 09-09-PLAN.md
 Resume file: None
