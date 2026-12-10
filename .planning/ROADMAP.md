@@ -400,7 +400,7 @@ Plans:
 - [x] 09-08-PLAN.md — Seed on start + dev mailbox wiring + shared examples/seed (wave 3)
 - [x] 09-09-PLAN.md — `anvilid dev` (wave 4)
 - [x] 09-10-PLAN.md — GitHub Action, shared start script, compose/service/GitLab recipes, dx.yml (wave 4)
-- [ ] 09-11-PLAN.md — Startup/size/memory measurement script, CI job, performance page (wave 5)
+- [x] 09-11-PLAN.md — Startup/size/memory measurement script, CI job, performance page (wave 5)
 - [ ] 09-12-PLAN.md — Example harness, Playwright headless helper, examples.yml, Express (node-rp) quickstart (wave 5)
 - [ ] 09-13-PLAN.md — Testcontainers recipes (Node, Rust tested; Java/Go/Python documented) + upstream-tenant check (wave 5)
 - [ ] 09-14-PLAN.md — Next.js / Auth.js example (wave 6)
