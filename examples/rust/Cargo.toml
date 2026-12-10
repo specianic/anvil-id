@@ -1,0 +1,18 @@
+[package]
+name = "anvilid-example-rust"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+description = "Minimal AnvilID sign-in example: openidconnect + axum, authorization code flow with PKCE (S256)"
+license = "MIT"
+
+# Standalone package: not a member of the repository's Cargo workspace. It has its own Cargo.lock
+# and builds into its own target directory.
+[workspace]
+
+[dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "query"] }
+openidconnect = "=4.1.0"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
