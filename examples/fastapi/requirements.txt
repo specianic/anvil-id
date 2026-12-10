@@ -1,0 +1,28 @@
+# Direct dependencies (exact pins).
+fastapi==0.162.5
+authlib==1.9.11
+httpx==0.29.0
+itsdangerous==2.2.0
+uvicorn==0.54.0
+starlette==1.7.0
+
+# Transitive dependencies, pinned to the set resolved for the versions above (pip freeze,
+# Python 3.10 and 3.12). Requires Python >= 3.10.
+annotated-doc==0.0.6
+annotated-types==0.8.0
+anyio==4.16.0
+certifi==2026.11.20
+cffi==2.1.1; platform_python_implementation != "PyPy"
+click==8.5.1
+cryptography==51.0.1
+exceptiongroup==1.3.2; python_version < "3.11"
+h11==0.16.0
+httpcore==1.0.9
+idna==3.21
+joserfc==1.7.7
+opentelemetry-api==1.46.1
+pycparser==3.11; platform_python_implementation != "PyPy"
+pydantic==2.14.4
+pydantic-core==2.50.5
+typing-extensions==4.16.0
+typing-inspection==0.4.5
