@@ -5,8 +5,8 @@ milestone_name: milestone
 current_phase: 09
 current_phase_name: release-1-1-developer-experience
 status: executing
-stopped_at: Completed 09-19-PLAN.md
-last_updated: "2026-12-10T20:36:09.182Z"
+stopped_at: "09-20 Task 2 checkpoint: owner decision on push + v1.1.0 tag"
+last_updated: "2026-12-10T23:30:00.000Z"
 last_activity: 2026-11-28 (1.0.0 released)
 progress:
   total_phases: 10
@@ -32,7 +32,7 @@ e2e 46193421018, conformance 46193420993, release-build, saml-interop, docs, dep
 :latest same digest sha256:9d0ffa88…e15b, pullable anonymously; docs site https://specianic.github.io/anvil-id/
 published (docs run 46199310614, HTTP 200).
 **Phase 7:** complete for 1.0.0 (07-24, 07-25, 07-26 moved to Phase 8 by owner decision 2026-11-28).
-**Now:** Phase 9 "1.1 Developer experience" executing (owner go-ahead 2026-12-10); wave 1 done.
+**Now:** Phase 9 "1.1 Developer experience": 09-01..09-19 done; 09-20 gate green locally (commits fa10d07..539c0ec), awaiting owner decision on push + v1.1.0 tag.
 **Parallel:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
 SAML real-IdP checklist (e.g. AWS IAM Identity Center / Okta) and experimental-flag removal.
 Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP server (owner-deferred).
