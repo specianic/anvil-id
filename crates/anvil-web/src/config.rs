@@ -2,11 +2,13 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anvil_cache::limiter::LimiterConfig;
 use anvil_core::model::PublicUrl;
 use anvil_core::policy::PasswordPolicy;
+use anvil_mail::DevMailbox;
 
 use crate::adapters::captcha::CaptchaEndpoints;
 use crate::adapters::outbound::OutboundPolicy;
@@ -63,6 +65,11 @@ pub struct AppConfig {
     /// Disclosed only to authenticated console administrators (`GET /api/admin/v1/system/info`),
     /// never on a public endpoint. `None` (default): that operation answers 500.
     pub server_version: Option<String>,
+    /// The development mailbox (DX-04). When set, every tenant gets the `/dev/mailbox` page and
+    /// the `/dev/mailbox/api/messages` JSON API ([`crate::dev_mailbox`]) reading this store.
+    /// The binary sets it only when `dev_mailbox` is on, which its configuration refuses outside
+    /// development URLs. `None` (default): those routes do not exist (404).
+    pub dev_mailbox: Option<Arc<DevMailbox>>,
 }
 
 /// Default lifetime of a negative "unknown host" cache entry.
@@ -92,6 +99,7 @@ impl AppConfig {
             saml_experimental: false,
             domain_verification_resolvers: Vec::new(),
             server_version: None,
+            dev_mailbox: None,
         }
     }
 

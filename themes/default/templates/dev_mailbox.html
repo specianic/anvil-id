@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{#- Development mailbox (`/dev/mailbox`, DX-04). Variables besides `page`: messages
+    (`[{ id, received_at, received_at_iso, to, subject, template, text, links, codes }]`, newest
+    first; `links` are http(s) only), filter_to (the recipient filter or ""), action (the page
+    URL, the filter form's GET target), capacity. Only the text part of a mail is shown. -#}
+{% block head %}<meta http-equiv="refresh" content="5">
+{% endblock %}
+{% block content %}
+<div class="anvil-callout anvil-callout-warning" role="alert" id="dev-mailbox-warning">
+<p>{{ t("dev_mailbox.warning") }}</p>
+</div>
+<form id="dev-mailbox-filter" method="get" action="{{ action }}">
+<div class="anvil-field">
+<label for="to">{{ t("dev_mailbox.filter_label") }}</label>
+<input id="to" name="to" type="email" value="{{ filter_to }}" autocomplete="off">
+</div>
+<button type="submit" id="dev-mailbox-filter-submit">{{ t("dev_mailbox.filter_submit") }}</button>
+</form>
+<p class="anvil-muted" id="dev-mailbox-count">{{ t("dev_mailbox.count", count=messages|length, capacity=capacity) }}</p>
+{% if not messages -%}
+<p class="anvil-lead" id="dev-mailbox-empty">{{ t("dev_mailbox.empty") }}</p>
+{% endif -%}
+{% for m in messages -%}
+<section class="anvil-mail" id="mail-{{ m.id }}" aria-labelledby="mail-{{ m.id }}-subject">
+<h2 id="mail-{{ m.id }}-subject">{{ m.subject }}</h2>
+<dl class="anvil-credentials">
+<dt>{{ t("dev_mailbox.received") }}</dt>
+<dd><time datetime="{{ m.received_at_iso }}">{{ m.received_at }}</time></dd>
+<dt>{{ t("dev_mailbox.to") }}</dt>
+<dd>{{ m.to }}</dd>
+{% if m.template -%}
+<dt>{{ t("dev_mailbox.template") }}</dt>
+<dd><code>{{ m.template }}</code></dd>
+{% endif -%}
+{% if m.codes -%}
+<dt>{{ t("dev_mailbox.codes") }}</dt>
+<dd>{% for c in m.codes %}<code class="anvil-secret">{{ c }}</code> {% endfor %}</dd>
+{% endif -%}
+{% if m.links -%}
+<dt>{{ t("dev_mailbox.links") }}</dt>
+<dd><ul class="anvil-mail-links">{% for l in m.links %}<li><a href="{{ l }}" rel="noreferrer">{{ l }}</a></li>{% endfor %}</ul></dd>
+{% endif -%}
+</dl>
+<pre class="anvil-mail-text">{{ m.text }}</pre>
+</section>
+{% endfor -%}
+{% endblock %}

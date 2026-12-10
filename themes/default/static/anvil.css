@@ -576,6 +576,28 @@ main:has(> .anvil-account-nav) {
   margin-top: var(--anvil-space-3);
 }
 
+/* Development mailbox (dev_mailbox.html, DX-04). */
+.anvil-mail {
+  margin-top: var(--anvil-space-4);
+  padding-top: var(--anvil-space-3);
+  border-top: 1px solid var(--anvil-input-border);
+}
+
+.anvil-mail-links {
+  margin: 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.anvil-mail-text {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--anvil-font-mono);
+  font-size: var(--anvil-text-small);
+}
+
 .anvil-app-list {
   margin: 0;
   padding: 0;

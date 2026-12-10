@@ -7,7 +7,7 @@
 <title>{% block title %}{{ page.title }}{% endblock %}{% if page.tenant_name %} · {{ page.tenant_name }}{% endif %}</title>
 <link rel="stylesheet" href="{{ page.asset_base }}/anvil.css">
 {% if page.theme_css %}<link rel="stylesheet" href="{{ page.theme_css }}">
-{% endif %}</head>
+{% endif %}{% block head %}{% endblock %}</head>
 <body>
 {% if page.dev_mode %}
 <div class="anvil-dev-banner" role="status" id="dev-mode-banner">{{ t("dev.banner") }}</div>

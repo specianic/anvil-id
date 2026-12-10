@@ -11,6 +11,8 @@ pub mod client_ip;
 pub mod config;
 pub mod console;
 pub mod cookies;
+// Phase 9 (plan 09-06): the development mailbox, routed only when configured.
+mod dev_mailbox;
 pub mod errors;
 mod health;
 mod http_cache;
@@ -55,7 +57,7 @@ pub fn app(config: AppConfig, deps: AppDeps) -> Result<Router, WebError> {
 /// [`app`] over an existing state, for callers that also need the state (the binary hands
 /// [`AppState::logout_wake`] and [`AppState::outbound_arc`] to the back-channel logout worker).
 pub fn router(state: AppState) -> Router {
-    let inner = Router::new()
+    let mut inner = Router::new()
         .merge(protocol::routes())
         .merge(ui::routes())
         // Headless flow API: outside ui's Fetch-Metadata layer and outside `public_cors()`
@@ -64,7 +66,13 @@ pub fn router(state: AppState) -> Router {
         .merge(theme::routes())
         .merge(root::routes())
         .merge(admin::routes())
-        .route("/assets/{*path}", get(assets::handler))
+        .route("/assets/{*path}", get(assets::handler));
+    // The development mailbox (DX-04): inside tenant resolution and rate limiting, and only
+    // when configured. Absent otherwise (the normal 404 for every tenant).
+    if state.config().dev_mailbox.is_some() {
+        inner = inner.merge(dev_mailbox::routes());
+    }
+    let inner = inner
         // Hands the matched (tenant-relative) route template to the request layer.
         .route_layer(axum::middleware::from_fn(observability::record_route))
         .fallback(not_found)
