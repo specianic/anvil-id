@@ -18,7 +18,7 @@ The source code, releases and issue tracker live at
 ## Where to start
 
 - **Building an app on AnvilID:** [Test your app against AnvilID](guides/testing-your-app.md)
-  (`anvilid dev`, seeding, sign-in in tests, CI) and the framework [quickstarts](quickstarts/README.md).
+  (`anvilid dev`, seeding, sign-in in tests, CI) and the framework [quickstarts](quickstarts/).
 - **Running AnvilID:** [Operating AnvilID](OPERATIONS.md) covers deployment, configuration keys,
   backups, high availability and metrics. [Upgrading](UPGRADING.md) lists what changes between
   releases.

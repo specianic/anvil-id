@@ -30,7 +30,7 @@ Contents: [Local development](#local-development) · [Seeding](#seeding) ·
 | AnvilID started by the test suite | Testcontainers |
 
 Working apps for six frameworks, each signed in to by CI on every change, are listed in the
-[quickstarts](../quickstarts/README.md).
+[quickstarts](../quickstarts/).
 
 ## Local development
 

@@ -300,4 +300,4 @@ and the sign-in rate limit protect your users' accounts.
 
 The quickstart apps use the same setup: `scripts/example-signin.sh` starts AnvilID through the same
 start script as the Action, with the example seed, `ANVILID_BREACH_CHECK=off` and a sign-in limit
-of 1200 per minute. See the [quickstarts](../quickstarts/README.md).
+of 1200 per minute. See the [quickstarts](../quickstarts/).

@@ -5,12 +5,21 @@
 # Get started
 
 - [Installing AnvilID](INSTALL.md)
+- [Test your app against AnvilID](guides/testing-your-app.md)
+- [Quickstarts](quickstarts/README.md)
+    - [Next.js with Auth.js](quickstarts/nextjs-authjs.md)
+    - [Express](quickstarts/express.md)
+    - [Spring Boot](quickstarts/spring-boot.md)
+    - [FastAPI](quickstarts/fastapi.md)
+    - [Go](quickstarts/go.md)
+    - [Rust](quickstarts/rust.md)
 
 # Integrate
 
 - [Web application (OpenID Connect)](guides/oidc-app.md)
 - [Single-page app with your own login screen](guides/spa.md)
 - [Native app with your own login screen](guides/native-app.md)
+- [CI recipes](guides/ci.md)
 - [Pushed authorization requests (PAR)](PAR.md)
 - [Headless flow API](HEADLESS.md)
 - [MCP servers and AI agents](MCP.md)
