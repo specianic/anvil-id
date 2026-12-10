@@ -951,6 +951,151 @@ mod tests {
         assert!(matches!(err, CoreError::Internal(_)), "{err:?}");
         assert_eq!(fake.audit_count(), 0);
     }
+
+    // --- environment-provisioned automation client (DX-02) -------------------------------
+
+    use super::race_fake::materialize;
+
+    const AUTOMATION_ID: &str = "ci-automation";
+
+    fn secret(c: char) -> SecretString {
+        SecretString::from(c.to_string().repeat(40))
+    }
+
+    fn automation_fixture() -> (Arc<RaceFake>, BootstrapService) {
+        let fake = Arc::new(RaceFake::with_client_store(system_tenant()));
+        let service = race_service(fake.clone());
+        (fake, service)
+    }
+
+    fn last_audit(fake: &RaceFake) -> crate::model::NewAuditEvent {
+        fake.audits.lock().unwrap().last().cloned().expect("an audit event")
+    }
+
+    fn assert_environment_reason(event: &crate::model::NewAuditEvent) {
+        let details = format!("{:?}", event.details);
+        assert!(details.contains("\"environment\""), "{details}");
+    }
+
+    #[tokio::test]
+    async fn automation_client_is_created() {
+        let (fake, service) = automation_fixture();
+        let s = secret('a');
+        let outcome = service
+            .ensure_automation_client(AUTOMATION_ID, &s)
+            .await
+            .unwrap();
+        assert_eq!(outcome, AutomationOutcome::Created);
+        let c = fake.stored_client(AUTOMATION_ID).expect("created");
+        assert_eq!(c.client_type, ClientType::Confidential);
+        assert_eq!(c.application_type, ApplicationType::Web);
+        assert_eq!(c.auth_method, ClientAuthMethod::ClientSecretBasic);
+        assert_eq!(c.grant_types, vec![GrantType::ClientCredentials]);
+        assert_eq!(c.scopes, vec!["admin:read", "admin:write"]);
+        assert!(c.redirect_uris.is_empty());
+        assert_eq!(
+            c.secret_hash,
+            Some(SecretHash(secret_hash(s.expose_secret())))
+        );
+        assert_eq!(fake.audit_count(), 1);
+        let event = last_audit(&fake);
+        assert_eq!(event.action, AuditAction::ClientCreated);
+        assert_eq!(event.target.as_deref(), Some(AUTOMATION_ID));
+        assert_environment_reason(&event);
+        assert!(!format!("{event:?}").contains(s.expose_secret()));
+        assert!(!format!("{c:?}").contains(s.expose_secret()));
+    }
+
+    #[tokio::test]
+    async fn automation_client_same_secret_is_unchanged() {
+        let (fake, service) = automation_fixture();
+        let s = secret('a');
+        service
+            .ensure_automation_client(AUTOMATION_ID, &s)
+            .await
+            .unwrap();
+        let before = fake.stored_client(AUTOMATION_ID).unwrap();
+        let outcome = service
+            .ensure_automation_client(AUTOMATION_ID, &s)
+            .await
+            .unwrap();
+        assert_eq!(outcome, AutomationOutcome::Unchanged);
+        assert_eq!(fake.audit_count(), 1, "no event for an unchanged client");
+        assert_eq!(fake.stored_client(AUTOMATION_ID).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn automation_client_secret_rotates() {
+        let (fake, service) = automation_fixture();
+        let old = secret('a');
+        let new = secret('b');
+        service
+            .ensure_automation_client(AUTOMATION_ID, &old)
+            .await
+            .unwrap();
+        let outcome = service
+            .ensure_automation_client(AUTOMATION_ID, &new)
+            .await
+            .unwrap();
+        assert_eq!(outcome, AutomationOutcome::Rotated);
+        let stored = fake.stored_client(AUTOMATION_ID).unwrap().secret_hash.unwrap();
+        assert_eq!(stored, SecretHash(secret_hash(new.expose_secret())));
+        assert_ne!(stored, SecretHash(secret_hash(old.expose_secret())));
+        assert_eq!(fake.audit_count(), 2);
+        let event = last_audit(&fake);
+        assert_eq!(event.action, AuditAction::ClientSecretRotated);
+        assert_eq!(event.target.as_deref(), Some(AUTOMATION_ID));
+        assert_environment_reason(&event);
+        let debug = format!("{event:?}");
+        assert!(!debug.contains(old.expose_secret()) && !debug.contains(new.expose_secret()));
+    }
+
+    #[tokio::test]
+    async fn automation_client_shape_drift_is_reconciled() {
+        let (fake, service) = automation_fixture();
+        let s = secret('a');
+        service
+            .ensure_automation_client(AUTOMATION_ID, &s)
+            .await
+            .unwrap();
+        let mut drifted = fake.stored_client(AUTOMATION_ID).unwrap();
+        drifted.scopes = vec!["admin:read".into()];
+        drifted.can_introspect = true;
+        fake.put_client(drifted);
+        let outcome = service
+            .ensure_automation_client(AUTOMATION_ID, &s)
+            .await
+            .unwrap();
+        assert_eq!(outcome, AutomationOutcome::Reconciled);
+        let c = fake.stored_client(AUTOMATION_ID).unwrap();
+        assert_eq!(c.scopes, vec!["admin:read", "admin:write"]);
+        assert!(!c.can_introspect);
+        assert_eq!(fake.audit_count(), 2);
+        let event = last_audit(&fake);
+        assert_eq!(event.action, AuditAction::ClientUpdated);
+        let details = format!("{:?}", event.details);
+        assert!(details.contains("scopes") && details.contains("can_introspect"), "{details}");
+        assert_environment_reason(&event);
+    }
+
+    #[tokio::test]
+    async fn automation_client_existing_identical_client_is_unchanged() {
+        let (fake, service) = automation_fixture();
+        let s = secret('a');
+        // An automation-shaped client with this id and secret already exists (an earlier
+        // start, or another node that won the create race).
+        let (winner, _) = build_mgmt_client(NOW);
+        let mut winner = materialize(fake.system.as_ref().unwrap().id, &winner, NOW);
+        winner.client_id = AUTOMATION_ID.to_owned();
+        winner.secret_hash = Some(SecretHash(secret_hash(s.expose_secret())));
+        fake.put_client(winner);
+        let outcome = service
+            .ensure_automation_client(AUTOMATION_ID, &s)
+            .await
+            .unwrap();
+        assert_eq!(outcome, AutomationOutcome::Unchanged);
+        assert_eq!(fake.audit_count(), 0);
+    }
 }
 
 /// A storage fake that plays the loser of a concurrent first start (several nodes on one empty
@@ -989,6 +1134,9 @@ pub(crate) mod race_fake {
         pub client_gets: Mutex<VecDeque<Option<Client>>>,
         /// `clients().create` fails with `Conflict` (a concurrent winner's unique violation).
         pub client_create_conflict: bool,
+        /// When set, `clients()` is a plain in-memory store (create, get, update, set_secret_hash)
+        /// instead of the scripted race answers above.
+        pub client_store: Option<Mutex<Vec<Client>>>,
         /// `keys().active` answers.
         pub active_keys: Mutex<VecDeque<Option<SigningKey>>>,
         /// `keys().insert` fails with `Conflict` (the one-active-key index).
@@ -1000,6 +1148,67 @@ pub(crate) mod race_fake {
     impl RaceFake {
         pub(crate) fn audit_count(&self) -> usize {
             self.audits.lock().unwrap().len()
+        }
+
+        /// A fake with the given system tenant and an empty in-memory client store.
+        pub(crate) fn with_client_store(system: Tenant) -> Self {
+            Self {
+                system: Some(system),
+                client_store: Some(Mutex::new(Vec::new())),
+                ..Self::default()
+            }
+        }
+
+        /// The stored client `client_id` (in-memory store only).
+        pub(crate) fn stored_client(&self, client_id: &str) -> Option<Client> {
+            let store = self.client_store.as_ref()?.lock().unwrap();
+            store.iter().find(|c| c.client_id == client_id).cloned()
+        }
+
+        /// Inserts or replaces a client in the in-memory store.
+        pub(crate) fn put_client(&self, client: Client) {
+            let mut store = self.client_store.as_ref().unwrap().lock().unwrap();
+            store.retain(|c| c.client_id != client.client_id);
+            store.push(client);
+        }
+    }
+
+    /// The row a backend would store for `new` in tenant `t`.
+    pub(crate) fn materialize(t: TenantId, new: &NewClient, now: OffsetDateTime) -> Client {
+        Client {
+            id: new.id,
+            tenant_id: t,
+            client_id: new.client_id.clone(),
+            name: new.name.clone(),
+            client_type: new.client_type,
+            application_type: new.application_type,
+            auth_method: new.auth_method,
+            secret_hash: new.secret_hash,
+            jwks: new.jwks.clone(),
+            redirect_uris: new.redirect_uris.clone(),
+            grant_types: new.grant_types.clone(),
+            scopes: new.scopes.clone(),
+            require_pkce: new.require_pkce,
+            created_at: now,
+            updated_at: now,
+            token_format: new.token_format,
+            consent_mode: new.consent_mode,
+            id_token_signed_response_alg: new.id_token_signed_response_alg.clone(),
+            can_introspect: new.can_introspect,
+            post_logout_redirect_uris: new.post_logout_redirect_uris.clone(),
+            backchannel_logout_uri: new.backchannel_logout_uri.clone(),
+            backchannel_logout_session_required: new.backchannel_logout_session_required,
+            allowed_resources: new.allowed_resources.clone(),
+            mfa_policy: new.mfa_policy,
+            metadata_expires_at: new.metadata_expires_at,
+            registration_access_token_hash: new.registration_access_token_hash,
+            registration_source: new.registration_source,
+            organization: new.organization,
+            require_pushed_authorization_requests: new.require_pushed_authorization_requests,
+            client_kind: new.client_kind,
+            headless_native: new.headless_native,
+            client_uri: new.client_uri.clone(),
+            initiate_login_uri: new.initiate_login_uri.clone(),
         }
     }
 
@@ -1034,7 +1243,16 @@ pub(crate) mod race_fake {
 
     #[async_trait::async_trait]
     impl ClientRepo for RaceFake {
-        async fn create(&self, _t: TenantId, _client: &NewClient) -> Result<Client, StorageError> {
+        async fn create(&self, t: TenantId, client: &NewClient) -> Result<Client, StorageError> {
+            if let Some(store) = &self.client_store {
+                let mut store = store.lock().unwrap();
+                if store.iter().any(|c| c.client_id == client.client_id) {
+                    return Err(StorageError::Conflict("client_id".into()));
+                }
+                let row = materialize(t, client, OffsetDateTime::UNIX_EPOCH);
+                store.push(row.clone());
+                return Ok(row);
+            }
             if self.client_create_conflict {
                 Err(StorageError::Conflict("client_id".into()))
             } else {
@@ -1044,8 +1262,11 @@ pub(crate) mod race_fake {
         async fn get(
             &self,
             _t: TenantId,
-            _client_id: &str,
+            client_id: &str,
         ) -> Result<Option<Client>, StorageError> {
+            if self.client_store.is_some() {
+                return Ok(self.stored_client(client_id));
+            }
             Ok(self.client_gets.lock().unwrap().pop_front().flatten())
         }
         async fn list(
@@ -1058,20 +1279,68 @@ pub(crate) mod race_fake {
         async fn update(
             &self,
             _t: TenantId,
-            _client_id: &str,
-            _update: &crate::model::ClientUpdate,
-            _now: OffsetDateTime,
+            client_id: &str,
+            update: &crate::model::ClientUpdate,
+            now: OffsetDateTime,
         ) -> Result<Option<Client>, StorageError> {
-            unsupported()
+            let Some(store) = &self.client_store else {
+                return unsupported();
+            };
+            let mut store = store.lock().unwrap();
+            let Some(c) = store.iter_mut().find(|c| c.client_id == client_id) else {
+                return Ok(None);
+            };
+            // The fields the bootstrap reconcilers write.
+            if let Some(v) = &update.name {
+                c.name = v.clone();
+            }
+            if let Some(v) = &update.redirect_uris {
+                c.redirect_uris = v.clone();
+            }
+            if let Some(v) = &update.grant_types {
+                c.grant_types = v.clone();
+            }
+            if let Some(v) = &update.scopes {
+                c.scopes = v.clone();
+            }
+            if let Some(v) = update.require_pkce {
+                c.require_pkce = v;
+            }
+            if let Some(v) = &update.jwks {
+                c.jwks = v.clone();
+            }
+            if let Some(v) = update.token_format {
+                c.token_format = v;
+            }
+            if let Some(v) = update.consent_mode {
+                c.consent_mode = v;
+            }
+            if let Some(v) = &update.id_token_signed_response_alg {
+                c.id_token_signed_response_alg = v.clone();
+            }
+            if let Some(v) = update.can_introspect {
+                c.can_introspect = v;
+            }
+            c.updated_at = now;
+            Ok(Some(c.clone()))
         }
         async fn set_secret_hash(
             &self,
             _t: TenantId,
-            _client_id: &str,
-            _secret_hash: Option<SecretHash>,
-            _now: OffsetDateTime,
+            client_id: &str,
+            secret_hash: Option<SecretHash>,
+            now: OffsetDateTime,
         ) -> Result<bool, StorageError> {
-            unsupported()
+            let Some(store) = &self.client_store else {
+                return unsupported();
+            };
+            let mut store = store.lock().unwrap();
+            let Some(c) = store.iter_mut().find(|c| c.client_id == client_id) else {
+                return Ok(false);
+            };
+            c.secret_hash = secret_hash;
+            c.updated_at = now;
+            Ok(true)
         }
         async fn delete(&self, _t: TenantId, _client_id: &str) -> Result<bool, StorageError> {
             unsupported()
