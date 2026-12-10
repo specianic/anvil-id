@@ -48,7 +48,7 @@ the AnvilID GitHub Action (`action.yml`), which runs that script:
 
 ```sh
 export EXAMPLE_CLIENT_SECRET="$(openssl rand -hex 32)"
-ANVILID_CI_IMAGE=ghcr.io/specianic/anvil-id:latest ANVILID_CI_SEED=examples/seed \
+ANVILID_CI_IMAGE=ghcr.io/specianic/anvil-id:1.1.0 ANVILID_CI_SEED=examples/seed \
   ANVILID_CI_PASS_ENV=EXAMPLE_CLIENT_SECRET scripts/anvilid-ci-start.sh
 ```
 
