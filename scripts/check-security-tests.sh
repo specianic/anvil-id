@@ -116,6 +116,10 @@
 #   - JIT sign-up racing a concurrent registration of the same email cannot be produced over HTTP;
 #     its atomicity is the create_user_with_link_* contract tests mapped above.
 #
+# Release 1.1 adds the Phase 9 developer-experience controls: the development mailbox gate, the
+# environment admin client (configuration pairing, secret redaction, console-id, secret-length and
+# foreign-client refusals, startup before bind, invalid_client, refused grants, audited rotation).
+#
 # Every finding prints one `SECURITY TEST MISSING:` line.
 set -euo pipefail
 
@@ -1375,6 +1379,25 @@ release 1.0 rc.4 logout: no dynamic client URL, bad requests refused without a s
 release 1.0 rc.4 logout: no dynamic client URL, bad requests refused without a session, no request value rendered|$W/security_logout.rs|without_a_session_the_confirmation_creates_no_flow_and_posts_stay_forbidden
 release 1.0 rc.4 logout: no dynamic client URL, bad requests refused without a session, no request value rendered|$W/security_logout.rs|a_hand_made_signed_out_url_never_renders_a_request_value
 release 1.0 rc.4 SAML: a relay state naming a held recovery codes flow gets the generic refusal|$W/saml_login.rs|saml_relay_naming_a_held_recovery_codes_flow_is_refused
+release 1.1 dev mailbox: only with a development public URL|crates/anvilid/src/config.rs|dev_mailbox_requires_dev_url
+release 1.1 dev mailbox: insecure_http does not qualify|crates/anvilid/src/config.rs|dev_mailbox_refused_with_insecure_http
+release 1.1 admin client config: secret without id refused|crates/anvilid/src/config.rs|admin_client_secret_requires_id
+release 1.1 admin client config: id without secret refused|crates/anvilid/src/config.rs|admin_client_id_requires_secret
+release 1.1 admin client config: inline secret and secret file together refused|crates/anvilid/src/config.rs|admin_client_secret_env_and_file_conflict
+release 1.1 secret hygiene: admin client secret redacted, no CLI flag, never echoed|crates/anvilid/src/config.rs|admin_client_secret_is_redacted
+release 1.1 installation mail: SMTP or dev mailbox only|crates/anvilid/src/config.rs|installation_mail_rule
+release 1.1 admin client: the console client id refused|crates/anvil-core/src/service/bootstrap.rs|automation_client_refuses_console_id
+release 1.1 admin client: short, long or whitespace secret refused, never echoed|crates/anvil-core/src/service/bootstrap.rs|automation_client_refuses_short_secret
+release 1.1 admin client: invalid client id refused before storage|crates/anvil-core/src/service/bootstrap.rs|automation_client_refuses_invalid_id
+release 1.1 admin client: an id owned by a differently shaped client refused, client unchanged|crates/anvil-core/src/service/bootstrap.rs|automation_client_refuses_foreign_client
+release 1.1 admin client: secret change rotates the hash and is audited|crates/anvil-core/src/service/bootstrap.rs|automation_client_secret_rotates
+release 1.1 admin client: startup refusals name the key, never the secret|crates/anvilid/src/admin_client.rs|refusals_name_the_key_not_the_secret
+release 1.1 admin client: short secret stops startup before the listener binds|crates/anvilid/tests/dx.rs|admin_client_rejects_short_secret
+release 1.1 admin client: the console client id stops startup|crates/anvilid/tests/dx.rs|admin_client_rejects_console_id
+release 1.1 admin client: wrong secret is invalid_client|crates/anvilid/tests/dx.rs|admin_client_rejects_wrong_secret
+release 1.1 admin client: no refresh_token, password or authorization_code grant, no authorize redirect|crates/anvilid/tests/dx.rs|admin_client_rejects_other_grants
+release 1.1 admin client: restart with a new secret rejects the old one and audits the rotation|crates/anvilid/tests/dx.rs|admin_client_rotation_on_restart
+release 1.1 secret hygiene: admin client secret never in server output or config show|crates/anvilid/tests/dx.rs|admin_client_secret_never_logged
 EOF
 )
 
