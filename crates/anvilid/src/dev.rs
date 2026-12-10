@@ -46,7 +46,7 @@ const DEFAULT_REDIRECT_URIS: &[&str] = &[
 ];
 
 /// `anvilid dev` options. Every `serve` configuration flag is accepted as well; `--public-url`
-/// must be a development URL (http on localhost, 127.0.0.1 or [::1]).
+/// must be a development URL (http on localhost, 127.0.0.1 or ::1).
 ///
 /// In a container, pass `--listen 0.0.0.0:8080` and publish the port on the host's loopback
 /// only (`-p 127.0.0.1:8080:8080`).
@@ -55,7 +55,7 @@ pub struct DevArgs {
     #[command(flatten)]
     pub config: CliOverrides,
 
-    /// Port of the public URL (http://localhost:<port>) and of the listener (127.0.0.1:<port>,
+    /// Port of the public URL (http://localhost:PORT) and of the listener (127.0.0.1:PORT,
     /// unless --listen is given).
     #[arg(long, value_name = "PORT", default_value_t = 8080)]
     pub port: u16,

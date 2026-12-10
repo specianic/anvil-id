@@ -2370,7 +2370,8 @@ export interface components {
             outcome: string;
             /**
              * @description Why the record was rejected: `invalid_email`, `invalid_record`, `unknown_scheme`,
-             *     `weak_parameters`, `over_cap`, `refused_variant`, `unknown_profile` or `id_conflict`.
+             *     `weak_parameters`, `over_cap`, `refused_variant`, `unknown_profile`, `id_conflict` or
+             *     `plaintext_not_allowed`.
              */
             reason?: string | null;
             /**

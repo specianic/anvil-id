@@ -342,7 +342,7 @@ pub struct CliOverrides {
 
     /// Development mailbox: outgoing email is kept in memory and shown in a local page instead of
     /// being sent; refused unless the public URL is a development URL (http on localhost,
-    /// 127.0.0.1 or [::1]) [default: off].
+    /// 127.0.0.1 or ::1) [default: off].
     #[arg(long)]
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dev_mailbox: bool,
