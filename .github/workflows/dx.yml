@@ -10,6 +10,7 @@ on:
       - "action.yml"
       - "scripts/anvilid-ci-start.sh"
       - "scripts/check-ci-recipes.sh"
+      - "scripts/measure-dx.sh"
       - "scripts/docker-image.sh"
       - "scripts/build-musl.sh"
       - "examples/**"
@@ -24,6 +25,7 @@ on:
       - "action.yml"
       - "scripts/anvilid-ci-start.sh"
       - "scripts/check-ci-recipes.sh"
+      - "scripts/measure-dx.sh"
       - "scripts/docker-image.sh"
       - "scripts/build-musl.sh"
       - "examples/**"
@@ -168,6 +170,42 @@ jobs:
         env:
           ANVILID_IMAGE: anvilid:ci
           ANVILID_BIN: musl/anvilid
+
+  # Image size, start-to-ready time (zero-config and seeded) and idle memory of the fresh image
+  # (DX-07). The numbers are reported, not gated; docs/performance.md explains them.
+  measure:
+    name: measure startup, image size and idle memory
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: anvilid-ci-image
+      - run: gunzip -c anvilid-ci.tar.gz | docker load
+      - run: scripts/measure-dx.sh anvilid:ci 10 3 > measure-dx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measure-dx
+          path: measure-dx.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Step summary
+        run: |
+          python3 - measure-dx.json >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print("### AnvilID image measurements (runner: ubuntu-24.04)\n")
+          print("| Measure | Value |")
+          print("|---|---|")
+          print(f"| Image size | {d['image_size_bytes'] / 1048576:.1f} MiB ({d['image_size_bytes']} bytes) |")
+          print(f"| Start to ready, zero-config (median of {d['runs']}) | {d['startup_ms']['zero_config']} ms |")
+          print(f"| Start to ready, seeded (median of {d['runs']}) | {d['startup_ms']['seeded']} ms |")
+          print(f"| Idle VmRSS after {d['idle_seconds']} s, zero-config | {d['idle_rss_kib'] / 1024:.1f} MiB |")
+          print(f"| Idle VmRSS after {d['idle_seconds']} s, seeded | {d['seeded_idle_rss_kib'] / 1024:.1f} MiB |")
+          print(f"\n<details><summary>Raw JSON</summary>\n\n```json\n{json.dumps(d, indent=2)}\n```\n</details>")
+          EOF
 
   # The literal services: block of examples/ci/github/service-container.yml against the published
   # image (check-ci-recipes.sh service asserts both blocks are equal). Schedule and manual runs

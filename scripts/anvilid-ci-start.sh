@@ -189,7 +189,8 @@ while ((SECONDS < deadline)); do
         code=$(docker inspect -f '{{.State.ExitCode}}' "$cid" 2>/dev/null || echo '?')
         fail "container exited before it was ready (state $state, exit code $code)"
     fi
-    sleep 0.5
+    # A short poll interval keeps the measured start-to-ready time (scripts/measure-dx.sh) precise.
+    sleep 0.1
 done
 ((ready == 1)) || fail "not ready on http://127.0.0.1:$PORT/health/ready after ${TIMEOUT}s"
 log "ready: $PUBLIC_URL (container ${cid:0:12})"
