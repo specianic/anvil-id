@@ -3,6 +3,7 @@
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,10 +11,11 @@ use anvil_core::model::{EmailKind, EmailTemplate, SmtpSettings, SmtpTls, TenantI
 use anvil_core::ports::{Clock, MailSettingsRepo, OutboxRepo};
 use anvil_core::service::mail_settings::seal_smtp_password;
 use anvil_jose::Kek;
+use anvil_mail::mailbox::DEFAULT_CAPACITY;
 use anvil_mail::worker::{
     MAX_ATTEMPTS, NO_SMTP_ERROR, PAYLOAD_DECRYPT_ERROR, SmtpTransportFactory, TransportFactory,
 };
-use anvil_mail::{EmailRenderer, OutboxWorker};
+use anvil_mail::{DevMailbox, EmailRenderer, OutboxWorker};
 use secrecy::SecretString;
 use support::{
     CapturingTransport, MemOutbox, RecordingFactory, TestClock, email_with_payload, new_email,
@@ -575,4 +577,110 @@ async fn payload_email_variable_is_never_overridden_by_the_recipient() {
     assert_eq!(sent[0].to, "row-recipient@example.test");
     assert!(sent[0].text.contains("payload-address@example.test"));
     assert!(!sent[0].text.contains("row-recipient@example.test"));
+}
+
+/// A worker whose installation transport and tenant transport factory are one `DevMailbox`.
+fn mailbox_worker(outbox: &Arc<MemOutbox>, kek: &Arc<Kek>) -> (OutboxWorker, DevMailbox) {
+    let clock = Arc::new(TestClock::new(start_time()));
+    let mailbox = DevMailbox::new(DEFAULT_CAPACITY, clock.clone());
+    let worker = OutboxWorker {
+        source: outbox.clone(),
+        transport: Some(Arc::new(mailbox.clone())),
+        transports: Arc::new(mailbox.clone()),
+        renderer: EmailRenderer::embedded(),
+        clock,
+        from: FROM.to_owned(),
+        kek: kek.clone(),
+    };
+    (worker, mailbox)
+}
+
+#[tokio::test]
+async fn worker_fills_mailbox_metadata() {
+    let outbox = Arc::new(MemOutbox::default());
+    let kek = Arc::new(Kek::generate());
+    let (worker, mailbox) = mailbox_worker(&outbox, &kek);
+    let tenant = TenantId::new_v7();
+    let link = "https://id.test/t/acme/ui/login/email?flow=f1&token=link-token";
+    let vars = BTreeMap::from([
+        ("tenant_name".to_owned(), "Acme".to_owned()),
+        ("code".to_owned(), "482913".to_owned()),
+        ("link".to_owned(), link.to_owned()),
+        ("expires_minutes".to_owned(), "10".to_owned()),
+    ]);
+    let e = email_with_payload(
+        &kek,
+        tenant,
+        "alice@example.test",
+        "login_code",
+        &vars,
+        start_time(),
+    );
+    outbox.enqueue(tenant, &e).await.unwrap();
+    // A code-only login mail (no link) for the same tenant.
+    let code_only = BTreeMap::from([
+        ("tenant_name".to_owned(), "Acme".to_owned()),
+        ("code".to_owned(), "111222".to_owned()),
+        ("expires_minutes".to_owned(), "10".to_owned()),
+    ]);
+    let e2 = email_with_payload(
+        &kek,
+        tenant,
+        "bob@example.test",
+        "login_code",
+        &code_only,
+        start_time(),
+    );
+    outbox.enqueue(tenant, &e2).await.unwrap();
+
+    assert_eq!(worker.run_once().await.unwrap(), 2);
+
+    let got = mailbox
+        .latest(tenant, "alice@example.test")
+        .expect("captured");
+    assert_eq!(got.tenant, tenant);
+    assert_eq!(got.template.as_deref(), Some("login_code"));
+    assert_eq!(got.codes, ["482913"]);
+    assert_eq!(got.links.first().map(String::as_str), Some(link));
+    assert!(got.text.contains("482913"));
+    assert!(got.subject.contains("Acme"));
+
+    let bob = mailbox
+        .latest(tenant, "bob@example.test")
+        .expect("captured");
+    assert_eq!(bob.codes, ["111222"]);
+    assert!(bob.links.is_empty(), "{:?}", bob.links);
+    assert!(mailbox.messages(TenantId::new_v7(), None).is_empty());
+}
+
+#[tokio::test]
+async fn mailbox_factory_captures_tenant_smtp_mail() {
+    let outbox = Arc::new(MemOutbox::default());
+    let kek = Arc::new(Kek::generate());
+    let (worker, mailbox) = mailbox_worker(&outbox, &kek);
+    let tenant = TenantId::new_v7();
+    // Unreachable tenant SMTP: if the worker contacted it the row would fail.
+    let mut settings = tenant_smtp("Acme <noreply@acme.example>");
+    settings.host = "smtp.invalid".into();
+    outbox.put_smtp(tenant, &settings).await.unwrap();
+    let e = new_email(
+        &kek,
+        tenant,
+        "a@example.test",
+        "verification",
+        "https://id.test/v?token=tenant-smtp",
+        start_time(),
+    );
+    outbox.enqueue(tenant, &e).await.unwrap();
+
+    assert_eq!(worker.run_once().await.unwrap(), 1);
+    assert!(outbox.row(e.id).sent_at.is_some());
+    assert_eq!(outbox.row(e.id).last_error, None);
+    let got = mailbox.latest(tenant, "a@example.test").expect("captured");
+    assert_eq!(got.template.as_deref(), Some("verification"));
+    assert_eq!(
+        got.links.first().map(String::as_str),
+        Some("https://id.test/v?token=tenant-smtp")
+    );
+    assert!(got.codes.is_empty());
 }
