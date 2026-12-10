@@ -1238,3 +1238,63 @@ fn dev_mailbox_url_answers() {
     let v: serde_json::Value = resp.json().expect("mailbox JSON");
     assert!(v.is_array() || v.is_object(), "{v}");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Testcontainers recipe (Rust). Quoted by examples/testcontainers/README.md: keep it readable.
+// Needs Docker and an image: `ANVILID_IMAGE=anvilid:ci cargo test -p anvilid --test dx
+// testcontainers -- --include-ignored`.
+// ---------------------------------------------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "needs ANVILID_IMAGE (e.g. anvilid:ci) and Docker"]
+async fn testcontainers_rust_recipe() {
+    use testcontainers_modules::testcontainers::core::IntoContainerPort;
+    use testcontainers_modules::testcontainers::runners::AsyncRunner;
+    use testcontainers_modules::testcontainers::{GenericImage, ImageExt};
+
+    let image = std::env::var("ANVILID_IMAGE")
+        .expect("set ANVILID_IMAGE, for example anvilid:ci or ghcr.io/specianic/anvil-id:1.1.0");
+    let (name, tag) = image.rsplit_once(':').expect("ANVILID_IMAGE is name:tag");
+    let seed = examples_seed();
+    let read = |file: &str| std::fs::read(seed.join(file)).expect("read example seed file");
+
+    // The issuer must be known before start, so pick a free host port and map it to 8080
+    // (a random mapped port cannot work).
+    let port = free_port();
+    let issuer = format!("http://localhost:{port}");
+    let _container = GenericImage::new(name, tag)
+        .with_exposed_port(8080.tcp())
+        .with_mapped_port(port, 8080.tcp())
+        .with_env_var("ANVILID_PUBLIC_URL", issuer.as_str())
+        .with_env_var("ANVILID_SEED", "/seed")
+        .with_env_var("ANVILID_DEV_MAILBOX", "true")
+        .with_env_var("EXAMPLE_CLIENT_SECRET", secret())
+        .with_copy_to("/seed/default.yaml", read("default.yaml"))
+        .with_copy_to("/seed/default.ndjson", read("default.ndjson"))
+        .start()
+        .await
+        .expect("start AnvilID container (Docker)");
+
+    // Readiness: poll /health/ready (no http_wait feature needed).
+    let http = reqwest::Client::new();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let ready = http.get(format!("{issuer}/health/ready")).send().await;
+        if ready.is_ok_and(|r| r.status().is_success()) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "AnvilID not ready within 60 s");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+
+    let discovery: serde_json::Value = http
+        .get(format!("{issuer}/.well-known/openid-configuration"))
+        .send()
+        .await
+        .expect("discovery request")
+        .json()
+        .await
+        .expect("discovery JSON");
+    assert_eq!(discovery["issuer"], issuer.as_str());
+    // The container is removed when `_container` is dropped.
+}
