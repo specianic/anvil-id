@@ -1308,6 +1308,161 @@ mod tests {
         assert_eq!(outcome, AutomationOutcome::Unchanged);
         assert_eq!(fake.audit_count(), 0);
     }
+
+    /// Neither the formatted error nor its Debug form contains `secret`.
+    fn assert_no_secret(err: &CoreError, secret: &str) {
+        assert!(!err.to_string().contains(secret), "{err}");
+        assert!(!format!("{err:?}").contains(secret), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn automation_client_refuses_console_id() {
+        let (fake, service) = automation_fixture();
+        let url = PublicUrl::parse("https://id.example/").unwrap();
+        let console = materialize(
+            fake.system.as_ref().unwrap().id,
+            &build_console_client(NOW, &url),
+            NOW,
+        );
+        fake.put_client(console.clone());
+        let s = secret('a');
+        let err = service
+            .ensure_automation_client(CONSOLE_CLIENT_ID, &s)
+            .await
+            .expect_err("the console id is refused");
+        assert!(
+            matches!(
+                err,
+                CoreError::Validation {
+                    field: "client_id",
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert_no_secret(&err, s.expose_secret());
+        assert_eq!(fake.stored_client(CONSOLE_CLIENT_ID).unwrap(), console);
+        assert_eq!(fake.audit_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn automation_client_refuses_short_secret() {
+        let (fake, service) = automation_fixture();
+        for bad in [
+            "s".repeat(31),
+            format!("{} {}", "s".repeat(20), "t".repeat(20)),
+            format!("{}\t", "s".repeat(40)),
+            "s".repeat(513),
+        ] {
+            let s = SecretString::from(bad.clone());
+            let err = service
+                .ensure_automation_client(AUTOMATION_ID, &s)
+                .await
+                .expect_err("secret refused");
+            assert!(
+                matches!(&err, CoreError::Validation { field: "secret", message }
+                    if message.contains("32-512")),
+                "{err:?}"
+            );
+            assert_no_secret(&err, bad.trim());
+        }
+        assert!(fake.stored_client(AUTOMATION_ID).is_none());
+        assert_eq!(fake.audit_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn automation_client_refuses_invalid_id() {
+        // No system tenant and no client store: validation must answer before any storage
+        // access (a storage call would surface as a different error).
+        let fake = Arc::new(RaceFake::default());
+        let service = race_service(fake.clone());
+        let s = secret('a');
+        for bad in [
+            String::new(),
+            "ci automation".to_owned(),
+            "ci/automation".to_owned(),
+            "https://ci.example/client".to_owned(),
+            "c".repeat(129),
+        ] {
+            let err = service
+                .ensure_automation_client(&bad, &s)
+                .await
+                .expect_err("invalid id refused");
+            assert!(
+                matches!(
+                    err,
+                    CoreError::Validation {
+                        field: "client_id",
+                        ..
+                    }
+                ),
+                "{bad:?}: {err:?}"
+            );
+            assert_no_secret(&err, s.expose_secret());
+        }
+        assert_eq!(fake.audit_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn automation_client_refuses_foreign_client() {
+        let s = secret('a');
+        let url = PublicUrl::parse("https://id.example/").unwrap();
+        let shaped = |tenant: TenantId| {
+            materialize(
+                tenant,
+                &build_automation_client(NOW, AUTOMATION_ID, &s),
+                NOW,
+            )
+        };
+        type Mutate = fn(&mut Client, &PublicUrl);
+        let cases: [(&str, Mutate); 6] = [
+            ("authorization_code grant", |c, _| {
+                c.grant_types = vec![GrantType::AuthorizationCode, GrantType::ClientCredentials];
+            }),
+            ("redirect URIs", |c, url| {
+                c.redirect_uris = vec![console_redirect_uri(url)];
+            }),
+            ("public client", |c, _| {
+                c.client_type = ClientType::Public;
+                c.auth_method = ClientAuthMethod::None;
+                c.secret_hash = None;
+            }),
+            ("private_key_jwt", |c, _| {
+                c.auth_method = ClientAuthMethod::PrivateKeyJwt;
+            }),
+            ("post-logout redirect URIs", |c, url| {
+                c.post_logout_redirect_uris = vec![url.as_str().to_owned()];
+            }),
+            ("agent client", |c, _| {
+                c.client_kind = crate::model::ClientKind::Agent;
+            }),
+        ];
+        for (name, mutate) in cases {
+            let (fake, service) = automation_fixture();
+            let mut foreign = shaped(fake.system.as_ref().unwrap().id);
+            // A different stored secret: a refusal must not rotate it either.
+            foreign.secret_hash = foreign
+                .secret_hash
+                .map(|_| SecretHash(secret_hash(&"o".repeat(40))));
+            mutate(&mut foreign, &url);
+            fake.put_client(foreign.clone());
+            let err = service
+                .ensure_automation_client(AUTOMATION_ID, &s)
+                .await
+                .expect_err(name);
+            assert!(
+                matches!(&err, CoreError::Conflict(m) if m.contains("another system-tenant client")),
+                "{name}: {err:?}"
+            );
+            assert_no_secret(&err, s.expose_secret());
+            assert_eq!(
+                fake.stored_client(AUTOMATION_ID).unwrap(),
+                foreign,
+                "{name}: client unchanged"
+            );
+            assert_eq!(fake.audit_count(), 0, "{name}: nothing audited");
+        }
+    }
 }
 
 /// A storage fake that plays the loser of a concurrent first start (several nodes on one empty
