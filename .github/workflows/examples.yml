@@ -1,0 +1,161 @@
+# Framework examples (DX-06) and Testcontainers recipes (DX-07), signed into against the image built
+# once in this workflow. Every example runs the same harness: scripts/example-signin.sh <name>
+# starts a seeded AnvilID (scripts/anvilid-ci-start.sh, examples/seed), starts examples/<name>/run.sh
+# and signs in through the login page and the headless helper (tests/e2e/specs/examples.spec.ts).
+# Local equivalent: `just docker-image && just example <name>`.
+#
+# The example client secret is generated per run by the harness; no repository secrets are used.
+# The framework examples (nextjs-authjs, spring-boot, fastapi, go, rust) and the Testcontainers
+# recipes (examples/testcontainers/node, the dx.rs testcontainers test) are added by plans
+# 09-13..09-18 of the same phase; until a plan lands its matrix entry fails on the missing example.
+name: examples
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "examples/**"
+      - "tests/e2e/**"
+      - "scripts/example-signin.sh"
+      - "scripts/anvilid-ci-start.sh"
+      - "scripts/docker-image.sh"
+      - "scripts/build-musl.sh"
+      - "crates/**"
+      - "themes/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "Dockerfile"
+      - ".github/workflows/examples.yml"
+  pull_request:
+    paths:
+      - "examples/**"
+      - "tests/e2e/**"
+      - "scripts/example-signin.sh"
+      - "scripts/anvilid-ci-start.sh"
+      - "scripts/docker-image.sh"
+      - "scripts/build-musl.sh"
+      - "crates/**"
+      - "themes/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "Dockerfile"
+      - ".github/workflows/examples.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: build image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The same entry point as `just docker-image` (musl build, size gate, smoke test).
+      - run: scripts/docker-image.sh anvilid:ci
+      - run: docker save anvilid:ci | gzip > anvilid-ci.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: anvilid-ci-image
+          path: anvilid-ci.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
+  example:
+    name: example ${{ matrix.example }}
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [node-rp, nextjs-authjs, spring-boot, fastapi, go, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: anvilid-ci-image
+      - run: gunzip -c anvilid-ci.tar.gz | docker load
+
+      # Node runs the Playwright harness for every example (and node-rp / nextjs-authjs themselves).
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - run: npm ci --prefix tests/e2e
+      - run: npx --prefix tests/e2e playwright install --with-deps chromium
+
+      - if: matrix.example == 'spring-boot'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - if: matrix.example == 'fastapi'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - if: matrix.example == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: examples/go/go.mod
+      - if: matrix.example == 'rust'
+        name: Install Rust toolchain
+        working-directory: examples/rust
+        run: rustup toolchain install
+
+      - name: Sign in to the example
+        run: scripts/example-signin.sh "${{ matrix.example }}"
+        env:
+          ANVILID_IMAGE: anvilid:ci
+          # The Rust example builds in its own target directory, not the workspace's.
+          CARGO_TARGET_DIR: ${{ github.workspace }}/examples/rust/target
+
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: example-${{ matrix.example }}-results
+          path: |
+            e2e-results/examples
+            tests/e2e/playwright-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+  testcontainers-node:
+    name: Testcontainers (Node)
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: anvilid-ci-image
+      - run: gunzip -c anvilid-ci.tar.gz | docker load
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+      - run: npm ci --prefix examples/testcontainers/node
+      - run: npm test --prefix examples/testcontainers/node
+        env:
+          ANVILID_IMAGE: anvilid:ci
+
+  testcontainers-rust:
+    name: Testcontainers (Rust)
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: anvilid-ci-image
+      - run: gunzip -c anvilid-ci.tar.gz | docker load
+      - name: Install toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - run: cargo test -p anvilid --locked --test dx testcontainers -- --include-ignored
+        env:
+          ANVILID_IMAGE: anvilid:ci
