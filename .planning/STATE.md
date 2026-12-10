@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: 09
 current_phase_name: release-1-1-developer-experience
 status: executing
-stopped_at: Completed 09-10-PLAN.md
-last_updated: "2026-12-10T20:02:23.584Z"
+stopped_at: Completed 09-11-PLAN.md
+last_updated: "2026-12-10T20:08:07.992Z"
 last_activity: 2026-11-28 (1.0.0 released)
 progress:
   total_phases: 10
   completed_phases: 4
   total_plans: 235
-  completed_plans: 217
+  completed_plans: 218
 ---
 
 # Project State
@@ -248,6 +248,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09 P08 | 35min | 3 tasks | 11 files |
 | Phase 09 P09 | 25min | 2 tasks | 5 files |
 | Phase 09 P10 | 25min | 3 tasks | 12 files |
+| Phase 09 P11 | 12min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -602,6 +603,8 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-08: dev_mailbox replaces smtp_url and tenant SMTP delivery (one DevMailbox as outbox transport + factory and in AppConfig)
 - [Phase 09]: anvilid dev runs the normal serve with synthesized CLI overrides and in-memory seed items (startup::start extra_seed); --data remembers generated credentials in dev-credentials.json
 - [Phase 09]: 09-10: one CI start script (scripts/anvilid-ci-start.sh) behind the composite Action and every recipe check; service-container recipes seed via the admin API (seed-via-api.sh resolves {env}/{file} locally)
+- [Phase 09]: measure-dx.sh reads idle memory from host /proc or a pid-namespace helper container (Docker Desktop); measure job reports, does not gate
+- [Phase 09]: anvilid-ci-start.sh readiness poll is 0.1 s (startup timing precision)
 
 ### Roadmap Evolution
 
@@ -619,6 +622,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-10T20:02:23.580Z
-Stopped at: Completed 09-10-PLAN.md
+Last session: 2026-12-10T20:08:07.988Z
+Stopped at: Completed 09-11-PLAN.md
 Resume file: None
