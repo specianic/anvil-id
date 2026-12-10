@@ -390,10 +390,10 @@ Plans:
 **Plans**: 20 plans in 8 waves
 
 Plans:
-- [ ] 09-01-PLAN.md — Config keys (seed, dev_mailbox, env admin client) + shared ConfigService builder/apply (wave 1)
-- [ ] 09-02-PLAN.md — Dev-only `plaintext` import scheme (verify-before-hash) + shared import_reader (wave 1)
-- [ ] 09-03-PLAN.md — DevMailbox transport (ring buffer, MailTransport + TransportFactory, mail metadata) (wave 1)
-- [ ] 09-04-PLAN.md — BootstrapService::ensure_automation_client (create/rotate/refuse) (wave 1)
+- [x] 09-01-PLAN.md — Config keys (seed, dev_mailbox, env admin client) + shared ConfigService builder/apply (wave 1)
+- [x] 09-02-PLAN.md — Dev-only `plaintext` import scheme (verify-before-hash) + shared import_reader (wave 1)
+- [x] 09-03-PLAN.md — DevMailbox transport (ring buffer, MailTransport + TransportFactory, mail metadata) (wave 1)
+- [x] 09-04-PLAN.md — BootstrapService::ensure_automation_client (create/rotate/refuse) (wave 1)
 - [x] 09-05-PLAN.md — Community: CONTRIBUTING + good first issues, issue/PR templates, roadmap page, CHANGELOG (wave 1)
 - [x] 09-06-PLAN.md — Dev mailbox page + JSON API, tenant-scoped, absent when disabled (wave 2)
 - [x] 09-07-PLAN.md — Env admin client wiring + dx.rs test binary + map rows (wave 2)
@@ -426,6 +426,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 6. Release 1.0 (Organizations and SSO) | 26/31 | In Progress|  |
 | 7. Release 1.0 (Certification and release) | 5/27 | In Progress|  |
 | 7.1 Operability and UX (rc.4) | 20/21 | Gate green locally, awaiting owner (push + rc.4 tag) |  |
+| 9. Release 1.1 "Developer experience" | 19/20 | Gate green locally, awaiting owner (push + v1.1.0 tag) |  |
 
 ---
 *Roadmap created: 2026-11-25*

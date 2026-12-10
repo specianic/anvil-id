@@ -1,9 +1,9 @@
 ---
 phase: 9
 slug: release-1-1-developer-experience
-status: draft
-nyquist_compliant: false
-wave_0_complete: false
+status: approved
+nyquist_compliant: true
+wave_0_complete: true
 created: 2026-12-10
 ---
 
@@ -83,9 +83,9 @@ Full commands are in each PLAN.md `<verify>` block; requirement → test mapping
 
 ## Wave 0 Requirements
 
-- [ ] `crates/anvilid/tests/dx.rs` — created by 09-07 (admin client), extended by 09-08 (seed, mailbox), 09-09 (`anvilid dev`), 09-13 (Testcontainers)
-- [ ] `crates/anvil-web/tests/dev_mailbox.rs` — created by 09-06
-- [ ] security-test map rows for each new control (`scripts/check-security-tests.sh`): 09-02, 09-07, 09-08, 09-09 add rows; 09-20 completes
+- [x] `crates/anvilid/tests/dx.rs` — created by 09-07 (admin client), extended by 09-08 (seed, mailbox), 09-09 (`anvilid dev`), 09-13 (Testcontainers)
+- [x] `crates/anvil-web/tests/dev_mailbox.rs` — created by 09-06
+- [x] security-test map rows for each new control (`scripts/check-security-tests.sh`): 09-02, 09-07, 09-08, 09-09 add rows; 09-20 completes
 
 ## Manual-Only Verifications
 
@@ -96,11 +96,37 @@ Full commands are in each PLAN.md `<verify>` block; requirement → test mapping
 
 ## Validation Sign-Off
 
-- [ ] All tasks have `<automated>` verify or Wave 0 dependencies
-- [ ] Sampling continuity: no 3 consecutive tasks without automated verify
-- [ ] Wave 0 covers all MISSING references
-- [ ] No watch-mode flags
-- [ ] Feedback latency < 120s
-- [ ] `nyquist_compliant: true` set in frontmatter
+- [x] All tasks have `<automated>` verify or Wave 0 dependencies
+- [x] Sampling continuity: no 3 consecutive tasks without automated verify
+- [x] Wave 0 covers all MISSING references
+- [x] No watch-mode flags
+- [x] Feedback latency < 120s
+- [x] `nyquist_compliant: true` set in frontmatter
 
-**Approval:** pending
+**Approval:** approved 2026-12-10 (09-20 gate, local). Push and the v1.1.0 tag await the owner.
+
+## Gate Results (09-20, 2026-12-10, local: WSL2 + Docker Desktop)
+
+| Gate | Result |
+|------|--------|
+| `scripts/check-security-tests.sh` / `--self-test` | OK, 1288 control/test pairs (9 rows added by 09-20) |
+| `scripts/check-release-graph.sh` | OK |
+| `just ci` fmt-check, lint, doc, deny, deps, migrations-check | green after fixes (rustdoc errors from phase 9; new RustSec advisories fixed by lockfile updates) |
+| `cargo test --workspace --locked` (inside `just ci`) | `anvil-storage-postgres/tests/upgrade.rs` failed under container load (Postgres testcontainer connection refused, known local flake); alone 779/779; `--exclude anvil-storage-postgres --no-fail-fast` 183 binaries, 5489 passed, 0 failed; `-p anvil-storage-postgres` 1055 passed |
+| `just test-pg` | first run: 4 headless_native tests connection refused (container); rerun `--no-fail-fast` 163 binaries, 2023 passed, 0 failed |
+| `just test-redis` | first run: 1 Redis connection refused; rerun 36 passed |
+| release-graph, security-tests, fonts-check, fuzz-check | green |
+| `just console-check` | green after regenerating admin-ui/src/api/schema.d.ts |
+| `just docker-image` | anvilid:ci 44.2 MiB, smoke test passed |
+| `tests/e2e/run.sh sqlite` | 219 passed, 2 skipped (examples spec without EXAMPLE_URL) |
+| `just qual04 sqlite` | passed, zero-config to login in 5 s |
+| `scripts/check-ci-recipes.sh all` | compose, service, GitLab in-job and service form: all passed |
+| `scripts/example-signin.sh` x6 | node-rp, nextjs-authjs, spring-boot, fastapi, go, rust: 2/2 each (with `ANVILID_CI_PORT=18090`; Docker Desktop refused to forward 8080 after qual04) |
+| Testcontainers Node / Rust | 3/3 / 1 passed |
+| `scripts/measure-dx.sh anvilid:ci 5 1` | valid JSON (startup 740/729 ms, idle RSS 64812 KiB) on retry; first try hit a Docker Desktop port-forward 500 |
+| mdBook build + `scripts/check-docs-site.sh` | OK |
+
+CI-only (first runs after push): dx.yml (Action via `uses: ./`, real services container, artifacts,
+measure job), examples.yml (matrix on separate runners), the published-image job
+`service-container-published` (fails until ghcr.io/specianic/anvil-id:1.1.0 exists), GitLab release
+download in the recipe.

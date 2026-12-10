@@ -127,14 +127,14 @@ Source of truth for wording and detail: [docs/PRD.md](../docs/PRD.md) §8–9. I
 
 Owner priority 2026-12-10: make AnvilID the easiest identity provider to develop and test against.
 
-- [ ] **DX-01**: Seed on start: a tenant config document and test users are applied from files at startup, idempotently, through the existing apply and import pipelines
-- [ ] **DX-02**: Admin API access for automation without the interactive setup link: a system-admin client whose secret comes from the environment or a file
-- [ ] **DX-03**: `anvilid dev` starts an ephemeral local instance with an app and a test user and prints ready-to-paste connection details
-- [ ] **DX-04**: Dev mailbox: explicitly enabled, refused outside development URLs, captures outgoing email and exposes it in a page and a JSON endpoint
-- [ ] **DX-05**: An official GitHub Action plus GitHub service-container, GitLab CI and docker compose recipes, each exercised in AnvilID's own CI
-- [ ] **DX-06**: A "Test your app against AnvilID" guide and quickstarts (Next.js/Auth.js, Express, Spring Boot, FastAPI, Go, Rust), each with a runnable example that CI signs into
-- [ ] **DX-07**: Test helpers: Testcontainers recipes and a headless-API sign-in helper for browser tests; published startup, image size and memory numbers measured in CI
-- [ ] **DX-08**: Community groundwork: CONTRIBUTING with good first issues, issue templates, public roadmap and readable release notes
+- [x] **DX-01**: Seed on start: a tenant config document and test users are applied from files at startup, idempotently, through the existing apply and import pipelines
+- [x] **DX-02**: Admin API access for automation without the interactive setup link: a system-admin client whose secret comes from the environment or a file
+- [x] **DX-03**: `anvilid dev` starts an ephemeral local instance with an app and a test user and prints ready-to-paste connection details
+- [x] **DX-04**: Dev mailbox: explicitly enabled, refused outside development URLs, captures outgoing email and exposes it in a page and a JSON endpoint
+- [x] **DX-05**: An official GitHub Action plus GitHub service-container, GitLab CI and docker compose recipes, each exercised in AnvilID's own CI
+- [x] **DX-06**: A "Test your app against AnvilID" guide and quickstarts (Next.js/Auth.js, Express, Spring Boot, FastAPI, Go, Rust), each with a runnable example that CI signs into
+- [x] **DX-07**: Test helpers: Testcontainers recipes and a headless-API sign-in helper for browser tests; published startup, image size and memory numbers measured in CI
+- [x] **DX-08**: Community groundwork: CONTRIBUTING with good first issues, issue templates, public roadmap and readable release notes
 
 ## v2 Requirements (after 1.0)
 
@@ -266,14 +266,14 @@ Which phases cover which requirements. Updated during roadmap creation.
 | QUAL-03 | Phase 7 | Complete |
 | QUAL-04 | Phase 2 | Complete |
 | QUAL-05 | Phase 5 | Complete |
-| DX-01 | Phase 9 | Pending |
-| DX-02 | Phase 9 | Pending |
-| DX-03 | Phase 9 | Pending |
-| DX-04 | Phase 9 | Pending |
-| DX-05 | Phase 9 | Pending |
-| DX-06 | Phase 9 | Pending |
-| DX-07 | Phase 9 | Pending |
-| DX-08 | Phase 9 | Pending |
+| DX-01 | Phase 9 | Complete |
+| DX-02 | Phase 9 | Complete |
+| DX-03 | Phase 9 | Complete |
+| DX-04 | Phase 9 | Complete |
+| DX-05 | Phase 9 | Complete (local; first dx.yml CI run after push, published-image job after the tag) |
+| DX-06 | Phase 9 | Complete (local; first examples.yml CI run after push) |
+| DX-07 | Phase 9 | Complete (numbers measured locally; CI measure job runs after push) |
+| DX-08 | Phase 9 | Complete (Discussions and good-first-issue labels are owner actions) |
 
 **Partial pull-ins:**
 - OIDC-14: per research conflict C2 (user decision), release 0.1 (Phase 2) already ships the subset the
@@ -306,4 +306,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-11-25*
-*Last updated: 2026-12-10: DX-01..DX-08 added for Phase 9 (1.1 Developer experience)*
+*Last updated: 2026-12-10: DX-01..DX-08 complete at the Phase 9 gate (09-20); CI-only proofs noted per row*
