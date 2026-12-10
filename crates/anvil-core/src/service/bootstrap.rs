@@ -22,7 +22,7 @@
 use std::sync::Arc;
 
 use anvil_jose::Kek;
-use anvil_jose::encoding::{random_token, secret_hash};
+use anvil_jose::encoding::{ct_eq, random_token, secret_hash};
 use secrecy::{ExposeSecret as _, SecretString};
 use time::{Duration, OffsetDateTime};
 
@@ -40,7 +40,7 @@ use crate::policy::{PasswordPolicy, check_password};
 use crate::ports::{InstallOutcome, PasswordHasher, SetupOutcome, Storage, StorageError};
 use crate::service::admin_scope::{ADMIN_READ, ADMIN_WRITE};
 use crate::service::audit::AuditService;
-use crate::service::client::new_client_secret;
+use crate::service::client::{new_client_secret, validate_client_id, validate_client_secret};
 use crate::service::tenant::seal_new_key;
 
 /// Lifetime of a setup token.
@@ -54,6 +54,23 @@ pub const CONSOLE_CLIENT_ID: &str = "anvil-console";
 pub const CONSOLE_CALLBACK_PATH: &str = "/console/callback";
 /// Display name of the console client.
 pub const CONSOLE_CLIENT_NAME: &str = "AnvilID Console";
+/// Display name given to an environment-provisioned automation client when it is created.
+pub const AUTOMATION_CLIENT_NAME: &str = "Automation API";
+/// Audit `reason` of every change made by [`BootstrapService::ensure_automation_client`].
+pub const AUTOMATION_AUDIT_REASON: &str = "environment";
+
+/// Result of [`BootstrapService::ensure_automation_client`]. Holds no secret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutomationOutcome {
+    /// The client did not exist and was created.
+    Created,
+    /// The client already matched the shape and the secret; nothing was written.
+    Unchanged,
+    /// The stored secret differed and was replaced (shape drift, if any, was also reconciled).
+    Rotated,
+    /// Shape drift (scopes, token format, ...) was reconciled; the secret already matched.
+    Reconciled,
+}
 
 /// Result of [`BootstrapService::ensure_installed`].
 #[derive(Debug)]
@@ -155,14 +172,33 @@ pub fn build_install_plan(
 /// the secret hash) and the plaintext secret.
 pub fn build_mgmt_client(now: OffsetDateTime) -> (NewClient, SecretString) {
     let (secret, hash) = new_client_secret();
-    let client = NewClient {
+    let client = admin_api_client(
+        now,
+        format!("{MGMT_CLIENT_ID_PREFIX}{}", &random_token()[..16]),
+        "Management API",
+        hash,
+    );
+    (client, secret)
+}
+
+/// The admin API client shape shared by the setup management client and the
+/// environment-provisioned automation client: system tenant, confidential,
+/// `client_secret_basic`, `client_credentials` only, scopes `admin:read admin:write`, no
+/// redirect URIs.
+fn admin_api_client(
+    now: OffsetDateTime,
+    client_id: String,
+    name: &str,
+    secret_hash: SecretHash,
+) -> NewClient {
+    NewClient {
         id: ClientId::new_v7(),
-        client_id: format!("{MGMT_CLIENT_ID_PREFIX}{}", &random_token()[..16]),
-        name: "Management API".to_owned(),
+        client_id,
+        name: name.to_owned(),
         client_type: ClientType::Confidential,
         application_type: ApplicationType::Web,
         auth_method: ClientAuthMethod::ClientSecretBasic,
-        secret_hash: Some(hash),
+        secret_hash: Some(secret_hash),
         jwks: None,
         redirect_uris: Vec::new(),
         grant_types: vec![GrantType::ClientCredentials],
@@ -188,8 +224,36 @@ pub fn build_mgmt_client(now: OffsetDateTime) -> (NewClient, SecretString) {
         headless_native: false,
         client_uri: None,
         initiate_login_uri: None,
-    };
-    (client, secret)
+    }
+}
+
+/// The automation client record for `client_id` holding only the hash of `secret`.
+pub fn build_automation_client(
+    now: OffsetDateTime,
+    client_id: &str,
+    secret: &SecretString,
+) -> NewClient {
+    admin_api_client(
+        now,
+        client_id.to_owned(),
+        AUTOMATION_CLIENT_NAME,
+        SecretHash(secret_hash(secret.expose_secret())),
+    )
+}
+
+/// Whether an existing system-tenant client is something other than an admin API client
+/// (public, another auth method or application type, grants other than `client_credentials`,
+/// redirect URIs, dynamically registered, an agent). Such a client belongs to the operator and
+/// is never converted into the automation client.
+fn is_foreign_to_automation(c: &Client) -> bool {
+    c.client_type != ClientType::Confidential
+        || c.auth_method != ClientAuthMethod::ClientSecretBasic
+        || c.application_type != ApplicationType::Web
+        || c.grant_types != [GrantType::ClientCredentials]
+        || !c.redirect_uris.is_empty()
+        || !c.post_logout_redirect_uris.is_empty()
+        || c.registration_source != crate::model::ClientSource::Static
+        || c.client_kind != crate::model::ClientKind::Application
 }
 
 /// `{public_url}/console/callback`. `PublicUrl` never ends with `/`.
@@ -266,6 +330,18 @@ pub fn console_client_drift(
         update.name = Some(desired.name.clone());
         fields.push("name");
     }
+    shape_drift(current, desired, &mut update, &mut fields);
+    Ok((!fields.is_empty()).then_some((update, fields)))
+}
+
+/// Adds to `update`/`fields` every updatable field (other than the name) in which `current`
+/// differs from `desired`, in a fixed order.
+fn shape_drift(
+    current: &Client,
+    desired: &NewClient,
+    update: &mut ClientUpdate,
+    fields: &mut Vec<&'static str>,
+) {
     if current.redirect_uris != desired.redirect_uris {
         update.redirect_uris = Some(desired.redirect_uris.clone());
         fields.push("redirect_uris");
@@ -304,7 +380,6 @@ pub fn console_client_drift(
         update.can_introspect = Some(desired.can_introspect);
         fields.push("can_introspect");
     }
-    Ok((!fields.is_empty()).then_some((update, fields)))
 }
 
 /// The first administrator. `email_verified` is true: the operator controls the console.
@@ -487,6 +562,131 @@ impl BootstrapService {
                 AuditDetails::fields(&fields),
             )
             .await
+    }
+
+    /// Creates or reconciles the environment-provisioned automation admin client `client_id`
+    /// of the system tenant with `secret` (DX-02). Called at start when the operator configured
+    /// one, after [`Self::ensure_installed`]:
+    ///
+    /// - absent: created with the admin API client shape ([`build_automation_client`]), audited
+    ///   `client_created`;
+    /// - present with a different secret: the hash is replaced (constant-time comparison),
+    ///   audited `client_secret_rotated`;
+    /// - present with drifted updatable fields (scopes, token format, ...): reconciled, audited
+    ///   `client_updated` with the changed field names;
+    /// - otherwise nothing is written or audited.
+    ///
+    /// Every event carries `reason: environment`. Refused before any storage access: an invalid
+    /// id, the console client id and a secret outside the client secret rules. An existing
+    /// client of another shape (public, other grants, redirect URIs, ...) is refused and left
+    /// untouched. The secret never appears in errors or audit details.
+    pub async fn ensure_automation_client(
+        &self,
+        client_id: &str,
+        secret: &SecretString,
+    ) -> Result<AutomationOutcome, CoreError> {
+        validate_client_id(client_id)?;
+        if client_id == CONSOLE_CLIENT_ID {
+            return Err(CoreError::Validation {
+                field: "client_id",
+                message: format!(
+                    "{CONSOLE_CLIENT_ID} is the built-in console client; choose another id for \
+                     the automation client"
+                ),
+            });
+        }
+        validate_client_secret(secret)?;
+
+        let system = self.system_tenant().await?;
+        let ctx = RequestContext::system();
+        let reason = || AuditDetails::reason(AUTOMATION_AUDIT_REASON);
+        let desired = build_automation_client(self.clock.now(), client_id, secret);
+        let clients = self.storage.clients();
+        let current = match clients.get(system.id, client_id).await? {
+            Some(c) => c,
+            None => match clients.create(system.id, &desired).await {
+                Ok(_) => {
+                    self.audit()
+                        .record(
+                            system.id,
+                            AuditActor::system(),
+                            AuditAction::ClientCreated,
+                            Some(client_id.to_owned()),
+                            AuditOutcome::Success,
+                            &ctx,
+                            reason(),
+                        )
+                        .await?;
+                    return Ok(AutomationOutcome::Created);
+                }
+                // Another instance created it concurrently: reconcile what it wrote.
+                Err(StorageError::Conflict(_)) => {
+                    clients.get(system.id, client_id).await?.ok_or_else(|| {
+                        CoreError::Internal("automation client conflict without a row".into())
+                    })?
+                }
+                Err(e) => return Err(e.into()),
+            },
+        };
+        if is_foreign_to_automation(&current) {
+            return Err(CoreError::Conflict(format!(
+                "client_id {client_id} belongs to another system-tenant client that is not an \
+                 admin API client (confidential, client_credentials only, no redirect URIs); \
+                 choose a different automation client id"
+            )));
+        }
+
+        let now = self.clock.now();
+        let mut update = ClientUpdate::default();
+        let mut fields = Vec::new();
+        shape_drift(&current, &desired, &mut update, &mut fields);
+        if !fields.is_empty() {
+            clients
+                .update(system.id, client_id, &update, now)
+                .await?
+                .ok_or(CoreError::NotFound)?;
+            self.audit()
+                .record(
+                    system.id,
+                    AuditActor::system(),
+                    AuditAction::ClientUpdated,
+                    Some(client_id.to_owned()),
+                    AuditOutcome::Success,
+                    &ctx,
+                    AuditDetails::fields(&fields).with(reason()),
+                )
+                .await?;
+        }
+
+        let secret_matches = match (current.secret_hash, desired.secret_hash) {
+            (Some(stored), Some(wanted)) => ct_eq(&stored.0, &wanted.0),
+            _ => false,
+        };
+        if !secret_matches {
+            if !clients
+                .set_secret_hash(system.id, client_id, desired.secret_hash, now)
+                .await?
+            {
+                return Err(CoreError::NotFound);
+            }
+            self.audit()
+                .record(
+                    system.id,
+                    AuditActor::system(),
+                    AuditAction::ClientSecretRotated,
+                    Some(client_id.to_owned()),
+                    AuditOutcome::Success,
+                    &ctx,
+                    reason(),
+                )
+                .await?;
+            return Ok(AutomationOutcome::Rotated);
+        }
+        Ok(if fields.is_empty() {
+            AutomationOutcome::Unchanged
+        } else {
+            AutomationOutcome::Reconciled
+        })
     }
 
     /// Whether `token` is a usable setup token (read-only; for rendering the setup page).
@@ -969,7 +1169,12 @@ mod tests {
     }
 
     fn last_audit(fake: &RaceFake) -> crate::model::NewAuditEvent {
-        fake.audits.lock().unwrap().last().cloned().expect("an audit event")
+        fake.audits
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .expect("an audit event")
     }
 
     fn assert_environment_reason(event: &crate::model::NewAuditEvent) {
@@ -1038,7 +1243,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(outcome, AutomationOutcome::Rotated);
-        let stored = fake.stored_client(AUTOMATION_ID).unwrap().secret_hash.unwrap();
+        let stored = fake
+            .stored_client(AUTOMATION_ID)
+            .unwrap()
+            .secret_hash
+            .unwrap();
         assert_eq!(stored, SecretHash(secret_hash(new.expose_secret())));
         assert_ne!(stored, SecretHash(secret_hash(old.expose_secret())));
         assert_eq!(fake.audit_count(), 2);
@@ -1074,7 +1283,10 @@ mod tests {
         let event = last_audit(&fake);
         assert_eq!(event.action, AuditAction::ClientUpdated);
         let details = format!("{:?}", event.details);
-        assert!(details.contains("scopes") && details.contains("can_introspect"), "{details}");
+        assert!(
+            details.contains("scopes") && details.contains("can_introspect"),
+            "{details}"
+        );
         assert_environment_reason(&event);
     }
 
@@ -1259,11 +1471,7 @@ pub(crate) mod race_fake {
                 unsupported()
             }
         }
-        async fn get(
-            &self,
-            _t: TenantId,
-            client_id: &str,
-        ) -> Result<Option<Client>, StorageError> {
+        async fn get(&self, _t: TenantId, client_id: &str) -> Result<Option<Client>, StorageError> {
             if self.client_store.is_some() {
                 return Ok(self.stored_client(client_id));
             }
