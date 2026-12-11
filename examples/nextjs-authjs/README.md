@@ -30,7 +30,7 @@ exactly, together with the other dependencies:
 - Node.js 20.9 or newer (CI uses Node.js 22)
 - `openssl` (run.sh uses it to generate `AUTH_SECRET`)
 - AnvilID 1.1 or newer: the `anvilid` binary, or Docker for the image
-  `ghcr.io/specianic/anvil-id:1.1.0`
+  `ghcr.io/specianic/anvil-id:1.1.1`
 
 ## 1. Run AnvilID
 

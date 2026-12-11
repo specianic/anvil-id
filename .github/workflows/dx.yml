@@ -209,7 +209,7 @@ jobs:
 
   # The literal services: block of examples/ci/github/service-container.yml against the published
   # image (check-ci-recipes.sh service asserts both blocks are equal). Schedule and manual runs
-  # only: ghcr.io/specianic/anvil-id:1.1.0 does not exist until 1.1.0 is released, so this job fails
+  # only: ghcr.io/specianic/anvil-id:1.1.1 does not exist until 1.1.1 is released, so this job fails
   # (cannot pull) before the release and is not part of pull request checks.
   admin-secret:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -229,7 +229,7 @@ jobs:
     timeout-minutes: 15
     services:
       anvilid:
-        image: ghcr.io/specianic/anvil-id:1.1.0
+        image: ghcr.io/specianic/anvil-id:1.1.1
         ports:
           - "127.0.0.1:8080:8080"
         env:

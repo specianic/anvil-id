@@ -54,7 +54,7 @@ Useful settings for CI (pass them as `ANVILID_*` environment variables):
     echo "::add-mask::$s"
     echo "EXAMPLE_CLIENT_SECRET=$s" >> "$GITHUB_ENV"
 - id: anvilid
-  uses: specianic/anvil-id@v1.1.0
+  uses: specianic/anvil-id@v1.1.1
   with:
     seed: examples/seed
     pass-env: EXAMPLE_CLIENT_SECRET
@@ -67,7 +67,7 @@ Useful settings for CI (pass them as `ANVILID_*` environment variables):
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `image` | `ghcr.io/specianic/anvil-id:1.1.0` | Container image |
+| `image` | `ghcr.io/specianic/anvil-id:1.1.1` | Container image |
 | `seed` | (none) | Seed file or directory in the workspace, mounted read-only (`ANVILID_SEED`) |
 | `port` | `8080` | Port on 127.0.0.1; the issuer is `http://localhost:<port>` |
 | `dev-mailbox` | `true` | Development mailbox at `<issuer>/dev/mailbox` |

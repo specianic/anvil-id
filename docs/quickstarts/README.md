@@ -25,7 +25,7 @@ Every quickstart follows the same four steps:
 4. **Sign in** in the browser.
 
 The examples need AnvilID 1.1 or newer (`anvilid dev` and seeding arrived in 1.1); the container
-image is `ghcr.io/specianic/anvil-id:1.1.0`. The Express and Next.js apps both use port 3000, so
+image is `ghcr.io/specianic/anvil-id:1.1.1`. The Express and Next.js apps both use port 3000, so
 run one of them at a time.
 
 If your app reads the user's email from the ID token only, read

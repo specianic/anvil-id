@@ -2,7 +2,7 @@
 # examples/ci/gitlab/anvilid-in-job.sh [COMMAND...]: run AnvilID inside the CI job, run COMMAND
 # against it, stop AnvilID.
 #
-#   ANVILID_BIN=./anvilid-1.1.0-x86_64-unknown-linux-musl/anvilid \
+#   ANVILID_BIN=./anvilid-1.1.1-x86_64-unknown-linux-musl/anvilid \
 #     examples/ci/gitlab/anvilid-in-job.sh npm test
 #
 # AnvilID runs as a background process in the job's own network namespace, so the job, its

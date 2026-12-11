@@ -6,7 +6,7 @@ AnvilID-specific package). It then reads discovery, gets an admin token and list
 
 ```sh
 npm ci
-npm test                              # image ghcr.io/specianic/anvil-id:1.1.0
+npm test                              # image ghcr.io/specianic/anvil-id:1.1.1
 ANVILID_IMAGE=anvilid:ci npm test     # a locally built image
 ```
 

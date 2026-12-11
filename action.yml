@@ -9,7 +9,7 @@
 #         echo "::add-mask::$s"
 #         echo "EXAMPLE_CLIENT_SECRET=$s" >> "$GITHUB_ENV"
 #     - id: anvilid
-#       uses: specianic/anvil-id@v1.1.0
+#       uses: specianic/anvil-id@v1.1.1
 #       with:
 #         seed: examples/seed
 #         pass-env: EXAMPLE_CLIENT_SECRET
@@ -40,7 +40,7 @@ inputs:
   image:
     description: AnvilID container image.
     required: false
-    default: ghcr.io/specianic/anvil-id:1.1.0
+    default: ghcr.io/specianic/anvil-id:1.1.1
   seed:
     description: Seed file or directory, relative to the workspace (ANVILID_SEED), mounted read-only. Empty = no seed.
     required: false

@@ -2,7 +2,7 @@
 
 The easiest open-source identity and access platform to self-host.
 
-> **Status: 1.1.0.** From 1.0.0 on AnvilID follows semantic versioning: within 1.x every public
+> **Status: 1.1.1.** From 1.0.0 on AnvilID follows semantic versioning: within 1.x every public
 > surface changes additively only ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
 AnvilID is a single binary that starts with no configuration (SQLite by default, Postgres for
@@ -57,7 +57,7 @@ admin client and a mailbox that catches every email:
 ```bash
 anvilid dev
 # or, with the container image:
-docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.1.0 dev --listen 0.0.0.0:8080
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.1.1 dev --listen 0.0.0.0:8080
 ```
 
 It prints the issuer (`http://localhost:8080`), the client id and secret, the test user's email and
@@ -68,7 +68,7 @@ In GitHub Actions, the AnvilID action starts a seeded instance for your integrat
 
 ```yaml
 - id: anvilid
-  uses: specianic/anvil-id@v1.1.0
+  uses: specianic/anvil-id@v1.1.1
   with:
     seed: path/to/seed        # tenant YAML and users, optional
 - run: npm test
@@ -101,7 +101,7 @@ and [docs/RELEASING.md](docs/RELEASING.md) for what is published and how to veri
 **Container image** (linux/amd64, linux/arm64, under 50 MB, runs as nonroot):
 
 ```bash
-docker run -p 8080:8080 -v anvilid-data:/data ghcr.io/specianic/anvil-id:1.1.0
+docker run -p 8080:8080 -v anvilid-data:/data ghcr.io/specianic/anvil-id:1.1.1
 ```
 
 Data (SQLite database and key-encryption key) lives in `/data` in the container; the volume
@@ -111,7 +111,7 @@ Data (SQLite database and key-encryption key) lives in `/data` in the container;
 `x86_64-apple-darwin` as needed):
 
 ```bash
-V=1.1.0
+V=1.1.1
 T=x86_64-unknown-linux-musl
 curl -fLO "https://github.com/specianic/anvil-id/releases/download/v$V/anvilid-$V-$T.tar.gz"
 curl -fLO "https://github.com/specianic/anvil-id/releases/download/v$V/anvilid-$V-$T.tar.gz.sha256"

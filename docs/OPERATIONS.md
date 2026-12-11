@@ -820,7 +820,7 @@ settings of the `default` tenant changed in the console return to their defaults
 host's loopback only:
 
 ```sh
-docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.1.0 \
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.1.1 \
   dev --listen 0.0.0.0:8080
 ```
 

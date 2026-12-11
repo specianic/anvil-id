@@ -22,7 +22,7 @@ The app's redirect URI is `http://localhost:8000/callback`, and the client in An
 ```sh
 anvilid dev
 # or with the container image:
-docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.1.0 dev --listen 0.0.0.0:8080
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.1.1 dev --listen 0.0.0.0:8080
 ```
 
 **Option B: the example seed** ([`examples/seed`](https://github.com/specianic/anvil-id/tree/main/examples/seed)), with the

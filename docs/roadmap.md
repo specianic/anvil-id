@@ -22,9 +22,11 @@ for what 1.x promises.
 
 ## Next: 1.x
 
-- **ID token claims option:** an optional, per-application setting that also puts the `email` and
-  `profile` claims in the ID token, for client libraries that read only the ID token. Off by
-  default; today these claims come from the UserInfo endpoint when an access token is issued.
+- **ID token claims option (next release, 1.1.1):** an optional, per-application setting
+  (`id_token_scope_claims`) that also puts the claims of the granted `email` and `profile` scopes
+  in the ID token, for client libraries that read only the ID token. Off by default and set only by
+  an administrator; until 1.1.1 is released these claims come from the UserInfo endpoint when an
+  access token is issued.
 - Smaller items deferred from 1.0 (see [Upgrading](UPGRADING.md)).
 
 See the [testing guide](guides/testing-your-app.md) for what 1.1 added for developers.

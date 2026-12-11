@@ -1,6 +1,6 @@
 // Testcontainers recipe: start AnvilID for a Node test suite.
 //
-// Run: npm ci && npm test            (image ghcr.io/specianic/anvil-id:1.1.0)
+// Run: npm ci && npm test            (image ghcr.io/specianic/anvil-id:1.1.1)
 //      ANVILID_IMAGE=anvilid:ci npm test
 //
 // The issuer (ANVILID_PUBLIC_URL) must be known before the container starts, so a random mapped
@@ -12,7 +12,7 @@ import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { GenericContainer, Wait } from "testcontainers";
 
-const IMAGE = process.env.ANVILID_IMAGE ?? "ghcr.io/specianic/anvil-id:1.1.0";
+const IMAGE = process.env.ANVILID_IMAGE ?? "ghcr.io/specianic/anvil-id:1.1.1";
 // The shared example seed: six example clients and the test user alice@example.com.
 // Files are read by the image's nonroot user, so they must be world-readable.
 const SEED_DIR = fileURLToPath(new URL("../../seed", import.meta.url));

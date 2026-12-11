@@ -42,7 +42,7 @@ PyPI, crates.io, Go) yet. Each recipe is a few lines you copy.
    `/api/admin/v1/...`.
 5. **Wait for readiness.** Wait until `GET /health/ready` returns 200.
 
-The examples below use `ghcr.io/specianic/anvil-id:1.1.0`. Pin the version you test against.
+The examples below use `ghcr.io/specianic/anvil-id:1.1.1`. Pin the version you test against.
 
 ## Node (tested)
 
@@ -53,7 +53,7 @@ import { GenericContainer, Wait } from "testcontainers";
 
 const port = await freePort(); // node:net listen(0) on 127.0.0.1, read the port, close
 const issuer = `http://localhost:${port}`;
-const container = await new GenericContainer("ghcr.io/specianic/anvil-id:1.1.0")
+const container = await new GenericContainer("ghcr.io/specianic/anvil-id:1.1.1")
   .withExposedPorts({ container: 8080, host: port })
   .withEnvironment({
     ANVILID_PUBLIC_URL: issuer,
@@ -84,7 +84,7 @@ use testcontainers::{GenericImage, ImageExt};
 // The issuer must be known before start, so pick a free host port and map it to 8080.
 let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
 let issuer = format!("http://localhost:{port}");
-let _container = GenericImage::new("ghcr.io/specianic/anvil-id", "1.1.0")
+let _container = GenericImage::new("ghcr.io/specianic/anvil-id", "1.1.1")
     .with_exposed_port(8080.tcp())
     .with_mapped_port(port, 8080.tcp())
     .with_env_var("ANVILID_PUBLIC_URL", issuer.as_str())
@@ -130,7 +130,7 @@ try (ServerSocket socket = new ServerSocket(0)) {
     port = socket.getLocalPort();
 }
 String issuer = "http://localhost:" + port;
-GenericContainer<?> anvilid = new GenericContainer<>(DockerImageName.parse("ghcr.io/specianic/anvil-id:1.1.0"))
+GenericContainer<?> anvilid = new GenericContainer<>(DockerImageName.parse("ghcr.io/specianic/anvil-id:1.1.1"))
     .withExposedPorts(8080)
     .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withPortBindings(
         new PortBinding(Ports.Binding.bindIpAndPort("127.0.0.1", port), ExposedPort.tcp(8080))))
@@ -174,7 +174,7 @@ func startAnvilID(t *testing.T, clientSecret string) string {
 	l.Close()
 	issuer := "http://localhost:" + strconv.Itoa(port)
 
-	ctr, err := testcontainers.Run(t.Context(), "ghcr.io/specianic/anvil-id:1.1.0",
+	ctr, err := testcontainers.Run(t.Context(), "ghcr.io/specianic/anvil-id:1.1.1",
 		testcontainers.WithExposedPorts("8080/tcp"),
 		testcontainers.WithHostConfigModifier(func(hc *container.HostConfig) {
 			hc.PortBindings = network.PortMap{
@@ -219,7 +219,7 @@ issuer = f"http://localhost:{port}"
 seed = Path("examples/seed")
 
 anvilid = (
-    DockerContainer("ghcr.io/specianic/anvil-id:1.1.0")
+    DockerContainer("ghcr.io/specianic/anvil-id:1.1.1")
     .with_bind_ports(8080, port)
     .with_env("ANVILID_PUBLIC_URL", issuer)
     .with_env("ANVILID_SEED", "/seed")

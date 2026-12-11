@@ -8,6 +8,28 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-11
+
+An opt-in ID token claims option for client libraries that read the user only from the ID token.
+It is off by default; an instance that does not set it issues the same tokens as 1.1.0. One
+additive migration per backend. See [docs/UPGRADING.md](docs/UPGRADING.md#110-to-111).
+
+### Added
+
+- **Per-client `id_token_scope_claims`** (default `false`): when an administrator turns it on, the
+  ID token also carries the claims of the granted `profile` and `email` scopes, built by the same
+  code as UserInfo (UserInfo is unchanged; `address` and `phone` stay in UserInfo only). A
+  refreshed ID token follows the scope issued on that refresh. Settable through the admin API
+  (OpenAPI updated), the console (app settings, Advanced, Tokens) and the tenant configuration
+  document and JSON schema; exports omit it while it is `false`. Dynamic client registration
+  (RFC 7591, RFC 7592) and Client ID Metadata Documents ignore it, and the admin API refuses to
+  enable it for such clients.
+- Migrations SQLite `0012_release_1_1_1.sql` and Postgres `0010_release_1_1_1.sql` (adds
+  `client.id_token_scope_claims`, `NOT NULL DEFAULT false`), with 1.1.0 upgrade tests on both
+  backends.
+- Testing guide, quickstarts and CONFIG-YAML document the option next to the existing UserInfo
+  workarounds.
+
 ## [1.1.0] - 2026-12-10
 
 The developer-experience release: AnvilID becomes easy to develop and test against, locally and in
@@ -170,7 +192,8 @@ milestones and the 1.0 feature set.
 - Password sign-in, registration, email verification and recovery; setup page for the first
   administrator; management API.
 
-[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/specianic/anvil-id/releases/tag/v1.1.1
 [1.1.0]: https://github.com/specianic/anvil-id/releases/tag/v1.1.0
 [1.0.0]: https://github.com/specianic/anvil-id/releases/tag/v1.0.0
 [1.0.0-rc.4]: https://github.com/specianic/anvil-id/releases/tag/v1.0.0-rc.4

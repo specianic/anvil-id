@@ -5,6 +5,15 @@ AnvilID migrates its database automatically when `anvilid serve` starts (turn th
 database and the key-encryption key (KEK) before every upgrade; a downgrade means restoring that
 backup.
 
+**Upgrading to 1.1.1:**
+
+- From **1.1.0**: see [1.1.0 to 1.1.1](#110-to-111). One additive migration per backend; every
+  existing client keeps issuing the same ID tokens.
+- From **1.0.0**: read [1.0 to 1.1](#10-to-11) and [1.1.0 to 1.1.1](#110-to-111). You can start
+  1.1.1 directly; it applies the migration.
+- From anything older: upgrade to 1.0.0 first as described below (or start 1.1.1 directly; it
+  applies the same migrations), then read both sections.
+
 **Upgrading to 1.1.0:**
 
 - From **1.0.0**: see [1.0 to 1.1](#10-to-11). Nothing in the database changes, and an instance
@@ -749,3 +758,43 @@ and the guides [Test your app against AnvilID](guides/testing-your-app.md) and
 
 The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
 [Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.1.0; they are planned for 1.2.
+
+## 1.1.0 to 1.1.1
+
+The upgrade is automatic and keeps all data. Back up the database and the KEK first, as for every
+upgrade.
+
+### Database
+
+One additive migration per backend: SQLite `0012_release_1_1_1.sql` and Postgres
+`0010_release_1_1_1.sql`. Both add the column `client.id_token_scope_claims` (`NOT NULL`, default
+false). No existing row changes, so every client issues the same ID tokens as in 1.1.0. The
+migration is not destructive and needs no `--allow-destructive-migrations` flag. The CI upgrade
+tests build a populated 1.1.0 database on each backend, migrate it and run the storage contract
+suite on the result. Migrations are forward-only: stop the 1.1.0 nodes before you start a 1.1.1
+node, and roll back by restoring the backup.
+
+### ID token claims option
+
+A new per-client setting `id_token_scope_claims` (default `false`). When an administrator sets it
+to `true`, the ID token also carries the claims of the granted `profile` and `email` scopes, built
+by the same code as UserInfo. UserInfo is unchanged. See
+[the testing guide](guides/testing-your-app.md#troubleshooting) for the rules and why it is off by
+default.
+
+- **Off by default and admin-only.** It can be set through the admin API (new optional boolean
+  member on the client resource), the console (the app's settings, Advanced, Tokens) and the tenant
+  configuration document. Dynamic client registration (RFC 7591, RFC 7592) and Client ID Metadata
+  Documents ignore the member, and the admin API refuses `true` for such clients with `422`.
+- **Tenant YAML is desired state.** `anvilid tenant apply` (and the seed) treats a client without
+  the `id_token_scope_claims` key as `false`. If you enabled the option in the console or through
+  the admin API and later apply a document that does not contain the key, the option is switched
+  off again. Export the tenant first (`anvilid tenant export`) to pick up the current value; exports
+  omit the key while it is `false`.
+- **Older versions refuse the key.** AnvilID 1.1.0 refuses tenant documents and seeds that contain
+  `id_token_scope_claims` (unknown client key). A document that uses it needs 1.1.1 or later.
+- API clients that read client resources see one new member; new members are additive under the
+  [compatibility policy](COMPATIBILITY.md).
+
+The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
+[Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.1.1; they are planned for 1.2.

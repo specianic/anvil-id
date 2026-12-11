@@ -3,7 +3,7 @@
 # Service containers start before any step, so the repository is not checked out yet and
 # ANVILID_SEED cannot point at it: the job seeds AnvilID through the admin API instead
 # (seed-via-api.sh, with the admin client from ANVILID_ADMIN_CLIENT_ID/SECRET). If you can add a
-# step, the Action (`uses: specianic/anvil-id@v1.1.0`) is simpler: it mounts the seed directly.
+# step, the Action (`uses: specianic/anvil-id@v1.1.1`) is simpler: it mounts the seed directly.
 #
 # Rules (examples/ci/README.md):
 # - Publish on 127.0.0.1 only; the dev mailbox must not be reachable from the network.
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       anvilid:
-        image: ghcr.io/specianic/anvil-id:1.1.0
+        image: ghcr.io/specianic/anvil-id:1.1.1
         ports:
           - "127.0.0.1:8080:8080"
         env:

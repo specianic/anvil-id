@@ -17,7 +17,7 @@ name: anvilid-ci
 
 services:
   anvilid:
-    image: ${ANVILID_IMAGE:-ghcr.io/specianic/anvil-id:1.1.0}
+    image: ${ANVILID_IMAGE:-ghcr.io/specianic/anvil-id:1.1.1}
     environment:
       # Listen and publish on the same port so the issuer is the same inside and outside.
       ANVILID_LISTEN: 0.0.0.0:${ANVILID_PORT:-8080}
