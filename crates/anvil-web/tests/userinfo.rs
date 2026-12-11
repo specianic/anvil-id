@@ -176,3 +176,42 @@ async fn cors_is_public() {
     assert_eq!(resp.header("access-control-allow-origin"), Some("*"));
     assert!(resp.header("access-control-allow-credentials").is_none());
 }
+
+/// The claim names of an ID token for a client without `id_token_scope_claims`, frozen from the
+/// 1.1.0 output (DX-09 regression): protocol claims only, whatever scopes were granted.
+const PROTOCOL_CLAIMS: &[&str] = &[
+    "iss",
+    "sub",
+    "aud",
+    "azp",
+    "iat",
+    "exp",
+    "auth_time",
+    "nonce",
+    "acr",
+    "amr",
+    "sid",
+    "at_hash",
+];
+
+fn claim_names(id: &serde_json::Value) -> std::collections::BTreeSet<String> {
+    id.as_object().expect("object").keys().cloned().collect()
+}
+
+#[tokio::test]
+async fn id_token_without_the_option_carries_no_scope_claims() {
+    let app = TestApp::new().await;
+    let (flow, body) = tokens(&app, "openid profile email address phone offline_access").await;
+    let id = jwt_claims(body["id_token"].as_str().expect("id_token"));
+    let mut expected: std::collections::BTreeSet<String> =
+        PROTOCOL_CLAIMS.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(claim_names(&id), expected, "{id}");
+
+    // The refreshed ID token: the same set without the nonce (OIDC Core §12.2).
+    let rt = body["refresh_token"].as_str().expect("refresh_token");
+    let resp = refresh(&app, &flow.rp, rt, None).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let refreshed = jwt_claims(json(&resp)["id_token"].as_str().expect("id_token"));
+    expected.remove("nonce");
+    assert_eq!(claim_names(&refreshed), expected, "{refreshed}");
+}
