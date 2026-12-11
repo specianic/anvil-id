@@ -433,7 +433,7 @@ Plans:
 - [x] 09.1-03-PLAN.md — Shared scope-claim helper in ID token minting, default-off regression, opt-in and negative tests, security map (wave 2)
 - [x] 09.1-04-PLAN.md — Admin API + OpenAPI, tenant YAML + JSON Schema, DCR/RFC 7592/CIMD ignore it (negative tests) (wave 2)
 - [ ] 09.1-05-PLAN.md — Console checkbox (Advanced → Tokens) + e2e (wave 3)
-- [ ] 09.1-06-PLAN.md — Testing guide, quickstarts, ARCHITECTURE; security-map rows for 09.1-04 (wave 3)
+- [x] 09.1-06-PLAN.md — Testing guide, quickstarts, ARCHITECTURE; security-map rows for 09.1-04 (wave 3)
 - [ ] 09.1-07-PLAN.md — Gate: 1.1.1 bump, migration pins, UPGRADING/CHANGELOG, full gate, owner checkpoint for push + tag (wave 4)
 
 ## Progress
