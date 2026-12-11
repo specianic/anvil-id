@@ -452,7 +452,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 7. Release 1.0 (Certification and release) | 5/27 | In Progress|  |
 | 7.1 Operability and UX (rc.4) | 20/21 | Gate green locally, awaiting owner (push + rc.4 tag) |  |
 | 9. Release 1.1 "Developer experience" | 20/20 | Complete    | 2026-12-11 |
-| 9.1 ID token claims option (1.1.x) | 0/7 | Planned |  |
+| 9.1 ID token claims option (1.1.x) | 6/7 | Gate green locally, awaiting owner (push + v1.1.1 tag) |  |
 
 ---
 *Roadmap created: 2026-11-25*
