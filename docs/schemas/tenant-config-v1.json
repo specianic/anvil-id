@@ -269,6 +269,10 @@
           "description": "May use the native headless flow API. Needs consent_mode skip_first_party, require_pkce true and client_kind application. Omitted from exports when false.",
           "type": "boolean"
         },
+        "id_token_scope_claims": {
+          "description": "Since 1.1.1: also put the claims of the granted profile and email scopes in the ID token (they stay available from UserInfo), for client libraries that read only the ID token. Administrator-registered clients only. Omitted from exports when false.",
+          "type": "boolean"
+        },
         "client_uri": {
           "description": "The client's home page: an absolute https URL (http only for localhost and loopback), no userinfo or fragment, at most 2048 characters. Omitted from exports when unset.",
           "type": ["string", "null"],

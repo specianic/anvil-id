@@ -16,7 +16,7 @@ already in force changes nothing.
 | Section | Key | Notes |
 |---|---|---|
 | `tenant` | `slug` | Display name, custom host and settings (registration, MFA, signing algorithms, sign-in by email, upstream linking, default language, DCR and CIMD policy, role and permission claim mapping; since 1.0 also the organization claim mapping `claims.org_roles` / `claims.org_permissions`, the PAR policy `par` and the headless origin allow-list `headless`). |
-| `clients` | `client_id` | Static clients only. Since 1.0 with the `organization` policy (`off`, `optional`, `required`), `require_pushed_authorization_requests`, `client_kind` and `headless_native`; since rc.4 with the home URLs `client_uri` and `initiate_login_uri`. |
+| `clients` | `client_id` | Static clients only. Since 1.0 with the `organization` policy (`off`, `optional`, `required`), `require_pushed_authorization_requests`, `client_kind` and `headless_native`; since rc.4 with the home URLs `client_uri` and `initiate_login_uri`; since 1.1.1 with `id_token_scope_claims`. |
 | `connections` | `slug` | Tenant-level upstream identity providers (social presets, OIDC, OAuth 2.0). Organization connections are listed under their organization (below). |
 | `branding` | `client_id` (absent = tenant-wide) | Theme tokens, custom CSS and (rc.4) the logo. |
 | `roles` | `name` | Name, description, permissions. |
@@ -203,6 +203,7 @@ clients:
     require_pushed_authorization_requests: true   # default false
     client_kind: application                      # application (default) | agent
     headless_native: true                         # default false
+    id_token_scope_claims: true                   # default false, since 1.1.1
 ```
 
 - `require_pushed_authorization_requests`: the client may only start authorization with a pushed
@@ -212,16 +213,23 @@ clients:
 - `headless_native: true` lets the client use the native headless flow API. It needs
   `consent_mode: skip_first_party` (first-party apps only), `require_pkce: true` and
   `client_kind: application`.
+- `id_token_scope_claims: true` also puts the claims of the granted `profile` and `email` scopes
+  in the ID token; they stay available from UserInfo. Use it for client libraries that read only
+  the ID token. Only scopes granted for that token contribute, built by the same code as
+  UserInfo; mapped attribute claims keep their own rules. Exports omit the key while it is
+  `false`. A document that uses the key needs AnvilID 1.1.1 or later: older versions refuse
+  unknown client keys.
 
 The same rules apply to every write path (admin API, this document, dynamic registration, Client
 ID Metadata Documents), and a refusal names the field, for example `clients[0].consent_mode:
 agent clients never skip consent`. Dynamic registration (RFC 7591) accepts
-`require_pushed_authorization_requests` as client metadata. It never sets `client_kind` or
-`headless_native`: those keys are ignored like any unknown metadata, and a dynamic or metadata
-document client can never be `headless_native`. An administrator can mark any client, dynamic
-ones included, as an agent through the admin API. There is no automatic `agent` default for
-dynamic or metadata document clients in 1.0; the consent page always shows how such a client was
-registered.
+`require_pushed_authorization_requests` as client metadata. It never sets `client_kind`,
+`headless_native` or `id_token_scope_claims`: those keys are ignored like any unknown metadata,
+and a dynamic or metadata document client can never be `headless_native` or have
+`id_token_scope_claims` (not even through the admin API). An administrator can mark any client,
+dynamic ones included, as an agent through the admin API. There is no automatic `agent` default
+for dynamic or metadata document clients in 1.0; the consent page always shows how such a client
+was registered.
 
 ## Example
 

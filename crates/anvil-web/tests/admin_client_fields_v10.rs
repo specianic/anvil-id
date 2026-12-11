@@ -457,6 +457,7 @@ async fn config_document_carries_v10_fields_and_matches_the_schema() {
                 "grant_types": ["authorization_code"],
                 "consent_mode": "skip_first_party",
                 "headless_native": true,
+                "id_token_scope_claims": true,
             },
         ],
     });
@@ -496,19 +497,23 @@ async fn config_document_carries_v10_fields_and_matches_the_schema() {
         true
     );
     assert_eq!(by_id("native-app")["headless_native"], true);
+    assert_eq!(by_id("native-app")["id_token_scope_claims"], true);
+    // Omitted from the export while false.
+    assert!(by_id("agent-app").get("id_token_scope_claims").is_none());
     // The admin API shows the same values.
     assert_eq!(
         get_client(&app, &t, "native-app").await["headless_native"],
         true
     );
 
-    // The schema refuses an unknown kind and a wildcard origin.
+    // The schema refuses an unknown kind, a wildcard origin and a non-boolean option.
     let mut bad = doc.clone();
     bad["clients"][0]["client_kind"] = json!("robot");
     bad["tenant"]["settings"]["headless"]["allowed_origins"] = json!(["https://*.example.test"]);
+    bad["clients"][1]["id_token_scope_claims"] = json!("yes");
     assert_eq!(
         schema_errors(&v, &bad).len(),
-        2,
+        3,
         "{:?}",
         schema_errors(&v, &bad)
     );

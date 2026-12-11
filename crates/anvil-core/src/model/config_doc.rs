@@ -156,6 +156,10 @@ pub struct ClientSection {
     /// `false`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub headless_native: bool,
+    /// Also put the claims of the granted `profile` and `email` scopes in the ID token
+    /// (administrator-registered clients only, since 1.1.1); omitted when `false`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub id_token_scope_claims: bool,
     /// The client's home page (shown to administrators; to end users only for static
     /// clients); omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -667,6 +671,31 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<SecretInput>(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn id_token_scope_claims_omitted_when_false() {
+        let base = r#"{"client_id":"web","name":"Web","client_type":"public","application_type":"web","auth_method":"none"}"#;
+        let c: ClientSection = serde_json::from_str(base).unwrap();
+        assert!(!c.id_token_scope_claims);
+        let out = serde_json::to_value(&c).unwrap();
+        assert!(out.get("id_token_scope_claims").is_none(), "{out}");
+        let set = base.replace(
+            "\"auth_method\":\"none\"",
+            "\"auth_method\":\"none\",\"id_token_scope_claims\":true",
+        );
+        let c: ClientSection = serde_json::from_str(&set).unwrap();
+        assert!(c.id_token_scope_claims);
+        assert_eq!(
+            serde_json::to_value(&c).unwrap()["id_token_scope_claims"],
+            true
+        );
+        // Only a boolean is accepted.
+        let bad = base.replace(
+            "\"auth_method\":\"none\"",
+            "\"auth_method\":\"none\",\"id_token_scope_claims\":\"yes\"",
+        );
+        assert!(serde_json::from_str::<ClientSection>(&bad).is_err());
     }
 
     #[test]

@@ -802,8 +802,7 @@ fn client_input(c: &ClientSection) -> (ClientInput, ClientOptions) {
             require_pushed_authorization_requests: c.require_pushed_authorization_requests,
             client_kind: c.client_kind,
             headless_native: c.headless_native,
-            // wired by the tenant document in 09.1-04
-            id_token_scope_claims: false,
+            id_token_scope_claims: c.id_token_scope_claims,
             client_uri: c.client_uri.clone(),
             initiate_login_uri: c.initiate_login_uri.clone(),
         },
@@ -1595,6 +1594,7 @@ fn client_section(c: &Client) -> ClientSection {
         require_pushed_authorization_requests: c.require_pushed_authorization_requests,
         client_kind: c.client_kind,
         headless_native: c.headless_native,
+        id_token_scope_claims: c.id_token_scope_claims,
         client_uri: c.client_uri.clone(),
         initiate_login_uri: c.initiate_login_uri.clone(),
     }
@@ -2822,8 +2822,8 @@ impl ConfigService {
                     .then_some(s.require_pushed_authorization_requests),
                 client_kind: has("client_kind").then_some(s.client_kind),
                 headless_native: has("headless_native").then_some(s.headless_native),
-                // wired by the tenant document in 09.1-04
-                id_token_scope_claims: None,
+                id_token_scope_claims: has("id_token_scope_claims")
+                    .then_some(s.id_token_scope_claims),
                 client_uri: has("client_uri").then(|| s.client_uri.clone()),
                 initiate_login_uri: has("initiate_login_uri").then(|| s.initiate_login_uri.clone()),
             };
@@ -4046,6 +4046,75 @@ mod tests {
         // The export is a valid document and plans empty against itself.
         validate_document(&d, &validators()).unwrap();
         assert!(plan(&d, &normalize_document(&d), &never_equal).is_empty());
+    }
+
+    /// 1.1.1 (DX-09): export carries `id_token_scope_claims` of an opted-in static client, import
+    /// maps it onto the client options, and plan/apply touches it only when it differs.
+    #[test]
+    fn id_token_scope_claims_exported_imported_and_planned() {
+        let t = stored_tenant("acme");
+        let mut opted = stored_client(&t, "web", ClientSource::Static);
+        opted.id_token_scope_claims = true;
+        let s = stored(
+            t,
+            vec![
+                opted,
+                stored_client(&stored_tenant("x"), "plain", ClientSource::Static),
+            ],
+        );
+        let d = s.document();
+        let by_id = |id: &str| {
+            d.clients
+                .iter()
+                .find(|c| c.client_id == id)
+                .unwrap()
+                .clone()
+        };
+        assert!(by_id("web").id_token_scope_claims);
+        assert!(!by_id("plain").id_token_scope_claims);
+        let text = serde_json::to_value(&d).unwrap();
+        let exported: Vec<&Value> = text["clients"].as_array().unwrap().iter().collect();
+        let web = exported.iter().find(|c| c["client_id"] == "web").unwrap();
+        let plain = exported.iter().find(|c| c["client_id"] == "plain").unwrap();
+        assert_eq!(web["id_token_scope_claims"], true);
+        assert!(plain.get("id_token_scope_claims").is_none(), "{plain}");
+        validate_document(&d, &validators()).unwrap();
+
+        // Import: the document value reaches the client options.
+        assert!(client_input(&by_id("web")).1.id_token_scope_claims);
+        assert!(!client_input(&by_id("plain")).1.id_token_scope_claims);
+
+        // An unrelated change plans no id_token_scope_claims field (the patch leaves it as is).
+        let fields_of = |desired: &TenantConfigDocument| -> Vec<String> {
+            plan(&d, desired, &never_equal)
+                .updates
+                .iter()
+                .filter(|c| c.key == "web")
+                .flat_map(|c| c.fields.iter().map(|f| f.field.clone()))
+                .collect()
+        };
+        let mut renamed = d.clone();
+        renamed
+            .clients
+            .iter_mut()
+            .find(|c| c.client_id == "web")
+            .unwrap()
+            .name = "Renamed".into();
+        let got = fields_of(&renamed);
+        assert!(got.contains(&"name".to_owned()), "{got:?}");
+        assert!(
+            !got.iter().any(|f| f.starts_with("id_token_scope_claims")),
+            "{got:?}"
+        );
+        // A document that sets it false plans the change.
+        let mut off = d.clone();
+        off.clients
+            .iter_mut()
+            .find(|c| c.client_id == "web")
+            .unwrap()
+            .id_token_scope_claims = false;
+        let got = fields_of(&off);
+        assert!(got.iter().any(|f| f == "id_token_scope_claims"), "{got:?}");
     }
 
     #[test]

@@ -699,6 +699,94 @@ async fn yaml_v10_fields_round_trip_and_refusals() {
     );
 }
 
+/// 1.1.1 (DX-09): `id_token_scope_claims` is omitted from the export while false, a document
+/// setting it is applied to the client, the export carries it, a fresh instance gets the same
+/// value from that export, and a document setting it back to false clears it.
+#[tokio::test(flavor = "multi_thread")]
+async fn tenant_config_id_token_scope_claims_round_trip() {
+    let a = Instance::new().await;
+    let client_id = configure(&a).await;
+    let out = a.run(&["tenant", "export", "default", "-o", "doc.yaml"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let mut doc = yaml(&a.path("doc.yaml"));
+    assert!(
+        doc["clients"][0].get("id_token_scope_claims").is_none(),
+        "{}",
+        doc["clients"][0]
+    );
+
+    doc["clients"][0]["id_token_scope_claims"] = json!(true);
+    write_yaml(&a.path("doc.yaml"), &doc);
+    let out = a.run(&["tenant", "plan", "-f", "doc.yaml"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains("id_token_scope_claims"),
+        "{}",
+        text(&out)
+    );
+    let out = a.run(&["tenant", "apply", "-f", "doc.yaml", "--yes"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let tenant = a.tenant("default").await;
+    let stored = |s: Arc<SqliteStorage>, t: anvil_core::model::TenantId, id: String| async move {
+        s.clients().get(t, &id).await.unwrap().unwrap()
+    };
+    assert!(
+        stored(a.storage.clone(), tenant.id, client_id.clone())
+            .await
+            .id_token_scope_claims
+    );
+
+    // The export carries it; re-applying the export changes nothing.
+    let out = a.run(&["tenant", "export", "default", "-o", "export.yaml"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let exported = yaml(&a.path("export.yaml"));
+    let ci = exported["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|c| c["client_id"] == client_id.as_str())
+        .expect("client exported");
+    assert_eq!(exported["clients"][ci]["id_token_scope_claims"], true);
+    let out = a.run(&["tenant", "apply", "-f", "export.yaml", "--yes"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("No changes."), "{}", text(&out));
+
+    // Import into a fresh instance keeps the value.
+    let b = Instance::new().await;
+    let mut for_b = exported.clone();
+    for_b["connections"][0]["secret"] = json!({"env": "GOOGLE_SECRET"});
+    for_b["smtp"]["password"] = json!({"env": "SMTP_PASSWORD"});
+    write_yaml(&b.path("b.yaml"), &for_b);
+    let envs = [
+        ("GOOGLE_SECRET", GOOGLE_SECRET),
+        ("SMTP_PASSWORD", SMTP_PASSWORD),
+    ];
+    let out = b.run(&["tenant", "apply", "-f", "b.yaml", "--yes"], &envs);
+    assert!(out.status.success(), "{}", text(&out));
+    let tenant_b = b.tenant("default").await;
+    assert!(
+        stored(b.storage.clone(), tenant_b.id, client_id.clone())
+            .await
+            .id_token_scope_claims
+    );
+
+    // A document with false clears it, and the export omits the key again.
+    let mut off = exported.clone();
+    off["clients"][ci]["id_token_scope_claims"] = json!(false);
+    write_yaml(&a.path("off.yaml"), &off);
+    let out = a.run(&["tenant", "apply", "-f", "off.yaml", "--yes"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
+        !stored(a.storage.clone(), tenant.id, client_id.clone())
+            .await
+            .id_token_scope_claims
+    );
+    let out = a.run(&["tenant", "export", "default", "-o", "after.yaml"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let after = yaml(&a.path("after.yaml"));
+    assert!(after["clients"][ci].get("id_token_scope_claims").is_none());
+}
+
 /// Org-owned objects (ORG-02, Pitfall 8): an org with an org-owned role named `editor` (the same
 /// name as the tenant role of [`configure`]), an org connection `acme-sso` with an identity link,
 /// and a member holding the org role. Written through storage as the organization services do.
