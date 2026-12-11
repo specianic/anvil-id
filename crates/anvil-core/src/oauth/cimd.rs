@@ -163,6 +163,7 @@ impl NewClientMetadata {
             require_pushed_authorization_requests: false,
             client_kind: CIMD_CLIENT_KIND,
             headless_native: false,
+            id_token_scope_claims: false,
             client_uri: self.client_uri.clone(),
             initiate_login_uri: self.initiate_login_uri.clone(),
         }
@@ -403,6 +404,7 @@ pub fn validate(
         consent_mode: ConsentMode::Required,
         client_kind: CIMD_CLIENT_KIND,
         headless_native: false,
+        id_token_scope_claims: false,
         ..ClientOptions::default()
     };
     validate_client_policy(&ClientPolicyView::of(&input, &options), ClientSource::Cimd)

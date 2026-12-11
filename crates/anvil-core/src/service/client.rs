@@ -116,6 +116,9 @@ pub struct ClientOptions {
     /// May use the native headless flow API (UI-05). Administrator-registered, first-party
     /// (`consent_mode = skip_first_party`), PKCE-required, non-agent clients only.
     pub headless_native: bool,
+    /// DX-09: also put the claims of the granted `profile` and `email` scopes in the ID token
+    /// (UserInfo is unchanged). Administrator-registered clients only; default `false`.
+    pub id_token_scope_claims: bool,
     /// OIDC `client_uri`, the app's home page ([`validate_client_home_uri`]). Stored for every
     /// client; the end-user UI renders it only for static (administrator-registered) clients,
     /// never for DCR or CIMD clients whose values are third-party controlled.
@@ -143,6 +146,7 @@ pub struct ClientOptionsPatch {
     pub require_pushed_authorization_requests: Option<bool>,
     pub client_kind: Option<ClientKind>,
     pub headless_native: Option<bool>,
+    pub id_token_scope_claims: Option<bool>,
     /// `Some(None)` removes the client home page.
     pub client_uri: Option<Option<String>>,
     /// `Some(None)` removes the initiate-login URI.
@@ -489,6 +493,7 @@ pub struct ClientPolicyView {
     pub require_pkce: bool,
     pub client_kind: ClientKind,
     pub headless_native: bool,
+    pub id_token_scope_claims: bool,
 }
 
 impl ClientPolicyView {
@@ -499,6 +504,7 @@ impl ClientPolicyView {
             require_pkce: input.require_pkce.unwrap_or(true),
             client_kind: options.client_kind,
             headless_native: options.headless_native,
+            id_token_scope_claims: options.id_token_scope_claims,
         }
     }
 }
@@ -512,8 +518,11 @@ impl ClientPolicyView {
 /// - `headless_native` (research Pitfall 9) is for administrator-registered clients only
 ///   (`source = static`, never DCR or CIMD), never for an agent, only for a first-party client
 ///   (`consent_mode = skip_first_party`) and only with PKCE required.
+/// - `id_token_scope_claims` (DX-09) is for administrator-registered clients only
+///   (`source = static`, never DCR or CIMD). Agents and every consent mode may use it: the ID
+///   token only ever carries claims of scopes granted for that token.
 ///
-/// Errors are `Validation` on `consent_mode` or `headless_native`.
+/// Errors are `Validation` on `consent_mode`, `headless_native` or `id_token_scope_claims`.
 pub fn validate_client_policy(c: &ClientPolicyView, source: ClientSource) -> Result<(), CoreError> {
     if c.client_kind == ClientKind::Agent && c.consent_mode == ConsentMode::SkipFirstParty {
         return Err(invalid(
@@ -549,6 +558,13 @@ pub fn validate_client_policy(c: &ClientPolicyView, source: ClientSource) -> Res
             ));
         }
     }
+    if c.id_token_scope_claims && source != ClientSource::Static {
+        return Err(invalid(
+            "id_token_scope_claims",
+            "only administrator-registered clients may put scope claims in the ID token \
+             (never dynamically registered or metadata-document clients)",
+        ));
+    }
     Ok(())
 }
 
@@ -567,6 +583,7 @@ fn options_of(client: &Client) -> ClientOptions {
         require_pushed_authorization_requests: client.require_pushed_authorization_requests,
         client_kind: client.client_kind,
         headless_native: client.headless_native,
+        id_token_scope_claims: client.id_token_scope_claims,
         client_uri: client.client_uri.clone(),
         initiate_login_uri: client.initiate_login_uri.clone(),
     }
@@ -614,6 +631,10 @@ fn changed_fields(patch: &ClientPatch, options: &ClientOptionsPatch) -> Vec<&'st
     );
     push(options.client_kind.is_some(), "client_kind");
     push(options.headless_native.is_some(), "headless_native");
+    push(
+        options.id_token_scope_claims.is_some(),
+        "id_token_scope_claims",
+    );
     push(options.client_uri.is_some(), "client_uri");
     push(options.initiate_login_uri.is_some(), "initiate_login_uri");
     f
@@ -870,6 +891,7 @@ impl ClientService {
             require_pushed_authorization_requests: options.require_pushed_authorization_requests,
             client_kind: options.client_kind,
             headless_native: options.headless_native,
+            id_token_scope_claims: options.id_token_scope_claims,
             client_uri: options.client_uri,
             initiate_login_uri: options.initiate_login_uri,
         };
@@ -1067,6 +1089,9 @@ impl ClientService {
         if let Some(h) = options.headless_native {
             merged_options.headless_native = h;
         }
+        if let Some(c) = options.id_token_scope_claims {
+            merged_options.id_token_scope_claims = c;
+        }
         // Only the home URLs the patch sets are checked: stored values passed their source's
         // rule (CIMD in development mode may hold a loopback http URL).
         validate_client_home_uris(
@@ -1117,6 +1142,7 @@ impl ClientService {
             require_pushed_authorization_requests: options.require_pushed_authorization_requests,
             client_kind: options.client_kind,
             headless_native: options.headless_native,
+            id_token_scope_claims: options.id_token_scope_claims,
             client_uri: options.client_uri.clone(),
             initiate_login_uri: options.initiate_login_uri.clone(),
         };
@@ -1808,50 +1834,116 @@ mod tests {
         assert!(check_org_policy(true, OrgClientPolicy::Off).is_ok());
     }
 
-    /// Every combination of kind x consent mode x headless_native x require_pkce x source,
-    /// checked against the rules written out independently here.
+    /// Every combination of kind x consent mode x headless_native x id_token_scope_claims x
+    /// require_pkce x source, checked against the rules written out independently here.
     #[test]
     fn client_policy_truth_table() {
         let mut accepted = 0;
         for kind in [ClientKind::Application, ClientKind::Agent] {
             for consent in [ConsentMode::Required, ConsentMode::SkipFirstParty] {
                 for headless in [false, true] {
-                    for pkce in [false, true] {
-                        for source in [
-                            ClientSource::Static,
-                            ClientSource::Dynamic,
-                            ClientSource::Cimd,
-                        ] {
-                            let view = ClientPolicyView {
-                                consent_mode: consent,
-                                require_pkce: pkce,
-                                client_kind: kind,
-                                headless_native: headless,
-                            };
-                            let agent_skips =
-                                kind == ClientKind::Agent && consent == ConsentMode::SkipFirstParty;
-                            let headless_ok = source == ClientSource::Static
-                                && kind == ClientKind::Application
-                                && consent == ConsentMode::SkipFirstParty
-                                && pkce;
-                            let expected_ok = !agent_skips && (!headless || headless_ok);
-                            let got = validate_client_policy(&view, source);
-                            assert_eq!(got.is_ok(), expected_ok, "{view:?} {source:?}: {got:?}");
-                            if expected_ok {
-                                accepted += 1;
-                            } else if agent_skips {
-                                assert_eq!(field_of(got), "consent_mode", "{view:?}");
-                            } else {
-                                assert_eq!(field_of(got), "headless_native", "{view:?}");
+                    for scope_claims in [false, true] {
+                        for pkce in [false, true] {
+                            for source in [
+                                ClientSource::Static,
+                                ClientSource::Dynamic,
+                                ClientSource::Cimd,
+                            ] {
+                                let view = ClientPolicyView {
+                                    consent_mode: consent,
+                                    require_pkce: pkce,
+                                    client_kind: kind,
+                                    headless_native: headless,
+                                    id_token_scope_claims: scope_claims,
+                                };
+                                let agent_skips = kind == ClientKind::Agent
+                                    && consent == ConsentMode::SkipFirstParty;
+                                let headless_ok = source == ClientSource::Static
+                                    && kind == ClientKind::Application
+                                    && consent == ConsentMode::SkipFirstParty
+                                    && pkce;
+                                let headless_bad = headless && !headless_ok;
+                                let scope_claims_bad =
+                                    scope_claims && source != ClientSource::Static;
+                                let expected_ok =
+                                    !agent_skips && !headless_bad && !scope_claims_bad;
+                                let got = validate_client_policy(&view, source);
+                                assert_eq!(
+                                    got.is_ok(),
+                                    expected_ok,
+                                    "{view:?} {source:?}: {got:?}"
+                                );
+                                if expected_ok {
+                                    accepted += 1;
+                                } else if agent_skips {
+                                    assert_eq!(field_of(got), "consent_mode", "{view:?}");
+                                } else if headless_bad {
+                                    assert_eq!(field_of(got), "headless_native", "{view:?}");
+                                } else {
+                                    assert_eq!(
+                                        field_of(got),
+                                        "id_token_scope_claims",
+                                        "{view:?} {source:?}"
+                                    );
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        // 2 kinds x 2 consent x 2 pkce x 3 sources without headless, minus agent skips (6),
-        // plus the one headless shape (static application first-party with PKCE).
-        assert_eq!(accepted, 24 - 6 + 1);
+        // Without either flag: 2 kinds x 2 consent x 2 pkce x 3 sources minus agent skips (6) =
+        // 18, plus the one headless shape (static application first-party with PKCE) = 19.
+        // With id_token_scope_claims only the static third survives: 2 kinds x 2 consent x
+        // 2 pkce = 8, minus agent skips (2) = 6, plus the same headless shape = 7.
+        assert_eq!(accepted, 19 + 7);
+    }
+
+    /// DX-09: only administrator-registered clients may put scope claims in the ID token; agents
+    /// and every consent mode may, DCR and CIMD clients never.
+    #[test]
+    fn id_token_scope_claims_static_clients_only() {
+        for kind in [ClientKind::Application, ClientKind::Agent] {
+            for consent in [ConsentMode::Required, ConsentMode::SkipFirstParty] {
+                if kind == ClientKind::Agent && consent == ConsentMode::SkipFirstParty {
+                    continue; // refused by the agent rule, covered elsewhere
+                }
+                let on = ClientPolicyView {
+                    consent_mode: consent,
+                    require_pkce: true,
+                    client_kind: kind,
+                    headless_native: false,
+                    id_token_scope_claims: true,
+                };
+                assert!(
+                    validate_client_policy(&on, ClientSource::Static).is_ok(),
+                    "{on:?}"
+                );
+                for source in [ClientSource::Dynamic, ClientSource::Cimd] {
+                    assert_eq!(
+                        field_of(validate_client_policy(&on, source)),
+                        "id_token_scope_claims",
+                        "{on:?} {source:?}"
+                    );
+                    let off = ClientPolicyView {
+                        id_token_scope_claims: false,
+                        ..on
+                    };
+                    assert!(validate_client_policy(&off, source).is_ok(), "{off:?}");
+                }
+            }
+        }
+        // ClientPolicyView::of carries the option through.
+        let options = ClientOptions {
+            id_token_scope_claims: true,
+            ..ClientOptions::default()
+        };
+        let view = ClientPolicyView::of(&confidential(), &options);
+        assert!(view.id_token_scope_claims);
+        assert_eq!(
+            field_of(validate_client_policy(&view, ClientSource::Dynamic)),
+            "id_token_scope_claims"
+        );
     }
 
     #[test]
@@ -1861,6 +1953,7 @@ mod tests {
             require_pkce: true,
             client_kind: ClientKind::Agent,
             headless_native: false,
+            id_token_scope_claims: false,
         };
         assert_eq!(
             field_of(validate_client_policy(&view, ClientSource::Static)),

@@ -802,6 +802,8 @@ fn client_input(c: &ClientSection) -> (ClientInput, ClientOptions) {
             require_pushed_authorization_requests: c.require_pushed_authorization_requests,
             client_kind: c.client_kind,
             headless_native: c.headless_native,
+            // wired by the tenant document in 09.1-04
+            id_token_scope_claims: false,
             client_uri: c.client_uri.clone(),
             initiate_login_uri: c.initiate_login_uri.clone(),
         },
@@ -2820,6 +2822,8 @@ impl ConfigService {
                     .then_some(s.require_pushed_authorization_requests),
                 client_kind: has("client_kind").then_some(s.client_kind),
                 headless_native: has("headless_native").then_some(s.headless_native),
+                // wired by the tenant document in 09.1-04
+                id_token_scope_claims: None,
                 client_uri: has("client_uri").then(|| s.client_uri.clone()),
                 initiate_login_uri: has("initiate_login_uri").then(|| s.initiate_login_uri.clone()),
             };
@@ -3945,6 +3949,7 @@ mod tests {
             require_pushed_authorization_requests: false,
             client_kind: crate::model::ClientKind::Application,
             headless_native: false,
+            id_token_scope_claims: false,
             client_uri: None,
             initiate_login_uri: None,
         }

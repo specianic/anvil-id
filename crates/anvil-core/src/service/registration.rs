@@ -720,6 +720,7 @@ mod tests {
                 require_pushed_authorization_requests: c.require_pushed_authorization_requests,
                 client_kind: c.client_kind,
                 headless_native: c.headless_native,
+                id_token_scope_claims: c.id_token_scope_claims,
                 client_uri: c.client_uri.clone(),
                 initiate_login_uri: c.initiate_login_uri.clone(),
             };
@@ -790,6 +791,9 @@ mod tests {
             }
             if let Some(v) = u.headless_native {
                 c.headless_native = v;
+            }
+            if let Some(v) = u.id_token_scope_claims {
+                c.id_token_scope_claims = v;
             }
             if let Some(v) = &u.client_uri {
                 c.client_uri = v.clone();
@@ -1566,6 +1570,107 @@ mod tests {
         assert!(!updated.headless_native);
     }
 
+    /// The admin-service path of DX-09's `id_token_scope_claims` (the in-memory fake of this
+    /// module is the only client store anvil-core tests have): create stores the option, a patch
+    /// with `None` leaves it, `Some(false)` clears it and the audit detail names the field; a
+    /// dynamic client cannot be created with it.
+    #[tokio::test]
+    async fn admin_service_stores_and_audits_id_token_scope_claims() {
+        let h = Harness::new(DcrPolicy::Open);
+        let clients = h.svc.clients();
+        use crate::service::client::{ClientInput, ClientOptions};
+        let input = ClientInput {
+            name: "Admin app".into(),
+            client_type: ClientType::Confidential,
+            application_type: ApplicationType::Web,
+            auth_method: ClientAuthMethod::ClientSecretBasic,
+            redirect_uris: vec![RP.into()],
+            grant_types: vec![crate::model::GrantType::AuthorizationCode],
+            scopes: vec!["openid".into(), "email".into()],
+            require_pkce: None,
+            jwks: None,
+            jwks_uri: None,
+        };
+        let on = ClientOptions {
+            id_token_scope_claims: true,
+            ..ClientOptions::default()
+        };
+        let created = clients
+            .create(
+                &h.tenant,
+                input.clone(),
+                on.clone(),
+                AuditActor::admin("admin-1"),
+                &RequestContext::system(),
+            )
+            .await
+            .unwrap();
+        assert!(created.client.id_token_scope_claims);
+        let id = created.client.client_id.clone();
+        let last_fields = |h: &Harness| -> Value {
+            let audit = h.fake.audit.lock().unwrap();
+            let e = audit.last().unwrap();
+            assert_eq!(e.action, AuditAction::ClientUpdated);
+            e.details.as_map()["fields"].clone()
+        };
+
+        // A patch without the option leaves it as stored and does not list it.
+        let renamed = clients
+            .update(
+                &h.tenant,
+                &id,
+                ClientPatch {
+                    name: Some("Renamed".into()),
+                    ..ClientPatch::default()
+                },
+                ClientOptionsPatch::default(),
+                AuditActor::admin("admin-1"),
+                &RequestContext::system(),
+            )
+            .await
+            .unwrap();
+        assert!(renamed.id_token_scope_claims);
+        assert_eq!(last_fields(&h), json!(["name"]));
+
+        // Some(false) clears it and the audit detail names the field (never its value).
+        let off = clients
+            .update(
+                &h.tenant,
+                &id,
+                ClientPatch::default(),
+                ClientOptionsPatch {
+                    id_token_scope_claims: Some(false),
+                    ..ClientOptionsPatch::default()
+                },
+                AuditActor::admin("admin-1"),
+                &RequestContext::system(),
+            )
+            .await
+            .unwrap();
+        assert!(!off.id_token_scope_claims);
+        assert!(!h.fake.clients.lock().unwrap()[0].1.id_token_scope_claims);
+        assert_eq!(last_fields(&h), json!(["id_token_scope_claims"]));
+
+        // The static-only rule holds on the dynamic insert path too.
+        let refused = clients
+            .create_dynamic(
+                &h.tenant,
+                input,
+                on,
+                SecretHash(secret_hash("rat")),
+                &RequestContext::system(),
+            )
+            .await;
+        assert!(matches!(
+            refused,
+            Err(CoreError::Validation {
+                field: "id_token_scope_claims",
+                ..
+            })
+        ));
+        assert_eq!(h.fake.clients.lock().unwrap().len(), 1);
+    }
+
     #[tokio::test]
     async fn update_replaces_metadata() {
         let h = Harness::new(DcrPolicy::Open);
@@ -1805,6 +1910,7 @@ mod tests {
             require_pushed_authorization_requests: false,
             client_kind: crate::model::ClientKind::Application,
             headless_native: false,
+            id_token_scope_claims: false,
             client_uri: None,
             initiate_login_uri: None,
         };

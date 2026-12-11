@@ -222,6 +222,7 @@ fn admin_api_client(
         require_pushed_authorization_requests: false,
         client_kind: crate::model::ClientKind::Application,
         headless_native: false,
+        id_token_scope_claims: false,
         client_uri: None,
         initiate_login_uri: None,
     }
@@ -304,6 +305,7 @@ pub fn build_console_client(now: OffsetDateTime, public_url: &PublicUrl) -> NewC
         require_pushed_authorization_requests: false,
         client_kind: crate::model::ClientKind::Application,
         headless_native: false,
+        id_token_scope_claims: false,
         client_uri: None,
         initiate_login_uri: None,
     }
@@ -894,6 +896,7 @@ mod tests {
             require_pushed_authorization_requests: false,
             client_kind: crate::model::ClientKind::Application,
             headless_native: false,
+            id_token_scope_claims: false,
             client_uri: None,
             initiate_login_uri: None,
         }
@@ -1041,6 +1044,7 @@ mod tests {
             require_pushed_authorization_requests: false,
             client_kind: crate::model::ClientKind::Application,
             headless_native: false,
+            id_token_scope_claims: false,
             client_uri: None,
             initiate_login_uri: None,
         };
@@ -1574,6 +1578,7 @@ pub(crate) mod race_fake {
             require_pushed_authorization_requests: new.require_pushed_authorization_requests,
             client_kind: new.client_kind,
             headless_native: new.headless_native,
+            id_token_scope_claims: new.id_token_scope_claims,
             client_uri: new.client_uri.clone(),
             initiate_login_uri: new.initiate_login_uri.clone(),
         }

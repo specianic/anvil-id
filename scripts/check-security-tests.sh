@@ -1248,6 +1248,9 @@ client policy: agents never skip consent|$W/admin_client_fields_v10.rs|agent_cli
 client policy: native headless eligibility (first-party, PKCE, not agents)|$W/admin_client_fields_v10.rs|headless_native_requires_first_party
 client policy: native headless eligibility (first-party, PKCE, not agents)|$W/admin_client_fields_v10.rs|headless_native_requires_pkce
 client policy: native headless eligibility (first-party, PKCE, not agents)|$W/admin_client_fields_v10.rs|headless_native_refuses_agent
+client policy: ID token scope claims for static clients only|crates/anvil-core/src/service/client.rs|id_token_scope_claims_static_clients_only
+client policy: ID token scope claims for static clients only|crates/anvil-core/src/service/client.rs|client_policy_truth_table
+client policy: ID token scope claims for static clients only|crates/anvil-core/src/service/registration.rs|admin_service_stores_and_audits_id_token_scope_claims
 client policy: DCR and CIMD cannot set admin-only fields|$W/security_registration.rs|headless_native_refused_via_dcr
 client policy: DCR and CIMD cannot set admin-only fields|$W/security_registration.rs|client_kind_agent_refused_via_dcr_metadata_injection
 client policy: DCR and CIMD cannot set admin-only fields|$W/security_registration.rs|dcr_require_par_must_be_boolean

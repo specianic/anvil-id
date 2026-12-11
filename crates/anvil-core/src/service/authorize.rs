@@ -243,6 +243,8 @@ pub fn native_eligible(client: &Client) -> bool {
         require_pkce: client.require_pkce,
         client_kind: client.client_kind,
         headless_native: client.headless_native,
+        // Only the headless rules decide eligibility here.
+        id_token_scope_claims: false,
     };
     client.headless_native
         && client.grant_types.contains(&GrantType::AuthorizationCode)

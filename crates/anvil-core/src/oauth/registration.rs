@@ -544,6 +544,7 @@ pub fn validate(
         // Administrator-only fields: never taken from the request.
         client_kind: ClientKind::Application,
         headless_native: false,
+        id_token_scope_claims: false,
         client_uri,
         initiate_login_uri,
     };

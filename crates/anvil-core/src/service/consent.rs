@@ -1078,6 +1078,7 @@ mod tests {
             require_pushed_authorization_requests: false,
             client_kind: ClientKind::Agent,
             headless_native: false,
+            id_token_scope_claims: false,
             created_at: T0,
             updated_at: T0,
             client_uri: None,

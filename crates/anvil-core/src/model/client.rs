@@ -169,6 +169,9 @@ pub struct Client {
     /// request plus PKCE, receiving the code as JSON (decision Q6). Never set for DCR or CIMD
     /// clients. Default false.
     pub headless_native: bool,
+    /// DX-09: also put the claims of the granted `profile` and `email` scopes in the ID token.
+    /// Administrator-registered clients only; default false.
+    pub id_token_scope_claims: bool,
     /// OIDC `client_uri`: the app's home page. Rendered as "Back to &lt;app&gt;" only for static
     /// clients (DCR/CIMD values are third-party controlled and only stored); never taken from a
     /// request. `None` for every client created before 1.0.0-rc.4.
@@ -218,6 +221,9 @@ pub struct NewClient {
     pub client_kind: ClientKind,
     /// See [`Client::headless_native`].
     pub headless_native: bool,
+    /// DX-09: also put the claims of the granted `profile` and `email` scopes in the ID token.
+    /// Administrator-registered clients only; default false.
+    pub id_token_scope_claims: bool,
     /// See [`Client::client_uri`].
     pub client_uri: Option<String>,
     /// See [`Client::initiate_login_uri`].
@@ -255,6 +261,8 @@ pub struct ClientUpdate {
     pub require_pushed_authorization_requests: Option<bool>,
     pub client_kind: Option<ClientKind>,
     pub headless_native: Option<bool>,
+    /// See [`Client::id_token_scope_claims`].
+    pub id_token_scope_claims: Option<bool>,
     /// `Some(None)` clears the client home page.
     pub client_uri: Option<Option<String>>,
     /// `Some(None)` clears the initiate-login URI.
