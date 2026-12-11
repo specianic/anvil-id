@@ -30,7 +30,7 @@ use crate::ports::{
 use crate::service::audit::AuditService;
 use crate::service::claims::{
     ACCESS_TOKEN_TTL, AccessTokenInput, IdTokenInput, access_token_claims, id_token_claims,
-    merge_access_token_extras, merge_org_claims, requested_claims,
+    id_token_scope_claims, merge_access_token_extras, merge_org_claims, requested_claims,
 };
 use crate::service::client_auth::{ClientAuthInput, ClientAuthenticator};
 use crate::service::key::{KeyService, TOKEN_ALG};
@@ -290,7 +290,9 @@ pub fn check_user(user: Option<User>) -> Result<User, CoreError> {
 /// ID token input for a token family: the authentication context comes from the family, so a
 /// refreshed ID token repeats `auth_time`, `acr`, `amr` and `sid`. `nonce` is only passed for the
 /// first ID token of an authorization (`None` on refresh, OIDC Core §12.2). `at_hash` uses the
-/// hash of the ID token's algorithm (`id_token_alg`).
+/// hash of the ID token's algorithm (`id_token_alg`). `scope_claims_for` is the scope issued with
+/// this ID token (the narrowed one on refresh) for clients with `id_token_scope_claims`, `None`
+/// otherwise; its `profile`/`email` claims come from [`id_token_scope_claims`] (DX-09).
 #[expect(
     clippy::too_many_arguments,
     reason = "every argument is a distinct input of the ID token"
@@ -304,12 +306,16 @@ pub fn family_id_token_input<'a>(
     nonce: Option<&'a str>,
     access_token: &str,
     id_token_alg: Alg,
+    scope_claims_for: Option<&Scope>,
 ) -> IdTokenInput<'a> {
-    let extra = family
+    let mut extra = family
         .claims
         .as_ref()
         .map(|c| requested_claims(user, &c.id_token))
         .unwrap_or_default();
+    if let Some(granted) = scope_claims_for {
+        extra.extend(id_token_scope_claims(user, granted));
+    }
     IdTokenInput {
         issuer,
         sub,
@@ -884,6 +890,7 @@ impl TokenService {
                 nonce,
                 &access_token,
                 id_signer.alg(),
+                client.id_token_scope_claims.then_some(scope),
             );
             for (k, v) in source.claims(tenant, scope, TokenTarget::IdToken, check) {
                 input.extra.entry(k).or_insert(v);
@@ -1326,6 +1333,7 @@ mod tests {
             None,
             "at",
             Alg::RS256,
+            None,
         );
         assert_eq!(input.auth_time, f.auth_time);
         assert_eq!(input.acr, Some(ACR_PWD));
@@ -1353,17 +1361,83 @@ mod tests {
     }
 
     #[test]
+    fn family_id_token_input_adds_scope_claims_only_when_opted_in() {
+        let mut f = family("rp", "openid profile email");
+        f.claims = Some(ClaimsRequest {
+            userinfo: vec![],
+            id_token: vec![RequestedClaim {
+                name: "email".into(),
+                essential: false,
+                values: vec![],
+            }],
+        });
+        let u = user(StandardClaims {
+            name: Some("Alice A".into()),
+            ..StandardClaims::default()
+        });
+        let sub = u.id.to_string();
+        let input = |nonce, granted: Option<&Scope>| {
+            family_id_token_input(
+                "https://op.test",
+                &sub,
+                &f,
+                &u,
+                now(),
+                nonce,
+                "at",
+                Alg::RS256,
+                granted,
+            )
+        };
+
+        // Not opted in: only the `claims` parameter extras, no scope claims.
+        let off = input(Some("n"), None);
+        assert_eq!(off.extra["email"], "alice@example.test", "claims parameter");
+        for absent in ["name", "email_verified", "updated_at", "preferred_username"] {
+            assert!(!off.extra.contains_key(absent), "{absent}");
+        }
+
+        // Opted in with `openid profile`: profile claims, no email scope claims beyond the
+        // `claims` parameter request.
+        let profile = Scope::parse("openid profile").unwrap();
+        let on = input(Some("n"), Some(&profile));
+        assert_eq!(on.extra["name"], "Alice A");
+        assert!(on.extra.contains_key("updated_at"));
+        assert!(!on.extra.contains_key("email_verified"));
+        assert_eq!(on.extra["email"], "alice@example.test", "claims parameter");
+
+        // Refresh input (no nonce) carries the claims of the scope passed in.
+        let pe = Scope::parse("openid profile email").unwrap();
+        let refreshed = input(None, Some(&pe));
+        assert!(refreshed.nonce.is_none());
+        assert_eq!(refreshed.extra["name"], "Alice A");
+        assert_eq!(refreshed.extra["email_verified"], true);
+        let narrowed = input(None, Some(&profile));
+        assert!(!narrowed.extra.contains_key("email_verified"));
+    }
+
+    #[test]
     fn at_hash_follows_the_id_token_alg() {
         let f = family("rp", "openid");
         let u = user(StandardClaims::default());
         let sub = u.id.to_string();
         for alg in [Alg::RS256, Alg::ES256, Alg::Ed25519] {
-            let input =
-                family_id_token_input("https://op.test", &sub, &f, &u, now(), None, "at", alg);
+            let input = family_id_token_input(
+                "https://op.test",
+                &sub,
+                &f,
+                &u,
+                now(),
+                None,
+                "at",
+                alg,
+                None,
+            );
             assert_eq!(input.at_hash, Some(token_hash(alg, "at")));
         }
-        let sha256 = family_id_token_input("i", &sub, &f, &u, now(), None, "at", Alg::ES256);
-        let sha512 = family_id_token_input("i", &sub, &f, &u, now(), None, "at", Alg::Ed25519);
+        let sha256 = family_id_token_input("i", &sub, &f, &u, now(), None, "at", Alg::ES256, None);
+        let sha512 =
+            family_id_token_input("i", &sub, &f, &u, now(), None, "at", Alg::Ed25519, None);
         assert_ne!(sha256.at_hash, sha512.at_hash);
     }
 

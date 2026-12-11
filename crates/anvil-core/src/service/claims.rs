@@ -1,8 +1,10 @@
 //! Claim builders for ID tokens, access tokens and UserInfo (OIDC Core §2, §5; RFC 9068).
 //!
 //! Pure functions: no I/O, no clock, no randomness. Callers pass `now` and the `jti`.
-//! Scope claims (`profile`, `email`, `address`, `phone`) go to UserInfo only; the ID token
-//! carries the protocol claims plus whatever `claims.id_token` requested.
+//! Scope claims (`profile`, `email`, `address`, `phone`) go to UserInfo. By default the ID token
+//! carries the protocol claims plus whatever `claims.id_token` requested; a client with
+//! `id_token_scope_claims` also gets the granted `profile` and `email` claims in its ID token,
+//! built by the same [`scope_claims`] function UserInfo uses (DX-09).
 
 use serde_json::{Map, Value};
 use time::{Duration, OffsetDateTime};
@@ -165,6 +167,20 @@ pub fn scope_claims(user: &User, scope: &Scope) -> Map<String, Value> {
     m
 }
 
+/// The scopes whose claims a client with `id_token_scope_claims` also gets in its ID token (DX-09).
+pub const ID_TOKEN_OPT_IN_SCOPES: &[&str] = &["profile", "email"];
+
+/// The ID token share of [`scope_claims`]: the claims of the granted scopes that are in
+/// [`ID_TOKEN_OPT_IN_SCOPES`]. Never widens the grant; `address` and `phone` stay in UserInfo.
+pub fn id_token_scope_claims(user: &User, granted: &Scope) -> Map<String, Value> {
+    let narrowed: Scope = granted
+        .iter()
+        .filter(|s| ID_TOKEN_OPT_IN_SCOPES.contains(s))
+        .map(str::to_owned)
+        .collect();
+    scope_claims(user, &narrowed)
+}
+
 /// Claims individually requested through the `claims` parameter (OIDC Core §5.5). Unknown claims
 /// and claims without a value are omitted. `sub` is never produced here.
 pub fn requested_claims(user: &User, req: &[RequestedClaim]) -> Map<String, Value> {
@@ -191,7 +207,9 @@ pub struct IdTokenInput<'a> {
     pub amr: &'a [String],
     pub sid: Option<String>,
     pub at_hash: Option<String>,
-    /// `claims.id_token` requests; protocol claims are never overridden by these.
+    /// `claims.id_token` requests, plus the granted `profile`/`email` scope claims for clients
+    /// with `id_token_scope_claims` (UserInfo by default; DX-09). Protocol claims are never
+    /// overridden by these.
     pub extra: Map<String, Value>,
 }
 
@@ -330,6 +348,28 @@ pub(crate) mod tests {
 
     fn scope(s: &str) -> Scope {
         Scope::parse(s).unwrap()
+    }
+
+    #[test]
+    fn id_token_scope_claims_only_profile_and_email_of_granted() {
+        let u = user(full_claims());
+        let all = scope("openid profile email address phone");
+        let c = id_token_scope_claims(&u, &all);
+        assert_eq!(c["email"], "alice@example.test");
+        assert_eq!(c["email_verified"], true);
+        assert_eq!(c["name"], "Alice A");
+        assert!(c.contains_key("updated_at"));
+        for absent in ["address", "phone_number", "phone_number_verified", "sub"] {
+            assert!(!c.contains_key(absent), "{absent}");
+        }
+        let profile_only = id_token_scope_claims(&u, &scope("openid profile"));
+        assert!(profile_only.contains_key("name"));
+        assert!(!profile_only.contains_key("email"));
+        assert!(!profile_only.contains_key("email_verified"));
+        assert!(id_token_scope_claims(&u, &scope("openid")).is_empty());
+        assert!(id_token_scope_claims(&u, &scope("openid address phone")).is_empty());
+        // Same values as UserInfo's builder for the same scopes.
+        assert_eq!(c, scope_claims(&u, &scope("profile email")));
     }
 
     #[test]
