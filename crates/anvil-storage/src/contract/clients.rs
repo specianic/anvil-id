@@ -894,6 +894,99 @@ pub async fn client_new_fields_round_trip(s: &TestStorage) {
     }
 }
 
+/// The 1.1.1 option `id_token_scope_claims` (DX-09): false on create unless set; true
+/// round-trips through create and get; an update with `Some` sets it, with `None` leaves it; a
+/// CIMD upsert always stores false, whatever the input says, on insert and on refresh.
+pub async fn client_id_token_scope_claims_defaults_false_and_updates(s: &TestStorage) {
+    let tenant = seed_tenant(s).await;
+    let clients = s.storage.clients();
+
+    let plain = new_client();
+    let created = clients.create(tenant, &plain).await.expect("create");
+    assert!(!created.id_token_scope_claims);
+    assert!(
+        !clients
+            .get(tenant, &plain.client_id)
+            .await
+            .expect("get")
+            .expect("client exists")
+            .id_token_scope_claims
+    );
+
+    let mut on = new_client();
+    on.id_token_scope_claims = true;
+    let created_on = clients.create(tenant, &on).await.expect("create");
+    assert_eq!(created_on, expected_client(tenant, &on));
+    assert_eq!(
+        clients.get(tenant, &on.client_id).await.expect("get"),
+        Some(created_on)
+    );
+
+    let mut now = created.updated_at;
+    let mut update = |u: ClientUpdate| {
+        now += Duration::seconds(1);
+        let at = now;
+        let id = plain.client_id.clone();
+        async move {
+            let updated = clients
+                .update(tenant, &id, &u, at)
+                .await
+                .expect("update")
+                .expect("client exists");
+            let read = clients
+                .get(tenant, &id)
+                .await
+                .expect("get")
+                .expect("client exists");
+            assert_eq!(read, updated, "get after update");
+            updated
+        }
+    };
+    let set = update(ClientUpdate {
+        id_token_scope_claims: Some(true),
+        ..ClientUpdate::default()
+    })
+    .await;
+    assert!(set.id_token_scope_claims);
+    let untouched = update(ClientUpdate {
+        name: Some("renamed".into()),
+        ..ClientUpdate::default()
+    })
+    .await;
+    assert!(untouched.id_token_scope_claims, "None leaves the option");
+    assert_eq!(untouched.name, "renamed");
+    let cleared = update(ClientUpdate {
+        id_token_scope_claims: Some(false),
+        ..ClientUpdate::default()
+    })
+    .await;
+    assert!(!cleared.id_token_scope_claims);
+
+    // A metadata-document client never carries the option.
+    let t1 = now_ms();
+    let mut doc = new_cimd_client();
+    doc.id_token_scope_claims = true;
+    let inserted = clients
+        .upsert_cimd(tenant, &doc, t1 + Duration::hours(1), t1)
+        .await
+        .expect("upsert_cimd");
+    assert!(!inserted.id_token_scope_claims, "insert stores false");
+    let t2 = t1 + Duration::minutes(5);
+    let refreshed = clients
+        .upsert_cimd(tenant, &doc, t2 + Duration::hours(1), t2)
+        .await
+        .expect("upsert_cimd");
+    assert!(!refreshed.id_token_scope_claims, "refresh keeps false");
+    assert!(
+        !clients
+            .get(tenant, &doc.client_id)
+            .await
+            .expect("get")
+            .expect("client exists")
+            .id_token_scope_claims
+    );
+}
+
 /// The rc.4 client home URLs (`client_uri`, `initiate_login_uri`): absent on create reads
 /// `None`; set values round-trip through create, get, list and update; `Some(None)` clears one
 /// without touching the other; an update that does not mention them leaves them alone; a CIMD

@@ -54,6 +54,7 @@ pub(crate) struct ClientRow {
     headless_native: bool,
     client_uri: Option<String>,
     initiate_login_uri: Option<String>,
+    id_token_scope_claims: bool,
 }
 
 impl TryFrom<ClientRow> for Client {
@@ -114,6 +115,7 @@ impl TryFrom<ClientRow> for Client {
             require_pushed_authorization_requests: r.require_pushed_authorization_requests,
             client_kind: parse_enum(&r.client_kind, ClientKind::parse, "client.client_kind")?,
             headless_native: r.headless_native,
+            id_token_scope_claims: r.id_token_scope_claims,
             client_uri: r.client_uri,
             initiate_login_uri: r.initiate_login_uri,
         })
@@ -160,9 +162,9 @@ pub(crate) async fn insert_client(
               backchannel_logout_session_required, allowed_resources, mfa_policy,
               registration_source, metadata_expires_at, registration_access_token_hash,
               organization, require_pushed_authorization_requests, client_kind, headless_native,
-              client_uri, initiate_login_uri)
+              client_uri, initiate_login_uri, id_token_scope_claims)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)",
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33)",
         client.id.0,
         tenant.0,
         client.client_id,
@@ -195,6 +197,7 @@ pub(crate) async fn insert_client(
         client.headless_native,
         client.client_uri,
         client.initiate_login_uri,
+        client.id_token_scope_claims,
     )
     .execute(conn)
     .await
@@ -231,6 +234,7 @@ pub(crate) async fn insert_client(
         require_pushed_authorization_requests: client.require_pushed_authorization_requests,
         client_kind: client.client_kind,
         headless_native: client.headless_native,
+        id_token_scope_claims: client.id_token_scope_claims,
         client_uri: client.client_uri.clone(),
         initiate_login_uri: client.initiate_login_uri.clone(),
     })
@@ -270,7 +274,8 @@ impl ClientRepo for SqliteClients {
                         AS "require_pushed_authorization_requests!: bool",
                       client_kind AS "client_kind!",
                       headless_native AS "headless_native!: bool",
-                      client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?"
+                      client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?",
+                      id_token_scope_claims AS "id_token_scope_claims!: bool"
                  FROM client WHERE tenant_id = ?1 AND client_id = ?2"#,
             tenant.0,
             client_id,
@@ -315,7 +320,8 @@ impl ClientRepo for SqliteClients {
                         AS "require_pushed_authorization_requests!: bool",
                       client_kind AS "client_kind!",
                       headless_native AS "headless_native!: bool",
-                      client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?"
+                      client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?",
+                      id_token_scope_claims AS "id_token_scope_claims!: bool"
                  FROM client
                 WHERE tenant_id = ?1 AND (?2 IS NULL OR id > ?2)
                 ORDER BY id
@@ -422,7 +428,8 @@ impl ClientRepo for SqliteClients {
                       client_kind = COALESCE(?29, client_kind),
                       headless_native = COALESCE(?30, headless_native),
                       client_uri = CASE WHEN ?31 THEN ?32 ELSE client_uri END,
-                      initiate_login_uri = CASE WHEN ?33 THEN ?34 ELSE initiate_login_uri END
+                      initiate_login_uri = CASE WHEN ?33 THEN ?34 ELSE initiate_login_uri END,
+                      id_token_scope_claims = COALESCE(?35, id_token_scope_claims)
                 WHERE tenant_id = ?1 AND client_id = ?2
             RETURNING id AS "id!: uuid::Uuid", tenant_id AS "tenant_id!: uuid::Uuid",
                       client_id AS "client_id!", name AS "name!", client_type AS "client_type!",
@@ -448,7 +455,8 @@ impl ClientRepo for SqliteClients {
                         AS "require_pushed_authorization_requests!: bool",
                       client_kind AS "client_kind!",
                       headless_native AS "headless_native!: bool",
-                      client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?""#,
+                      client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?",
+                      id_token_scope_claims AS "id_token_scope_claims!: bool""#,
             tenant.0,
             client_id,
             update.name,
@@ -483,6 +491,7 @@ impl ClientRepo for SqliteClients {
             client_uri,
             set_initiate_login_uri,
             initiate_login_uri,
+            update.id_token_scope_claims,
         )
         .fetch_optional(&self.writer)
         .await
@@ -600,10 +609,10 @@ impl ClientRepo for SqliteClients {
                     allowed_resources, mfa_policy, registration_source, metadata_expires_at,
                     registration_access_token_hash, organization,
                     require_pushed_authorization_requests, client_kind, headless_native,
-                    client_uri, initiate_login_uri)
+                    client_uri, initiate_login_uri, id_token_scope_claims)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15,
                        ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, 'cimd', ?24, ?25, ?26, ?27, ?28,
-                       ?29, ?30, ?31)
+                       ?29, ?30, ?31, 0)
                ON CONFLICT (tenant_id, client_id) DO UPDATE
                   SET name = excluded.name,
                       client_type = excluded.client_type,
@@ -634,7 +643,8 @@ impl ClientRepo for SqliteClients {
                       client_kind = excluded.client_kind,
                       headless_native = excluded.headless_native,
                       client_uri = excluded.client_uri,
-                      initiate_login_uri = excluded.initiate_login_uri
+                      initiate_login_uri = excluded.initiate_login_uri,
+                      id_token_scope_claims = 0
                 WHERE client.registration_source = 'cimd'
             RETURNING id AS "id!: uuid::Uuid", tenant_id AS "tenant_id!: uuid::Uuid",
                       client_id AS "client_id!", name AS "name!", client_type AS "client_type!",
@@ -660,7 +670,8 @@ impl ClientRepo for SqliteClients {
                         AS "require_pushed_authorization_requests!: bool",
                       client_kind AS "client_kind!",
                       headless_native AS "headless_native!: bool",
-                      client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?""#,
+                      client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?",
+                      id_token_scope_claims AS "id_token_scope_claims!: bool""#,
             client.id.0,
             tenant.0,
             client.client_id,
@@ -737,7 +748,8 @@ impl ClientRepo for SqliteClients {
                         AS "require_pushed_authorization_requests!: bool",
                       client_kind AS "client_kind!",
                       headless_native AS "headless_native!: bool",
-                      client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?"
+                      client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?",
+                      id_token_scope_claims AS "id_token_scope_claims!: bool"
                  FROM client
                 WHERE tenant_id = ?1 AND client_id = ?2 AND registration_source = 'dynamic'
                   AND registration_access_token_hash = ?3"#,

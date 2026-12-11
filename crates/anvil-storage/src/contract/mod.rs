@@ -409,6 +409,8 @@ macro_rules! storage_contract_tests {
             client_home_urls_round_trip,
             peek_self_service_token_reports_usable_tokens_only,
             peek_self_service_token_never_consumes,
+            // ---- 1.1.1 (plan 09.1-01): ID token scope claims option ----
+            client_id_token_scope_claims_defaults_false_and_updates,
         );
     };
     (@each $factory:path; $($name:ident),+ $(,)?) => {

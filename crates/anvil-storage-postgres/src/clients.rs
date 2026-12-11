@@ -54,6 +54,7 @@ pub(crate) struct ClientRow {
     headless_native: bool,
     client_uri: Option<String>,
     initiate_login_uri: Option<String>,
+    id_token_scope_claims: bool,
 }
 
 impl ClientRow {
@@ -124,6 +125,7 @@ impl ClientRow {
             require_pushed_authorization_requests: self.require_pushed_authorization_requests,
             client_kind: enum_from("client.client_kind", &self.client_kind, ClientKind::parse)?,
             headless_native: self.headless_native,
+            id_token_scope_claims: self.id_token_scope_claims,
             client_uri: self.client_uri,
             initiate_login_uri: self.initiate_login_uri,
         })
@@ -164,6 +166,7 @@ pub(crate) fn client_from_new(tenant: TenantId, c: &NewClient) -> Client {
         require_pushed_authorization_requests: c.require_pushed_authorization_requests,
         client_kind: c.client_kind,
         headless_native: c.headless_native,
+        id_token_scope_claims: c.id_token_scope_claims,
         client_uri: c.client_uri.clone(),
         initiate_login_uri: c.initiate_login_uri.clone(),
     }
@@ -194,9 +197,10 @@ where
               backchannel_logout_session_required, allowed_resources, mfa_policy,
               registration_source, metadata_expires_at, registration_access_token_hash,
               organization, require_pushed_authorization_requests, client_kind, headless_native,
-              client_uri, initiate_login_uri)
+              client_uri, initiate_login_uri, id_token_scope_claims)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                 $18, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)",
+                 $18, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
+                 $33)",
         c.id.0,
         tenant.0,
         c.client_id,
@@ -231,6 +235,7 @@ where
         c.headless_native,
         c.client_uri,
         c.initiate_login_uri,
+        c.id_token_scope_claims,
     )
     .execute(exec)
     .await
@@ -255,7 +260,7 @@ impl ClientRepo for PgClients {
                     backchannel_logout_session_required, allowed_resources, mfa_policy,
                     registration_source, metadata_expires_at, registration_access_token_hash,
                     organization, require_pushed_authorization_requests, client_kind, headless_native,
-                    client_uri, initiate_login_uri
+                    client_uri, initiate_login_uri, id_token_scope_claims
                FROM client
               WHERE tenant_id = $1 AND client_id = $2",
             tenant.0,
@@ -283,7 +288,7 @@ impl ClientRepo for PgClients {
                     backchannel_logout_session_required, allowed_resources, mfa_policy,
                     registration_source, metadata_expires_at, registration_access_token_hash,
                     organization, require_pushed_authorization_requests, client_kind, headless_native,
-                    client_uri, initiate_login_uri
+                    client_uri, initiate_login_uri, id_token_scope_claims
                FROM client
               WHERE tenant_id = $1 AND ($2::uuid IS NULL OR id > $2)
               ORDER BY id
@@ -386,6 +391,7 @@ impl ClientRepo for PgClients {
                     headless_native = COALESCE($30, headless_native),
                     client_uri = CASE WHEN $31 THEN $32 ELSE client_uri END,
                     initiate_login_uri = CASE WHEN $33 THEN $34 ELSE initiate_login_uri END,
+                    id_token_scope_claims = COALESCE($35, id_token_scope_claims),
                     updated_at = $10
               WHERE tenant_id = $1 AND client_id = $2
           RETURNING id, tenant_id, client_id, name, client_type, application_type, auth_method,
@@ -395,7 +401,7 @@ impl ClientRepo for PgClients {
                     backchannel_logout_session_required, allowed_resources, mfa_policy,
                     registration_source, metadata_expires_at, registration_access_token_hash,
                     organization, require_pushed_authorization_requests, client_kind, headless_native,
-                    client_uri, initiate_login_uri",
+                    client_uri, initiate_login_uri, id_token_scope_claims",
             tenant.0,
             client_id,
             update.name,
@@ -430,6 +436,7 @@ impl ClientRepo for PgClients {
             client_uri,
             set_initiate_login_uri,
             initiate_login_uri,
+            update.id_token_scope_claims,
         )
         .fetch_optional(&self.pool)
         .await
@@ -540,10 +547,10 @@ impl ClientRepo for PgClients {
                   backchannel_logout_session_required, allowed_resources, mfa_policy,
                   registration_source, metadata_expires_at, registration_access_token_hash,
                   organization, require_pushed_authorization_requests, client_kind, headless_native,
-                  client_uri, initiate_login_uri)
+                  client_uri, initiate_login_uri, id_token_scope_claims)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
                      $18, $18, $19, $20, $21, $22, $23, 'cimd', $24, $25, $26, $27, $28, $29,
-                     $30, $31)
+                     $30, $31, false)
              ON CONFLICT (tenant_id, client_id) DO UPDATE
                 SET name = EXCLUDED.name,
                     client_type = EXCLUDED.client_type,
@@ -574,7 +581,8 @@ impl ClientRepo for PgClients {
                     client_kind = EXCLUDED.client_kind,
                     headless_native = EXCLUDED.headless_native,
                     client_uri = EXCLUDED.client_uri,
-                    initiate_login_uri = EXCLUDED.initiate_login_uri
+                    initiate_login_uri = EXCLUDED.initiate_login_uri,
+                    id_token_scope_claims = false
               WHERE client.registration_source = 'cimd'
           RETURNING id, tenant_id, client_id, name, client_type, application_type, auth_method,
                     secret_hash, jwks, redirect_uris, grant_types, scopes, require_pkce,
@@ -583,7 +591,7 @@ impl ClientRepo for PgClients {
                     backchannel_logout_session_required, allowed_resources, mfa_policy,
                     registration_source, metadata_expires_at, registration_access_token_hash,
                     organization, require_pushed_authorization_requests, client_kind, headless_native,
-                    client_uri, initiate_login_uri",
+                    client_uri, initiate_login_uri, id_token_scope_claims",
             c.id.0,
             tenant.0,
             c.client_id,
@@ -642,7 +650,7 @@ impl ClientRepo for PgClients {
                     backchannel_logout_session_required, allowed_resources, mfa_policy,
                     registration_source, metadata_expires_at, registration_access_token_hash,
                     organization, require_pushed_authorization_requests, client_kind, headless_native,
-                    client_uri, initiate_login_uri
+                    client_uri, initiate_login_uri, id_token_scope_claims
                FROM client
               WHERE tenant_id = $1 AND client_id = $2 AND registration_source = 'dynamic'
                 AND registration_access_token_hash = $3",

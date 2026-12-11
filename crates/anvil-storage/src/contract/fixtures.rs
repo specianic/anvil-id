@@ -262,6 +262,8 @@ pub fn new_client() -> NewClient {
         require_pushed_authorization_requests: false,
         client_kind: anvil_core::model::ClientKind::Application,
         headless_native: false,
+        // 1.1.1 default; client_id_token_scope_claims_defaults_false_and_updates covers true.
+        id_token_scope_claims: false,
         // rc.4 defaults; client_home_urls_round_trip covers set, cleared and absent values.
         client_uri: None,
         initiate_login_uri: None,
@@ -302,6 +304,7 @@ pub fn expected_client(tenant: TenantId, c: &NewClient) -> Client {
         require_pushed_authorization_requests: c.require_pushed_authorization_requests,
         client_kind: c.client_kind,
         headless_native: c.headless_native,
+        id_token_scope_claims: c.id_token_scope_claims,
         client_uri: c.client_uri.clone(),
         initiate_login_uri: c.initiate_login_uri.clone(),
     }

@@ -38,8 +38,8 @@ use uuid::Uuid;
 /// Last schema version shipped in 0.1.
 const LAST_V0_1_VERSION: i64 = 2;
 
-/// Schema version of the final 1.0 schema (the newest migration).
-const LATEST_VERSION: i64 = 11;
+/// Schema version of the newest migration (1.1.1: 0012).
+const LATEST_VERSION: i64 = 12;
 
 /// Fixed test KEK (never a production key).
 const TEST_KEK: [u8; 32] = [0x42; 32];

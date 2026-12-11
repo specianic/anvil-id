@@ -463,8 +463,9 @@ pub trait ClientRepo: Send + Sync {
     async fn delete(&self, tenant: TenantId, client_id: &str) -> Result<bool, StorageError>;
 
     /// Materializes a Client ID Metadata Document client (OIDC-17) in one statement or
-    /// transaction. The stored row always has `registration_source = Cimd` and
-    /// `metadata_expires_at = metadata_expires_at`, whatever `client` says. If no client with
+    /// transaction. The stored row always has `registration_source = Cimd`,
+    /// `metadata_expires_at = metadata_expires_at` and `id_token_scope_claims = false` (an
+    /// administrator-only option, DX-09), whatever `client` says. If no client with
     /// `client.client_id` exists it is inserted (`created_at = updated_at = now`). If a `Cimd`
     /// client with that `client_id` exists, its metadata fields (everything except the row id,
     /// `client_id` and `created_at`) are replaced and `updated_at = now`; its token families are
