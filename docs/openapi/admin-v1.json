@@ -13525,6 +13525,7 @@
           "require_pushed_authorization_requests",
           "client_kind",
           "headless_native",
+          "id_token_scope_claims",
           "registration_source",
           "created_at",
           "updated_at"
@@ -13598,6 +13599,10 @@
           "headless_native": {
             "type": "boolean",
             "description": "May use the native headless flow API (administrator-registered first-party clients\nwith PKCE only)."
+          },
+          "id_token_scope_claims": {
+            "type": "boolean",
+            "description": "Also put the claims of the granted `profile` and `email` scopes in the ID token (they\nstay available from UserInfo). For client libraries that read only the ID token.\nAdministrator-registered clients only; default false."
           },
           "id_token_signed_response_alg": {
             "type": "string",
@@ -14103,6 +14108,13 @@
               "null"
             ],
             "description": "Default `false`. Needs `consent_mode` `skip_first_party`, PKCE and `client_kind`\n`application` (422 otherwise)."
+          },
+          "id_token_scope_claims": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Also put the claims of the granted `profile` and `email` scopes in the ID token (they\nstay available from UserInfo). For client libraries that read only the ID token.\nAdministrator-registered clients only; default false."
           },
           "id_token_signed_response_alg": {
             "type": [
@@ -17589,6 +17601,13 @@
               "null"
             ],
             "description": "Needs `consent_mode` `skip_first_party`, PKCE, `client_kind` `application` and an\nadministrator-registered client (422 otherwise)."
+          },
+          "id_token_scope_claims": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Also put the claims of the granted `profile` and `email` scopes in the ID token (they\nstay available from UserInfo). For client libraries that read only the ID token.\nAdministrator-registered clients only (422 when set to `true` on a dynamic or metadata\ndocument client); absent keeps the current value."
           },
           "id_token_signed_response_alg": {
             "type": [

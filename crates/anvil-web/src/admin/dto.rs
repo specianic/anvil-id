@@ -1089,6 +1089,10 @@ pub struct ClientView {
     /// May use the native headless flow API (administrator-registered first-party clients
     /// with PKCE only).
     pub headless_native: bool,
+    /// Also put the claims of the granted `profile` and `email` scopes in the ID token (they
+    /// stay available from UserInfo). For client libraries that read only the ID token.
+    /// Administrator-registered clients only; default false.
+    pub id_token_scope_claims: bool,
     /// OIDC `client_uri`, the app's home page; `null` = none. The end-user pages link to it
     /// ("Back to <app>") only for administrator-registered (static) clients; values of dynamic
     /// and metadata-document clients are stored and shown here but never rendered to end users.
@@ -1139,6 +1143,7 @@ impl From<Client> for ClientView {
             require_pushed_authorization_requests: c.require_pushed_authorization_requests,
             client_kind: c.client_kind.into(),
             headless_native: c.headless_native,
+            id_token_scope_claims: c.id_token_scope_claims,
             client_uri: c.client_uri,
             initiate_login_uri: c.initiate_login_uri,
             registration_source: c.registration_source.into(),
@@ -1261,6 +1266,11 @@ pub struct CreateClient {
     /// `application` (422 otherwise).
     #[serde(default)]
     pub headless_native: Option<bool>,
+    /// Also put the claims of the granted `profile` and `email` scopes in the ID token (they
+    /// stay available from UserInfo). For client libraries that read only the ID token.
+    /// Administrator-registered clients only; default false.
+    #[serde(default)]
+    pub id_token_scope_claims: Option<bool>,
     /// The app's home page (OIDC `client_uri`): an absolute https URL with a host, no userinfo
     /// and no fragment, at most 2048 characters; http only for localhost and loopback addresses
     /// (422 otherwise). Shown to end users ("Back to <app>") for administrator-registered
@@ -1295,8 +1305,9 @@ impl CreateClient {
                 .unwrap_or(defaults.require_pushed_authorization_requests),
             client_kind: self.client_kind.map_or(defaults.client_kind, Into::into),
             headless_native: self.headless_native.unwrap_or(defaults.headless_native),
-            // wired by the admin API request field in 09.1-04
-            id_token_scope_claims: defaults.id_token_scope_claims,
+            id_token_scope_claims: self
+                .id_token_scope_claims
+                .unwrap_or(defaults.id_token_scope_claims),
             client_uri: self.client_uri.clone(),
             initiate_login_uri: self.initiate_login_uri.clone(),
         };
@@ -1379,6 +1390,12 @@ pub struct UpdateClient {
     /// administrator-registered client (422 otherwise).
     #[serde(default)]
     pub headless_native: Option<bool>,
+    /// Also put the claims of the granted `profile` and `email` scopes in the ID token (they
+    /// stay available from UserInfo). For client libraries that read only the ID token.
+    /// Administrator-registered clients only (422 when set to `true` on a dynamic or metadata
+    /// document client); absent keeps the current value.
+    #[serde(default)]
+    pub id_token_scope_claims: Option<bool>,
     /// `null` removes the home page; the rules of `CreateClient.client_uri`.
     #[serde(default, deserialize_with = "double_option")]
     #[schema(value_type = Option<String>)]
@@ -1406,8 +1423,7 @@ impl UpdateClient {
             require_pushed_authorization_requests: self.require_pushed_authorization_requests,
             client_kind: self.client_kind.map(Into::into),
             headless_native: self.headless_native,
-            // wired by the admin API request field in 09.1-04
-            id_token_scope_claims: None,
+            id_token_scope_claims: self.id_token_scope_claims,
             client_uri: self.client_uri,
             initiate_login_uri: self.initiate_login_uri,
         };

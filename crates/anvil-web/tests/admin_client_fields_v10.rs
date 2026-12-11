@@ -1,14 +1,18 @@
 //! Management API 1.0 client and tenant fields end to end: `require_pushed_authorization_requests`,
-//! `client_kind` and `headless_native` on clients, `par` and `headless` in tenant settings. Each
+//! `client_kind` and `headless_native` on clients (and, since 1.1.1, `id_token_scope_claims`),
+//! `par` and `headless` in tenant settings. Each
 //! field round-trips through create, patch and get; the field-combination rules of
 //! `service::client::validate_client_policy` and the headless origin rules are refused with a
 //! 422 problem naming the field.
 
 mod admin_support;
+mod authz;
+mod dcr_support;
 mod support;
 
 use admin_support::*;
 use anvil_cache::limiter::RateQuota;
+use anvil_core::model::{AuditAction, AuditQuery, DcrPolicy};
 use axum::http::Method;
 use serde_json::{Value, json};
 use support::{TestApp, TestResponse, json as body_json};
@@ -528,5 +532,104 @@ async fn config_document_carries_v10_fields_and_matches_the_schema() {
     assert_eq!(
         get_client(&app, &t, "agent-app").await["consent_mode"],
         "required"
+    );
+}
+
+/// 1.1.1 (DX-09): `id_token_scope_claims` defaults to false, is set on create, cleared and kept
+/// by PATCH, and a change is audited as `client_updated` naming the field.
+#[tokio::test]
+async fn id_token_scope_claims_round_trip() {
+    let app = app_with(false).await;
+    let t = admin_token(&app, "admin:read admin:write").await;
+
+    let plain = create(&app, &t, json!({})).await;
+    assert_eq!(
+        get_client(&app, &t, &plain).await["id_token_scope_claims"],
+        false
+    );
+
+    let opted = create(&app, &t, json!({"id_token_scope_claims": true})).await;
+    assert_eq!(
+        get_client(&app, &t, &opted).await["id_token_scope_claims"],
+        true
+    );
+
+    // PATCH without the field leaves it unchanged.
+    let resp = patch_client(&app, &t, &opted, json!({"name": "Renamed"})).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let c = get_client(&app, &t, &opted).await;
+    assert_eq!(c["id_token_scope_claims"], true);
+    assert_eq!(c["name"], "Renamed");
+
+    // PATCH false clears it and the audit event names the field.
+    let resp = patch_client(&app, &t, &opted, json!({"id_token_scope_claims": false})).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(
+        get_client(&app, &t, &opted).await["id_token_scope_claims"],
+        false
+    );
+
+    let tenant = dcr_support::tenant(&app, None).await;
+    let events = app
+        .storage()
+        .audit()
+        .query(
+            tenant.id,
+            &AuditQuery {
+                limit: 500,
+                ..AuditQuery::default()
+            },
+        )
+        .await
+        .expect("audit query")
+        .items;
+    let fields: Vec<Value> = events
+        .iter()
+        .filter(|e| e.action == AuditAction::ClientUpdated)
+        .map(|e| serde_json::to_value(e.details.as_map()).unwrap()["fields"].clone())
+        .collect();
+    assert!(
+        fields.contains(&json!(["id_token_scope_claims"])),
+        "{fields:?}"
+    );
+
+    // Not a boolean: refused by the wire type, nothing changed.
+    let resp = patch_client(&app, &t, &opted, json!({"id_token_scope_claims": "yes"})).await;
+    assert!(resp.status.is_client_error(), "{}", resp.text());
+    assert_eq!(
+        get_client(&app, &t, &opted).await["id_token_scope_claims"],
+        false
+    );
+}
+
+/// Only administrator-registered (static) clients may put scope claims in the ID token: an
+/// administrator cannot turn it on for a dynamically registered client (422 naming the field,
+/// row unchanged); setting false is accepted.
+#[tokio::test]
+async fn id_token_scope_claims_refused_for_dynamic_client() {
+    let app = app_with(false).await;
+    dcr_support::set_policy(&app, DcrPolicy::Open).await;
+    let resp = dcr_support::register(&app, &dcr_support::web_request(), None).await;
+    assert_eq!(resp.status, 201, "{}", resp.text());
+    let client_id = body_json(&resp)["client_id"].as_str().unwrap().to_owned();
+
+    let t = admin_token(&app, "admin:read admin:write").await;
+    let resp = patch_client(&app, &t, &client_id, json!({"id_token_scope_claims": true})).await;
+    assert_field_error(&resp, "id_token_scope_claims");
+    let c = get_client(&app, &t, &client_id).await;
+    assert_eq!(c["id_token_scope_claims"], false);
+    assert_eq!(c["registration_source"], "dynamic");
+
+    let resp = patch_client(
+        &app,
+        &t,
+        &client_id,
+        json!({"id_token_scope_claims": false}),
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(
+        get_client(&app, &t, &client_id).await["id_token_scope_claims"],
+        false
     );
 }
