@@ -123,7 +123,9 @@
 # Release 1.1.1 adds the ID token scope-claims option (DX-09): static clients only, ID tokens
 # unchanged by default, opted-in clients get only the granted profile/email claims (never
 # address/phone, never userinfo-only attributes), refreshed ID tokens follow the narrowed scope,
-# and agents get only the claims of the scopes their user consented to.
+# and agents get only the claims of the scopes their user consented to. Dynamic registration
+# (RFC 7591), RFC 7592 updates and Client ID Metadata Documents ignore the member (the stored client
+# stays false), and the admin API refuses to set it on a dynamic or metadata-document client.
 #
 # Every finding prints one `SECURITY TEST MISSING:` line.
 set -euo pipefail
@@ -1263,6 +1265,11 @@ client policy: DCR and CIMD cannot set admin-only fields|$W/security_cimd.rs|hea
 client policy: DCR and CIMD cannot set admin-only fields|crates/anvil-core/src/oauth/registration.rs|client_kind_agent_refused_via_dcr_metadata_injection
 client policy: DCR and CIMD cannot set admin-only fields|crates/anvil-core/src/oauth/cimd.rs|headless_native_refused_via_cimd
 client policy: DCR and CIMD cannot set admin-only fields|crates/anvil-core/src/service/registration.rs|par_metadata_stored_and_admin_fields_never_taken_from_the_request
+client policy: DCR and CIMD cannot set admin-only fields|$W/security_registration.rs|id_token_scope_claims_ignored_via_dcr
+client policy: DCR and CIMD cannot set admin-only fields|$W/security_cimd.rs|id_token_scope_claims_ignored_via_cimd
+client policy: DCR and CIMD cannot set admin-only fields|crates/anvil-core/src/oauth/registration.rs|id_token_scope_claims_ignored_via_dcr
+client policy: DCR and CIMD cannot set admin-only fields|crates/anvil-core/src/oauth/cimd.rs|id_token_scope_claims_ignored_via_cimd
+client policy: ID token scope claims for static clients only|$W/admin_client_fields_v10.rs|id_token_scope_claims_refused_for_dynamic_client
 client policy: headless origins exact, no wildcard or path|$W/admin_client_fields_v10.rs|headless_origins_reject_wildcard_and_path
 client policy: headless origins exact, no wildcard or path|crates/anvil-core/src/model/tenant.rs|headless_origin_validation_rejects_wildcard_path_and_http
 client policy: headless origins exact, no wildcard or path|crates/anvil-core/src/service/tenant.rs|headless_settings_are_validated
