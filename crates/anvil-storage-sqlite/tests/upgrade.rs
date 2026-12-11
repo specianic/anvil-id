@@ -14,7 +14,8 @@
 //! new client columns, all additive) starts from the beta.1 schema (version 9) with
 //! organization data. 1.0.0-rc.3 → rc.4 (migration 0011: nullable client_uri and
 //! initiate_login_uri columns) starts from the rc.3 schema (version 10) with one client of each
-//! registration source.
+//! registration source. 1.1.0 → 1.1.1 (migration 0012: the client column id_token_scope_claims,
+//! NOT NULL DEFAULT 0) starts from the 1.1.0 schema (version 11; 1.1.0 shipped no migration).
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -2247,4 +2248,272 @@ pub async fn upgraded_rc3_sqlite() -> TestStorage {
 
 mod upgraded_rc3_contract {
     anvil_storage::storage_contract_tests!(crate::upgraded_rc3_sqlite);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 1.1.0 → 1.1.1 (migration 0012: client column id_token_scope_claims, NOT NULL DEFAULT 0).
+// Additive only: every 1.1.0 row must survive unchanged and read id_token_scope_claims = false.
+
+/// Schema version shipped in 1.1.0 (0011_release_1_0_rc4; 1.1.0 added no migration).
+const V1_1_0_VERSION: i64 = 11;
+
+const V110_SYSTEM: Uuid = Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0110_0001);
+const V110_DEFAULT: Uuid = Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0110_0002);
+const V110_DANA: Uuid = Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0110_0011);
+const V110_FAMILY: Uuid = Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0110_0080);
+
+/// The 1.1.0 fixture's clients: (client_id, registration source).
+const V110_CLIENTS: [(&str, anvil_core::model::ClientSource); 3] = [
+    ("v110-web", anvil_core::model::ClientSource::Static),
+    ("v110-native", anvil_core::model::ClientSource::Static),
+    ("v110-dcr", anvil_core::model::ClientSource::Dynamic),
+];
+
+struct UpgradedV110 {
+    storage: SqliteStorage,
+    url: String,
+    before: BTreeMap<String, Vec<String>>,
+    columns: BTreeMap<String, Vec<String>>,
+    counts_before: BTreeMap<String, i64>,
+    _dir: tempfile::TempDir,
+}
+
+/// Builds a file database through the 1.1.0 → latest upgrade path.
+async fn upgraded_from_v1_1_0() -> UpgradedV110 {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let url = format!("sqlite://{}", dir.path().join("anvil.db").display());
+    let pool = raw_pool(&url).await;
+    sqlx::migrate!()
+        .run_to(V1_1_0_VERSION, &pool)
+        .await
+        .expect("1.1.0 migrations apply");
+    let version: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
+        .fetch_one(&pool)
+        .await
+        .expect("version");
+    assert_eq!(version, V1_1_0_VERSION);
+    sqlx::raw_sql(include_str!("fixtures/release_1_1_0.sql"))
+        .execute(&pool)
+        .await
+        .expect("1.1.0 fixtures load");
+    let fk_violations: i64 = sqlx::query_scalar("SELECT count(*) FROM pragma_foreign_key_check")
+        .fetch_one(&pool)
+        .await
+        .expect("fk check");
+    assert_eq!(fk_violations, 0, "the 1.1.0 fixture is referentially valid");
+    let columns = table_columns(&pool).await;
+    assert!(
+        !columns["client"]
+            .iter()
+            .any(|c| c == "id_token_scope_claims"),
+        "the 1.1.0 schema has no id_token_scope_claims column"
+    );
+    let before = snapshot(&pool, &columns).await;
+    let counts_before = table_counts(&pool, &columns).await;
+    assert_eq!(counts_before.get("client").copied(), Some(3));
+    pool.close().await;
+
+    // The 1.1.1 binary starts: connect and migrate with the defaults (destructive refused).
+    let storage = SqliteStorage::connect(&url).await.expect("connect");
+    storage
+        .migrate_with(MigrateOptions::default())
+        .await
+        .expect("1.1.0 → latest upgrade applies without the destructive flag");
+    UpgradedV110 {
+        storage,
+        url,
+        before,
+        columns,
+        counts_before,
+        _dir: dir,
+    }
+}
+
+#[tokio::test]
+async fn upgrade_from_1_1_0_keeps_clients_and_defaults_id_token_scope_claims() {
+    use anvil_core::model::{ClientType, ClientUpdate, PageRequest};
+
+    let up = upgraded_from_v1_1_0().await;
+    let s = &up.storage;
+    let default = TenantId(V110_DEFAULT);
+    let pool = raw_pool(&up.url).await;
+
+    // Row counts per table and every value of every 1.1.0 column are unchanged.
+    assert_eq!(
+        table_counts(&pool, &up.columns).await,
+        up.counts_before,
+        "0012 must not add or lose a row in any 1.1.0 table"
+    );
+    assert_eq!(
+        snapshot(&pool, &up.columns).await,
+        up.before,
+        "the upgrade must not lose or change any row"
+    );
+    let version: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
+        .fetch_one(&pool)
+        .await
+        .expect("version");
+    assert_eq!(version, LATEST_VERSION);
+    let enabled: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM client WHERE id_token_scope_claims")
+            .fetch_one(&pool)
+            .await
+            .expect("count");
+    assert_eq!(
+        enabled, 0,
+        "id_token_scope_claims is false on every 1.1.0 row"
+    );
+    pool.close().await;
+
+    // Every client reads back through the traits with its source and the flag off.
+    for (client_id, source) in V110_CLIENTS {
+        let client = s
+            .clients()
+            .get(default, client_id)
+            .await
+            .expect("get client")
+            .unwrap_or_else(|| panic!("{client_id} survives"));
+        assert_eq!(client.registration_source, source, "{client_id}");
+        assert!(!client.id_token_scope_claims, "{client_id}");
+    }
+    let listed = s
+        .clients()
+        .list(
+            default,
+            PageRequest {
+                after: None,
+                limit: 10,
+            },
+        )
+        .await
+        .expect("list");
+    assert_eq!(listed.items.len(), 3);
+    assert!(listed.items.iter().all(|c| !c.id_token_scope_claims));
+
+    // The rc.4-era columns survive.
+    let web = s
+        .clients()
+        .get(default, "v110-web")
+        .await
+        .expect("get")
+        .expect("v110-web");
+    assert_eq!(web.client_type, ClientType::Confidential);
+    assert_eq!(
+        web.client_uri.as_deref(),
+        Some("https://rp110.example.test/")
+    );
+    assert_eq!(
+        web.initiate_login_uri.as_deref(),
+        Some("https://rp110.example.test/login")
+    );
+    assert_eq!(web.secret_hash, Some(SecretHash([0xe1; 32])));
+    let native = s
+        .clients()
+        .get(default, "v110-native")
+        .await
+        .expect("get")
+        .expect("v110-native");
+    assert_eq!(native.client_type, ClientType::Public);
+    assert!(native.headless_native);
+    assert!(
+        s.clients()
+            .get_by_registration_token(default, "v110-dcr", &SecretHash([0x73; 32]))
+            .await
+            .expect("get_by_registration_token")
+            .is_some(),
+        "the DCR registration token still authenticates"
+    );
+
+    // The upgraded rows accept the new field, and leave it alone when it is not given.
+    let updated = s
+        .clients()
+        .update(
+            default,
+            "v110-web",
+            &ClientUpdate {
+                id_token_scope_claims: Some(true),
+                ..ClientUpdate::default()
+            },
+            now(),
+        )
+        .await
+        .expect("update")
+        .expect("v110-web");
+    assert!(updated.id_token_scope_claims);
+    assert_eq!(
+        updated.client_uri.as_deref(),
+        Some("https://rp110.example.test/")
+    );
+    let reread = s
+        .clients()
+        .get(default, "v110-web")
+        .await
+        .expect("get")
+        .expect("v110-web");
+    assert!(reread.id_token_scope_claims, "the update is stored");
+    let untouched = s
+        .clients()
+        .get(default, "v110-native")
+        .await
+        .expect("get")
+        .expect("v110-native");
+    assert!(!untouched.id_token_scope_claims, "other clients keep false");
+
+    // The 1.1.0 token family and user are intact.
+    let families = s
+        .grants()
+        .families_for_user(default, UserId(V110_DANA))
+        .await
+        .expect("families_for_user");
+    assert_eq!(families.len(), 1);
+    assert_eq!(families[0].id, TokenFamilyId(V110_FAMILY));
+}
+
+#[tokio::test]
+async fn upgrade_from_1_1_0_is_idempotent_on_restart() {
+    let up = upgraded_from_v1_1_0().await;
+    up.storage
+        .migrate()
+        .await
+        .expect("a second start finds nothing pending");
+    let again = SqliteStorage::connect(&up.url).await.expect("reconnect");
+    again.migrate().await.expect("third start");
+    let pool = raw_pool(&up.url).await;
+    assert_eq!(table_counts(&pool, &up.columns).await, up.counts_before);
+    assert_eq!(snapshot(&pool, &up.columns).await, up.before);
+    let version: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
+        .fetch_one(&pool)
+        .await
+        .expect("version");
+    assert_eq!(version, LATEST_VERSION);
+    let applied: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+    assert_eq!(applied, LATEST_VERSION, "every migration recorded once");
+    pool.close().await;
+}
+
+/// Contract-suite factory: a database built through the 1.1.0 upgrade path, with the fixture
+/// tenants deleted through the storage traits (the contract tests start uninstalled).
+pub async fn upgraded_v1_1_0_sqlite() -> TestStorage {
+    let up = upgraded_from_v1_1_0().await;
+    for id in [V110_DEFAULT, V110_SYSTEM] {
+        assert!(
+            up.storage
+                .tenants()
+                .delete(TenantId(id))
+                .await
+                .expect("delete fixture tenant"),
+            "fixture tenant {id} missing"
+        );
+    }
+    TestStorage {
+        storage: Arc::new(up.storage),
+        _guard: Box::new(up._dir),
+    }
+}
+
+mod upgraded_v1_1_0_contract {
+    anvil_storage::storage_contract_tests!(crate::upgraded_v1_1_0_sqlite);
 }
