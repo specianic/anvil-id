@@ -14,6 +14,7 @@ actually shipped.
 | 0.2.0 | 2026-11-25 | Secure by default: passkeys, TOTP and recovery codes, consent, sessions, brute-force protection, audit log, introspection and revocation, key rotation, admin console |
 | 1.0.0 | 2026-11-28 | Credible for business: social sign-in and account linking, MFA policy, logout, theming and translations, multi-tenant administration, roles, webhooks, declarative configuration, dynamic client registration, organizations with enterprise SSO, pushed authorization requests, a headless flow API, user import and export, and a compatibility promise for 1.x |
 | 1.1.0 | 2026-12-10 | Developer experience: seed on start, an admin API client from the environment, `anvilid dev`, a development mailbox, a GitHub Action and CI recipes, Testcontainers recipes, and six framework quickstarts with examples that CI signs into |
+| 1.1.1 | 2026-12-11 | ID token claims option: an optional, per-application setting (`id_token_scope_claims`, off by default, set only by an administrator) that also puts the claims of the granted `email` and `profile` scopes in the ID token, for client libraries that read only the ID token |
 
 0.3 and 0.4 were development milestones that were never published as releases; their features
 shipped in 1.0.0. Release candidates 1.0.0-rc.1 to rc.4 preceded 1.0.0. See
@@ -22,11 +23,6 @@ for what 1.x promises.
 
 ## Next: 1.x
 
-- **ID token claims option (next release, 1.1.1):** an optional, per-application setting
-  (`id_token_scope_claims`) that also puts the claims of the granted `email` and `profile` scopes
-  in the ID token, for client libraries that read only the ID token. Off by default and set only by
-  an administrator; until 1.1.1 is released these claims come from the UserInfo endpoint when an
-  access token is issued.
 - Smaller items deferred from 1.0 (see [Upgrading](UPGRADING.md)).
 
 See the [testing guide](guides/testing-your-app.md) for what 1.1 added for developers.

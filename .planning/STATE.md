@@ -2,17 +2,15 @@
 gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
-current_phase: "09.1"
-current_phase_name: id-token-claims-option-1-1-x
-status: executing
-stopped_at: 09.1-07 Task 2 owner checkpoint (push + v1.1.1 tag); Task 1 gate green locally
-last_updated: "2026-12-11T02:26:14.015Z"
+status: released
+stopped_at: Phase 9.1 complete; 1.1.1 released
+last_updated: "2026-12-11T06:21:33.922Z"
 last_activity: 2026-12-11
 progress:
   total_phases: 11
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 242
-  completed_plans: 233
+  completed_plans: 234
 ---
 
 # Project State
@@ -22,7 +20,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-25)
 
 **Core value:** A standards-correct, secure OIDC provider that anyone can run in two minutes.
-**Current focus:** 1.1.0 released 2026-12-11 (Phase 9 complete). Next: 1.1.x ID token claims option (owner-approved follow-up); Phase 8 owner-gated.
+**Current focus:** 1.1.1 released 2026-12-11 (Phase 9.1 complete). Remaining roadmap work is owner-gated: Phase 8 (OpenID certification, external review, SAML real-IdP check) and the open owner sign-offs of Phases 4-6.
 
 ## Current Position
 

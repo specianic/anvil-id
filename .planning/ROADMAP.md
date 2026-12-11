@@ -30,7 +30,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 07.1: Operability and UX (rc.4)** (INSERTED) - UX review fixes, console user management, guided defaults, Specianic design system, YAML logos/orgs, e2e for every fix (completed 2026-11-28)
 - [ ] **Phase 8: Release 1.x "Certified" (post-1.0)** - OpenID certification filed, external security review with fixes, SAML sign-in tested against real IdPs and experimental flag removed
 - [x] **Phase 9: Release 1.1 "Developer experience" (post-1.0 priority)** - AnvilID as the easiest IdP to develop and test against: seed on start, `anvilid dev`, dev mailbox, CI recipes and GitHub Action, framework quickstarts with tested examples (completed 2026-12-11)
-- [ ] **Phase 09.1: ID token claims option (1.1.x)** (INSERTED) - Optional per-client setting to also put email/profile claims in the ID token (off by default); ships as 1.1.1
+- [x] **Phase 09.1: ID token claims option (1.1.x)** (INSERTED) - Optional per-client setting to also put email/profile claims in the ID token (off by default); ships as 1.1.1 (completed 2026-12-11)
 
 ## Phase Details
 

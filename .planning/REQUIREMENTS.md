@@ -274,7 +274,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DX-05 | Phase 9 | Complete (local; first dx.yml CI run after push, published-image job after the tag) |
 | DX-06 | Phase 9 | Complete (local; first examples.yml CI run after push) |
 | DX-07 | Phase 9 | Complete (numbers measured locally; CI measure job runs after push) |
-| DX-09 | Phase 9.1 | Complete (local; conformance after push) |
+| DX-09 | Phase 9.1 | Complete |
 | DX-08 | Phase 9 | Complete (Discussions and good-first-issue labels are owner actions) |
 
 **Partial pull-ins:**
