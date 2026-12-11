@@ -425,7 +425,16 @@ Plans:
   4. OpenID conformance plans in CI stay green
   5. Docs: testing guide troubleshooting and the affected quickstarts explain the option; examples keep their tested workarounds unless CI proves the option path
   6. Ships as 1.1.1 (tag and release only with owner go-ahead)
-**Plans**: TBD (run /gsd:plan-phase 9.1)
+**Plans**: 7 plans in 4 waves
+
+Plans:
+- [ ] 09.1-01-PLAN.md — Client field `id_token_scope_claims`: model, service options, static-only policy, migrations (SQLite 0012, Postgres 0010), repos + .sqlx, contract (wave 1)
+- [ ] 09.1-02-PLAN.md — 1.1.0 → 1.1.1 upgrade tests on both backends (wave 2)
+- [ ] 09.1-03-PLAN.md — Shared scope-claim helper in ID token minting, default-off regression, opt-in and negative tests, security map (wave 2)
+- [ ] 09.1-04-PLAN.md — Admin API + OpenAPI, tenant YAML + JSON Schema, DCR/RFC 7592/CIMD ignore it (negative tests) (wave 2)
+- [ ] 09.1-05-PLAN.md — Console checkbox (Advanced → Tokens) + e2e (wave 3)
+- [ ] 09.1-06-PLAN.md — Testing guide, quickstarts, ARCHITECTURE; security-map rows for 09.1-04 (wave 3)
+- [ ] 09.1-07-PLAN.md — Gate: 1.1.1 bump, migration pins, UPGRADING/CHANGELOG, full gate, owner checkpoint for push + tag (wave 4)
 
 ## Progress
 
@@ -443,7 +452,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 7. Release 1.0 (Certification and release) | 5/27 | In Progress|  |
 | 7.1 Operability and UX (rc.4) | 20/21 | Gate green locally, awaiting owner (push + rc.4 tag) |  |
 | 9. Release 1.1 "Developer experience" | 20/20 | Complete    | 2026-12-11 |
-| 9.1 ID token claims option (1.1.x) | 0/? | Not started |  |
+| 9.1 ID token claims option (1.1.x) | 0/7 | Planned |  |
 
 ---
 *Roadmap created: 2026-11-25*
