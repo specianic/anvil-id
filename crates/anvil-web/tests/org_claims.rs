@@ -308,6 +308,41 @@ async fn org_claims_in_id_token_access_token_userinfo_introspection() {
     assert_eq!(intro["org_permissions"], json!(["docs:write"]));
 }
 
+/// DX-09: an org-bound grant on a client with `id_token_scope_claims` keeps exactly the org
+/// claims of a client without it, plus the granted profile/email claims.
+#[tokio::test]
+async fn id_token_scope_claims_keep_org_claims() {
+    let app = TestApp::new().await;
+    let c = ctx(&app).await;
+    let plain = org_client(&app, c.tenant, OrgClientPolicy::Optional, TokenFormat::Jwt).await;
+    let mut input = web_input(ClientAuthMethod::ClientSecretBasic);
+    input.scopes.push("roles".into());
+    input.scopes.push("org:admin".into());
+    let opted = register_with(&app, c.tenant, input, |n| {
+        n.organization = OrgClientPolicy::Optional;
+        n.token_format = TokenFormat::Jwt;
+        n.consent_mode = anvil_core::model::ConsentMode::SkipFirstParty;
+        n.id_token_scope_claims = true;
+    })
+    .await;
+    let acme = org(&app, c.tenant, "acme").await;
+    let editor = role(&app, c.tenant, Some(acme.id), "editor", &["docs:write"]).await;
+    join(&app, c.tenant, &acme, &c.user, &[&editor]).await;
+
+    let scope = "openid roles profile email";
+    let base =
+        id_token_claims(&sign_in(&app, &c, &plain, scope, &[("organization", "acme")]).await);
+    let on = id_token_claims(&sign_in(&app, &c, &opted, scope, &[("organization", "acme")]).await);
+    assert_eq!(base["org_id"], acme.id.to_string(), "{base}");
+    for claim in ORG_CLAIMS {
+        assert_eq!(on.get(claim), base.get(claim), "{claim}: {on} vs {base}");
+    }
+    assert_eq!(on["roles"], base["roles"], "{on}");
+    assert!(base.get("email").is_none(), "{base}");
+    assert_eq!(on["email"], "ada@example.test", "{on}");
+    assert!(on.get("name").is_some(), "{on}");
+}
+
 #[tokio::test]
 async fn opaque_token_introspection_and_userinfo_carry_roles_and_org_claims() {
     let app = TestApp::new().await;

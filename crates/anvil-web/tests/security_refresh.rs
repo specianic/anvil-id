@@ -7,7 +7,7 @@ mod token_support;
 
 use std::time::Duration;
 
-use anvil_core::model::ClientAuthMethod;
+use anvil_core::model::{ClientAuthMethod, ClientUpdate};
 use support::{TestApp, json};
 use token_support::*;
 
@@ -149,4 +149,69 @@ async fn client_without_the_refresh_grant_cannot_refresh() {
     .await;
     let resp = refresh(&app, &code_only, &rt(&body), None).await;
     assert_oauth_error(&resp, 400, "unauthorized_client");
+}
+
+/// DX-09: a refreshed ID token of an opted-in client carries the scope claims of the narrowed
+/// refresh scope only, and turning the option off takes effect at the next refresh.
+#[tokio::test]
+async fn refreshed_id_token_scope_claims_follow_the_narrowed_scope() {
+    let app = TestApp::new().await;
+    let tenant = default_tenant(&app);
+    let rp = register_with(
+        &app,
+        tenant,
+        web_input(ClientAuthMethod::ClientSecretBasic),
+        |c| c.id_token_scope_claims = true,
+    )
+    .await;
+    let user = seed_user(&app, tenant, "ada@example.test").await;
+    let session = seed_session(&app, tenant, &user).await;
+    let code = issue_code(
+        &app,
+        tenant,
+        &rp,
+        &session,
+        &params("openid profile email offline_access", Some(CHALLENGE)),
+    )
+    .await;
+    let resp = exchange(&app, &rp, &code).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let body = json(&resp);
+    let id = jwt_claims(body["id_token"].as_str().expect("id_token"));
+    assert_eq!(id["email"], "ada@example.test", "{id}");
+
+    // Narrowed refresh: profile claims stay, email goes.
+    let resp = refresh(&app, &rp, &rt(&body), Some("openid profile offline_access")).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let body = json(&resp);
+    let id = jwt_claims(body["id_token"].as_str().expect("id_token"));
+    assert_eq!(id["name"], "Ada Lovelace", "{id}");
+    for absent in ["email", "email_verified"] {
+        assert!(id.get(absent).is_none(), "{absent} after narrowing: {id}");
+    }
+
+    // Option off: the next refreshed ID token has no scope claims.
+    app.storage()
+        .clients()
+        .update(
+            tenant,
+            rp.id(),
+            &ClientUpdate {
+                id_token_scope_claims: Some(false),
+                ..ClientUpdate::default()
+            },
+            app.clock_now(),
+        )
+        .await
+        .expect("client update")
+        .expect("client exists");
+    let resp = refresh(&app, &rp, &rt(&body), None).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let id = jwt_claims(json(&resp)["id_token"].as_str().expect("id_token"));
+    for absent in ["name", "updated_at", "preferred_username", "email"] {
+        assert!(
+            id.get(absent).is_none(),
+            "{absent} with the option off: {id}"
+        );
+    }
 }

@@ -684,3 +684,84 @@ async fn agent_client_always_sees_consent() {
     assert_eq!(stored.client_kind, ClientKind::Agent);
     assert_eq!(stored.consent_mode, ConsentMode::Required);
 }
+
+// ---------------------------------------------------------------------------------------------
+// ID token scope claims (DX-09)
+// ---------------------------------------------------------------------------------------------
+
+/// RFC 7636 appendix B verifier of [`CHALLENGE`].
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+
+fn jwt_payload(jwt: &str) -> serde_json::Value {
+    let payload = jwt.split('.').nth(1).expect("payload");
+    serde_json::from_slice(&anvil_jose::encoding::b64url_decode(payload).expect("b64url"))
+        .expect("json")
+}
+
+/// An opted-in agent client gets the scope claims of the scopes its user consented to and no
+/// others: the user allows `openid profile`, the `email` step-up is never granted silently
+/// (`prompt=none` is `consent_required`), and denied explicitly it leaves no email claim.
+#[tokio::test]
+async fn agent_id_token_scope_claims_follow_consent() {
+    let f = fixture().await;
+    let agent = f
+        .client(
+            ClientSource::Static,
+            ClientKind::Agent,
+            "agent-idtoken",
+            "Research agent",
+        )
+        .await;
+    let agent = f
+        .app
+        .storage()
+        .clients()
+        .update(
+            f.tenant.id,
+            &agent.client_id,
+            &ClientUpdate {
+                id_token_scope_claims: Some(true),
+                ..ClientUpdate::default()
+            },
+            f.app.clock().now(),
+        )
+        .await
+        .expect("client update")
+        .expect("client exists");
+    assert!(agent.id_token_scope_claims);
+
+    let resp = f.decide(&agent, "openid profile", &[], "allow").await;
+    assert_code(&resp, &f.iss);
+    let code = param(&resp, "code").expect("code");
+    let resp = f
+        .app
+        .post_form(
+            "/token",
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", RP),
+                ("code_verifier", VERIFIER),
+                ("client_id", &agent.client_id),
+            ],
+        )
+        .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let id = jwt_payload(support::json(&resp)["id_token"].as_str().expect("id_token"));
+    assert!(id["updated_at"].is_i64(), "consented profile claims: {id}");
+    for absent in ["email", "email_verified"] {
+        assert!(id.get(absent).is_none(), "{absent} without consent: {id}");
+    }
+
+    // The email step-up needs the user: never silently, and a denial grants nothing.
+    let resp = f
+        .authorize(&agent, "openid profile email", &[("prompt", "none")])
+        .await;
+    assert_error_redirect(&resp, RP, "consent_required", &f.iss);
+    let resp = f.decide(&agent, "openid profile email", &[], "deny").await;
+    assert_error_redirect(&resp, RP, "access_denied", &f.iss);
+    assert_eq!(
+        f.grant(&agent).await.expect("grant").scopes,
+        strings(&["openid", "profile"])
+    );
+}

@@ -120,6 +120,11 @@
 # environment admin client (configuration pairing, secret redaction, console-id, secret-length and
 # foreign-client refusals, startup before bind, invalid_client, refused grants, audited rotation).
 #
+# Release 1.1.1 adds the ID token scope-claims option (DX-09): static clients only, ID tokens
+# unchanged by default, opted-in clients get only the granted profile/email claims (never
+# address/phone, never userinfo-only attributes), refreshed ID tokens follow the narrowed scope,
+# and agents get only the claims of the scopes their user consented to.
+#
 # Every finding prints one `SECURITY TEST MISSING:` line.
 set -euo pipefail
 
@@ -1421,6 +1426,13 @@ release 1.1 plaintext import: CLI refuses without a development URL|crates/anvil
 release 1.1 plaintext import: record Debug never shows the password|crates/anvil-core/src/service/user_import.rs|plaintext_record_debug_is_redacted
 release 1.1 seed: unknown seed files refused by name before any write|crates/anvilid/src/seed.rs|load_rejects_unknown_files_by_name
 release 1.1 seed: an invalid document stops startup|crates/anvilid/tests/dx.rs|seed_failure_invalid_document
+id token claims: opt-in adds only granted profile/email claims|$W/userinfo.rs|id_token_scope_claims_only_for_granted_scopes
+id token claims: opt-in adds only granted profile/email claims|crates/anvil-core/src/service/claims.rs|id_token_scope_claims_only_profile_and_email_of_granted
+id token claims: opt-in adds only granted profile/email claims|crates/anvil-core/src/service/token.rs|family_id_token_input_adds_scope_claims_only_when_opted_in
+id token claims: default off, ID token unchanged|$W/userinfo.rs|id_token_without_the_option_carries_no_scope_claims
+id token claims: userinfo-only attributes never in the ID token|$W/rbac_claims.rs|userinfo_only_attribute_stays_out_of_the_id_token
+id token claims: refreshed ID token follows the narrowed scope|$W/security_refresh.rs|refreshed_id_token_scope_claims_follow_the_narrowed_scope
+id token claims: agents get only consented scope claims|$W/consent_agent.rs|agent_id_token_scope_claims_follow_consent
 EOF
 )
 

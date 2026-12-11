@@ -215,3 +215,61 @@ async fn id_token_without_the_option_carries_no_scope_claims() {
     expected.remove("nonce");
     assert_eq!(claim_names(&refreshed), expected, "{refreshed}");
 }
+
+/// Code flow to the token response for a client with `id_token_scope_claims` (DX-09).
+async fn opted_in_tokens(app: &TestApp, email: &str, scope: &str) -> serde_json::Value {
+    let tenant = default_tenant(app);
+    let rp = register_with(
+        app,
+        tenant,
+        web_input(ClientAuthMethod::ClientSecretBasic),
+        |c| c.id_token_scope_claims = true,
+    )
+    .await;
+    let user = seed_user(app, tenant, email).await;
+    let session = seed_session(app, tenant, &user).await;
+    let code = issue_code(app, tenant, &rp, &session, &params(scope, Some(CHALLENGE))).await;
+    let resp = exchange(app, &rp, &code).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    json(&resp)
+}
+
+#[tokio::test]
+async fn id_token_scope_claims_match_userinfo() {
+    let app = TestApp::new().await;
+    let body = opted_in_tokens(&app, "ada@example.test", "openid profile email").await;
+    let id = jwt_claims(body["id_token"].as_str().expect("id_token"));
+    let info = json(&userinfo_get(&app, &at(&body)).await);
+    let info = info.as_object().expect("object");
+    assert!(
+        info.contains_key("name") && info.contains_key("email"),
+        "{info:?}"
+    );
+    for (k, v) in info {
+        if k != "sub" {
+            assert_eq!(&id[k], v, "{k}: {id}");
+        }
+    }
+    assert_eq!(id["sub"], info["sub"]);
+    for absent in ["address", "phone_number", "phone_number_verified"] {
+        assert!(id.get(absent).is_none(), "{absent}: {id}");
+    }
+}
+
+#[tokio::test]
+async fn id_token_scope_claims_only_for_granted_scopes() {
+    let app = TestApp::new().await;
+    let body = opted_in_tokens(&app, "ada@example.test", "openid profile").await;
+    let id = jwt_claims(body["id_token"].as_str().expect("id_token"));
+    assert_eq!(id["name"], "Ada Lovelace");
+    for absent in ["email", "email_verified", "address", "phone_number"] {
+        assert!(id.get(absent).is_none(), "{absent} leaked: {id}");
+    }
+
+    // `openid` only: no scope claims, exactly the protocol set.
+    let body = opted_in_tokens(&app, "bob@example.test", "openid").await;
+    let id = jwt_claims(body["id_token"].as_str().expect("id_token"));
+    let expected: std::collections::BTreeSet<String> =
+        PROTOCOL_CLAIMS.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(claim_names(&id), expected, "{id}");
+}

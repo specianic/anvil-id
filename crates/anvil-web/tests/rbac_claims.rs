@@ -311,6 +311,66 @@ async fn attribute_values_reach_tokens_only_when_valid_for_the_current_schema() 
     assert!(info.get("level").is_none(), "{info}");
 }
 
+/// DX-09: `id_token_scope_claims` adds scope claims only; an attribute whose claim rule targets
+/// UserInfo alone never reaches the ID token.
+#[tokio::test]
+async fn userinfo_only_attribute_stays_out_of_the_id_token() {
+    let app = TestApp::new().await;
+    let tenant = default_tenant(&app);
+    let rp = register_with(
+        &app,
+        tenant,
+        web_input(ClientAuthMethod::ClientSecretBasic),
+        |c| c.id_token_scope_claims = true,
+    )
+    .await;
+    let user = seed_user(&app, tenant, "ada@example.test").await;
+    app.storage()
+        .attributes()
+        .upsert(
+            tenant,
+            &AttributeDefinition {
+                name: "dept".into(),
+                schema: json!({"type": "string"}),
+                required: false,
+                user_editable: false,
+                claim: Some(ClaimRule {
+                    claim: "department".into(),
+                    tokens: vec![TokenTarget::Userinfo],
+                    scope: None,
+                }),
+                position: 0,
+            },
+            app.clock_now(),
+        )
+        .await
+        .expect("definition");
+    assert!(
+        app.storage()
+            .attributes()
+            .set_user_values(
+                tenant,
+                user.id,
+                json!({"dept": "eng"}).as_object().unwrap(),
+                app.clock_now()
+            )
+            .await
+            .expect("values")
+    );
+
+    let body = exchange_at(
+        &app,
+        "/token",
+        &flow_for(&app, tenant, &rp, &user, "openid profile email").await,
+    )
+    .await;
+    let id = id_claims(&body);
+    assert_eq!(id["email"], "ada@example.test", "option is on: {id}");
+    assert!(id.get("department").is_none(), "userinfo-only leaked: {id}");
+    let info = body_json(&userinfo_get(&app, body["access_token"].as_str().unwrap()).await);
+    assert_eq!(info["department"], "eng", "{info}");
+}
+
 // ---------------------------------------------------------------------------------------------
 // System tenant: admin scopes bounded by roles (Q3)
 // ---------------------------------------------------------------------------------------------
