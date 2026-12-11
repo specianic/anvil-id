@@ -67,6 +67,8 @@ export interface ClientFormValues {
   require_pushed_authorization_requests: boolean;
   client_kind: ClientKind;
   headless_native: boolean;
+  /** Also put the granted email and profile scope claims in the ID token (admin-registered clients only). */
+  id_token_scope_claims: boolean;
   /** OIDC `client_uri` ("App home page"); empty = none. */
   client_uri: string;
   /** OIDC `initiate_login_uri` ("Sign-in start URL"); empty = none. */
@@ -89,6 +91,7 @@ const BASE_VALUES: Omit<ClientFormValues, keyof AppTypeDefaults> = {
   organization: "off",
   require_pushed_authorization_requests: false,
   headless_native: false,
+  id_token_scope_claims: false,
   client_uri: "",
   initiate_login_uri: "",
 };
@@ -122,6 +125,7 @@ export function valuesFromClient(client: ClientView): ClientFormValues {
     require_pushed_authorization_requests: client.require_pushed_authorization_requests,
     client_kind: client.client_kind,
     headless_native: client.headless_native,
+    id_token_scope_claims: client.id_token_scope_claims,
     client_uri: client.client_uri ?? "",
     initiate_login_uri: client.initiate_login_uri ?? "",
   };
@@ -137,12 +141,16 @@ const optionalUri = (value: string) => {
   return trimmed === "" ? null : trimmed;
 };
 
-/** The 1.0 PAR, client kind and native headless fields and the home URLs, shared by both bodies. */
+/**
+ * The 1.0 PAR, client kind and native headless fields, the home URLs and the 1.1.1 ID token claims
+ * option, shared by both bodies.
+ */
 function v10Fields(values: ClientFormValues) {
   return {
     require_pushed_authorization_requests: values.require_pushed_authorization_requests,
     client_kind: values.client_kind,
     headless_native: values.headless_native,
+    id_token_scope_claims: values.id_token_scope_claims,
     client_uri: optionalUri(values.client_uri),
     initiate_login_uri: optionalUri(values.initiate_login_uri),
   };
@@ -281,6 +289,7 @@ const FORM_FIELDS = new Set([
   "require_pushed_authorization_requests",
   "client_kind",
   "headless_native",
+  "id_token_scope_claims",
   "client_uri",
   "initiate_login_uri",
 ]);
@@ -297,6 +306,7 @@ const ADVANCED_FIELDS = [
   "require_pushed_authorization_requests",
   "client_kind",
   "headless_native",
+  "id_token_scope_claims",
 ] as const;
 
 const CLIENT_KIND_HINTS: Record<ClientKind, string> = {
@@ -342,13 +352,24 @@ interface ClientFormProps {
   initial: ClientFormValues;
   /** The app type `initial` was built for (create mode). */
   initialAppType?: AppTypeId;
+  /** Who created the client (edit mode); the console creates only administrator (static) clients. */
+  registrationSource?: ClientView["registration_source"];
   submitLabel: string;
   pending: boolean;
   error: unknown;
   onSubmit: (values: ClientFormValues) => void;
 }
 
-export function ClientForm({ mode, initial, initialAppType = "web", submitLabel, pending, error, onSubmit }: ClientFormProps) {
+export function ClientForm({
+  mode,
+  initial,
+  initialAppType = "web",
+  registrationSource = "static",
+  submitLabel,
+  pending,
+  error,
+  onSubmit,
+}: ClientFormProps) {
   const form = useFormState<ClientFormValues>(initial);
   const values = form.values;
   const setValues = form.setValues;
@@ -364,6 +385,7 @@ export function ClientForm({ mode, initial, initialAppType = "web", submitLabel,
   const create = mode === "create";
   const confidential = values.client_type === "confidential";
   const users = signsInUsers(values);
+  const staticClient = registrationSource === "static";
   const errors: FieldErrors = fieldErrors(error);
   if (error instanceof LocalFieldError) errors[error.field] = [{ message: error.message }];
   const otherError =
@@ -394,6 +416,7 @@ export function ClientForm({ mode, initial, initialAppType = "web", submitLabel,
       jwks: "",
       can_introspect: false,
       headless_native: false,
+      id_token_scope_claims: false,
     }));
   };
 
@@ -643,8 +666,8 @@ export function ClientForm({ mode, initial, initialAppType = "web", submitLabel,
           </Button>
           {!showAdvanced ? (
             <p className="text-muted-foreground text-xs">
-              Token format, signing algorithm, introspection, resource indicators, back-channel logout, pushed
-              authorization requests, client kind and the native headless API.
+              Token format, signing algorithm, ID token claims, introspection, resource indicators, back-channel
+              logout, pushed authorization requests, client kind and the native headless API.
             </p>
           ) : null}
           <div id={advancedId} hidden={!showAdvanced} className="space-y-6">
@@ -686,6 +709,24 @@ export function ClientForm({ mode, initial, initialAppType = "web", submitLabel,
                       hint="The algorithms enabled for this tenant."
                       errors={errors.id_token_signed_response_alg}
                     />
+                  ) : null}
+                  {users ? (
+                    <div className="sm:col-span-2">
+                      <CheckboxField
+                        label="Also put email and profile claims in the ID token"
+                        name="id_token_scope_claims"
+                        checked={values.id_token_scope_claims}
+                        disabled={!staticClient}
+                        hint={
+                          staticClient
+                            ? "For client libraries that read only the ID token. Adds the claims of the granted email and profile scopes; UserInfo is unchanged. Only for clients created by an administrator."
+                            : "Not available for dynamically registered or metadata-document clients."
+                        }
+                        onChange={(e) => set("id_token_scope_claims", e.target.checked)}
+                        errors={errors.id_token_scope_claims}
+                        data-testid="client-id-token-scope-claims"
+                      />
+                    </div>
                   ) : null}
                   <div className="sm:col-span-2">
                     <CheckboxField

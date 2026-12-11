@@ -1841,6 +1841,12 @@ export interface components {
              *     with PKCE only).
              */
             headless_native: boolean;
+            /**
+             * @description Also put the claims of the granted `profile` and `email` scopes in the ID token (they
+             *     stay available from UserInfo). For client libraries that read only the ID token.
+             *     Administrator-registered clients only; default false.
+             */
+            id_token_scope_claims: boolean;
             /** @description ID-token signing algorithm (one of the tenant's `signing_algs`). */
             id_token_signed_response_alg: string;
             /**
@@ -2012,6 +2018,12 @@ export interface components {
              *     `application` (422 otherwise).
              */
             headless_native?: boolean | null;
+            /**
+             * @description Also put the claims of the granted `profile` and `email` scopes in the ID token (they
+             *     stay available from UserInfo). For client libraries that read only the ID token.
+             *     Administrator-registered clients only; default false.
+             */
+            id_token_scope_claims?: boolean | null;
             /** @description Default `RS256`; must be enabled in the tenant's `signing_algs`. */
             id_token_signed_response_alg?: string | null;
             /** @description Where the app starts a sign-in (OIDC `initiate_login_uri`); the rules of `client_uri`. */
@@ -3411,6 +3423,13 @@ export interface components {
              *     administrator-registered client (422 otherwise).
              */
             headless_native?: boolean | null;
+            /**
+             * @description Also put the claims of the granted `profile` and `email` scopes in the ID token (they
+             *     stay available from UserInfo). For client libraries that read only the ID token.
+             *     Administrator-registered clients only (422 when set to `true` on a dynamic or metadata
+             *     document client); absent keeps the current value.
+             */
+            id_token_scope_claims?: boolean | null;
             /** @description `null` resets to RS256. */
             id_token_signed_response_alg?: string | null;
             /** @description `null` removes the initiate-login URI; the rules of `CreateClient.client_uri`. */

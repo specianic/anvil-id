@@ -108,6 +108,7 @@ function EditClient({ client }: { client: ClientView }) {
         <ClientForm
           mode="edit"
           initial={valuesFromClient(client)}
+          registrationSource={client.registration_source}
           submitLabel="Save changes"
           pending={update.isPending}
           error={update.error}
