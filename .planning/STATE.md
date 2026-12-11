@@ -5,14 +5,14 @@ milestone_name: milestone
 current_phase: "09.1"
 current_phase_name: id-token-claims-option-1-1-x
 status: executing
-stopped_at: Completed 09.1-06-PLAN.md
-last_updated: "2026-12-11T01:28:38.957Z"
+stopped_at: Completed 09.1-05-PLAN.md
+last_updated: "2026-12-11T01:33:51.349Z"
 last_activity: 2026-12-11
 progress:
   total_phases: 11
   completed_phases: 5
   total_plans: 242
-  completed_plans: 232
+  completed_plans: 233
 ---
 
 # Project State
@@ -33,7 +33,7 @@ e2e 46193421018, conformance 46193420993, release-build, saml-interop, docs, dep
 published (docs run 46199310614, HTTP 200).
 **Phase 7:** complete for 1.0.0 (07-24, 07-25, 07-26 moved to Phase 8 by owner decision 2026-11-28).
 **Released 1.1.0:** tag v1.1.0 on 88b45aa; release run 48673015405; GitHub release Latest (8 assets); ghcr.io/specianic/anvil-id:1.1.0 == :latest sha256:d89aaca35b54…fd04.
-**Executing:** Phase 09.1 (1.1.1 ID token claims option, DX-09): plan 01 done (field, policy, migrations SQLite 0012 / Postgres 0010, contract); plan 03 done (ID token minting via scope_claims, default-off regression, negative tests); plan 04 done (admin API/OpenAPI, tenant YAML + schema, DCR/CIMD ignore it); plan 02 done (1.1.0 -> 1.1.1 upgrade tests, both backends, contract on the upgraded DB); plan 06 done (testing guide, quickstarts, ARCHITECTURE, security-map rows for 09.1-04); wave 3 09.1-05 in progress; then 09.1-07 gate.
+**Executing:** Phase 09.1 (1.1.1 ID token claims option, DX-09): plan 01 done (field, policy, migrations SQLite 0012 / Postgres 0010, contract); plan 03 done (ID token minting via scope_claims, default-off regression, negative tests); plan 04 done (admin API/OpenAPI, tenant YAML + schema, DCR/CIMD ignore it); plan 02 done (1.1.0 -> 1.1.1 upgrade tests, both backends, contract on the upgraded DB); plan 06 done (testing guide, quickstarts, ARCHITECTURE, security-map rows for 09.1-04); plan 05 done (console checkbox in Advanced -> Tokens, disabled for dynamic/CIMD clients; e2e green locally); next 09.1-07 gate.
 **Parallel:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
 SAML real-IdP checklist (e.g. AWS IAM Identity Center / Okta) and experimental-flag removal.
 Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP server (owner-deferred).
@@ -263,6 +263,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.1 P04 | 45min | 3 tasks | 12 files |
 | Phase 09.1 P02 | 25min | 2 tasks | 4 files |
 | Phase 09.1 P06 | 15min | 2 tasks | 8 files |
+| Phase 09.1 P05 | 25min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -636,6 +637,7 @@ Recent decisions affecting current work:
 - [Phase 09.1]: Tenant YAML stays declarative for id_token_scope_claims: omitted key = false; patch only when the plan diff lists the field
 - [Phase 09.1]: 1.1.0 upgrade fixtures use ids 0x0110_xxxx; the direct Postgres upgrade tests also hold a DropDatabase guard
 - [Phase 09.1]: Docs keep the tested UserInfo workarounds as the primary path; id_token_scope_claims is documented as a 1.1.1 alternative
+- [Phase 09.1]: 09.1-05: ClientForm takes registrationSource; the ID token claims checkbox is disabled for dynamic/CIMD clients (sends false, which the API accepts)
 
 ### Roadmap Evolution
 
@@ -655,6 +657,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-11T01:28:38.952Z
-Stopped at: Completed 09.1-06-PLAN.md
+Last session: 2026-12-11T01:33:51.344Z
+Stopped at: Completed 09.1-05-PLAN.md
 Resume file: None
