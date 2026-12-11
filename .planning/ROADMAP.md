@@ -428,7 +428,7 @@ Plans:
 **Plans**: 7 plans in 4 waves
 
 Plans:
-- [ ] 09.1-01-PLAN.md — Client field `id_token_scope_claims`: model, service options, static-only policy, migrations (SQLite 0012, Postgres 0010), repos + .sqlx, contract (wave 1)
+- [x] 09.1-01-PLAN.md — Client field `id_token_scope_claims`: model, service options, static-only policy, migrations (SQLite 0012, Postgres 0010), repos + .sqlx, contract (wave 1)
 - [ ] 09.1-02-PLAN.md — 1.1.0 → 1.1.1 upgrade tests on both backends (wave 2)
 - [ ] 09.1-03-PLAN.md — Shared scope-claim helper in ID token minting, default-off regression, opt-in and negative tests, security map (wave 2)
 - [ ] 09.1-04-PLAN.md — Admin API + OpenAPI, tenant YAML + JSON Schema, DCR/RFC 7592/CIMD ignore it (negative tests) (wave 2)

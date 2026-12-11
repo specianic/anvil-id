@@ -2,15 +2,17 @@
 gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
-status: released
-stopped_at: Phase 9 complete; 1.1.0 released
-last_updated: "2026-12-11T00:02:51.169Z"
+current_phase: "09.1"
+current_phase_name: id-token-claims-option-1-1-x
+status: executing
+stopped_at: Completed 09.1-01-PLAN.md
+last_updated: "2026-12-11T01:11:06.635Z"
 last_activity: 2026-12-11
 progress:
-  total_phases: 10
+  total_phases: 11
   completed_phases: 5
-  total_plans: 235
-  completed_plans: 227
+  total_plans: 242
+  completed_plans: 228
 ---
 
 # Project State
@@ -31,7 +33,7 @@ e2e 46193421018, conformance 46193420993, release-build, saml-interop, docs, dep
 published (docs run 46199310614, HTTP 200).
 **Phase 7:** complete for 1.0.0 (07-24, 07-25, 07-26 moved to Phase 8 by owner decision 2026-11-28).
 **Released 1.1.0:** tag v1.1.0 on 88b45aa; release run 48673015405; GitHub release Latest (8 assets); ghcr.io/specianic/anvil-id:1.1.0 == :latest sha256:d89aaca35b54…fd04.
-**Next:** 1.1.x follow-up: optional per-client email/profile claims in the ID token (owner: "Yes, as 1.1.x follow-up").
+**Executing:** Phase 09.1 (1.1.1 ID token claims option, DX-09): plan 01 done (field, policy, migrations SQLite 0012 / Postgres 0010, contract); next 09.1-02.
 **Parallel:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
 SAML real-IdP checklist (e.g. AWS IAM Identity Center / Okta) and experimental-flag removal.
 Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP server (owner-deferred).
@@ -256,6 +258,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09 P18 | 12min | 2 tasks | 7 files |
 | Phase 09 P14 | 20min | 2 tasks | 13 files |
 | Phase 09 P19 | 10min | 3 tasks | 16 files |
+| Phase 09.1 P01 | 70min | 3 tasks | 45 files |
 
 ## Accumulated Context
 
@@ -622,6 +625,8 @@ Recent decisions affecting current work:
 - [Phase 09]: 09-18: Rust example reads email from UserInfo when the ID token lacks it (AnvilID puts email-scope claims in UserInfo)
 - [Phase 09]: Next.js example: Auth.js provider uses idToken: false because AnvilID's ID token has no email/profile claims when an access token is issued
 - [Phase 09]: 09-19: guide troubleshooting leads with UserInfo-not-ID-token; quickstart index linked as directory (mdBook README->index)
+- [Phase 09.1]: 09.1-01: upsert_cimd stores a SQL literal false for id_token_scope_claims on insert and conflict
+- [Phase 09.1]: 09.1-01: SQLite upgrade LATEST_VERSION bumped to 12 here (plan 02 must not repeat)
 
 ### Roadmap Evolution
 
@@ -641,6 +646,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-10T20:36:09.178Z
-Stopped at: Completed 09-19-PLAN.md
+Last session: 2026-12-11T01:11:06.631Z
+Stopped at: Completed 09.1-01-PLAN.md
 Resume file: None
