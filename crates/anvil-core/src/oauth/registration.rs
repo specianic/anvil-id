@@ -36,10 +36,13 @@
 //!   required, whatever the request says;
 //! - `require_pushed_authorization_requests` (RFC 9126 §6) is a boolean, default `false`, stored
 //!   and echoed;
-//! - `client_kind` and `headless_native` are administrator-only fields: like every other unknown
-//!   member they are ignored, never mapped, and the result always carries `application` and
-//!   `false`. [`crate::service::client::validate_client_policy`] runs with source `dynamic` as
-//!   for every client write;
+//! - `client_kind`, `headless_native` and `id_token_scope_claims` are administrator-only fields:
+//!   like every other member the server does not accept (RFC 7591 §2) they are ignored, never
+//!   mapped or echoed, and the result always carries `application`, `false` and `false`. Putting
+//!   scope claims (personal data) in an ID token, which travels further than an access token, is
+//!   an operator decision. Ignoring rather than refusing keeps every request 1.1.0 accepted
+//!   valid. [`crate::service::client::validate_client_policy`] runs with source `dynamic` as for
+//!   every client write;
 //! - `client_name` and the informational `logo_uri`, `policy_uri`, `tos_uri` are length-capped,
 //!   and the URIs must be absolute https URIs;
 //! - `client_uri` and `initiate_login_uri` pass the shared
@@ -736,6 +739,19 @@ mod tests {
         assert_eq!(v.options.consent_mode, ConsentMode::Required);
         let m = v.metadata();
         assert!(m.get("client_kind").is_none() && m.get("headless_native").is_none());
+    }
+
+    #[test]
+    fn id_token_scope_claims_ignored_via_dcr() {
+        for value in [json!(true), json!(false), json!("yes")] {
+            let v = open(json!({
+                "redirect_uris": ["https://app.example/cb"],
+                "id_token_scope_claims": value,
+            }))
+            .unwrap();
+            assert!(!v.options.id_token_scope_claims);
+            assert!(v.metadata().get("id_token_scope_claims").is_none());
+        }
     }
 
     #[test]

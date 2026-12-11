@@ -593,6 +593,58 @@ async fn headless_native_refused_via_dcr() {
     assert!(!stored_dynamic(&app, &client_id).await.headless_native);
 }
 
+/// 1.1.1 (DX-09): `id_token_scope_claims` is administrator-only. /register and RFC 7592 updates
+/// ignore it like any metadata the server does not accept (the request still succeeds, as in
+/// 1.1.0), the stored client stays false and the response never reports it; an administrator
+/// cannot turn it on for the dynamic client either.
+#[tokio::test]
+async fn id_token_scope_claims_ignored_via_dcr() {
+    let app = app().await;
+    set_policy(&app, DcrPolicy::Open).await;
+    let mut req = web_request();
+    req["id_token_scope_claims"] = json!(true);
+    let resp = register(&app, &req, None).await;
+    assert_eq!(resp.status, StatusCode::CREATED, "{}", resp.text());
+    let body = json(&resp);
+    assert!(
+        body.get("id_token_scope_claims")
+            .is_none_or(|v| v == &json!(false)),
+        "{body}"
+    );
+    let client_id = body["client_id"].as_str().unwrap().to_owned();
+    assert!(!stored_dynamic(&app, &client_id).await.id_token_scope_claims);
+
+    // An RFC 7592 update cannot set it either.
+    let path = client_path(&app, body["registration_client_uri"].as_str().unwrap());
+    let rat = body["registration_access_token"].as_str().unwrap();
+    let update = json!({"client_id": client_id, "redirect_uris": [authz::RP], "id_token_scope_claims": true});
+    let resp = send_json(&app, Method::PUT, &path, Some(rat), Some(&update)).await;
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    let body = json(&resp);
+    assert!(
+        body.get("id_token_scope_claims")
+            .is_none_or(|v| v == &json!(false)),
+        "{body}"
+    );
+    assert!(!stored_dynamic(&app, &client_id).await.id_token_scope_claims);
+    let resp = send_json(&app, Method::GET, &path, Some(rat), None).await;
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    assert!(json(&resp).get("id_token_scope_claims").is_none());
+
+    // Nor can an administrator: the option is for administrator-registered clients only.
+    let token = admin_support::admin_token(&app, "admin:read admin:write").await;
+    let resp = admin_support::call(
+        &app,
+        Method::PATCH,
+        &format!("{}/tenants/default/clients/{client_id}", admin_support::API),
+        Some(&token),
+        Some(json!({"id_token_scope_claims": true})),
+    )
+    .await;
+    admin_support::assert_field_error(&resp, "id_token_scope_claims");
+    assert!(!stored_dynamic(&app, &client_id).await.id_token_scope_claims);
+}
+
 #[tokio::test]
 async fn client_kind_agent_refused_via_dcr_metadata_injection() {
     let app = app().await;

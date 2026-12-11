@@ -24,10 +24,11 @@
 //! - `grant_types` / `response_types` are intersected with the server's [`ServerCaps`]; an empty
 //!   intersection is rejected;
 //! - `scope` never contains an `admin:` scope; when absent, [`ServerCaps::default_scopes`] apply;
-//! - `client_kind`, `headless_native` and `require_pushed_authorization_requests` are never read
-//!   from a document (unknown members are ignored): a CIMD client is always an `application`,
-//!   never native headless, and follows the tenant PAR policy. The shared
-//!   [`crate::service::client::validate_client_policy`] runs with source `cimd`;
+//! - `client_kind`, `headless_native`, `id_token_scope_claims` and
+//!   `require_pushed_authorization_requests` are never read from a document (unknown members are
+//!   ignored, RFC 7591 §2): a CIMD client is always an `application`, never native headless,
+//!   never puts scope claims (personal data) in the ID token, and follows the tenant PAR policy.
+//!   The shared [`crate::service::client::validate_client_policy`] runs with source `cimd`;
 //! - `client_uri` and `initiate_login_uri` are optional and pass the shared
 //!   [`crate::service::client::validate_client_home_uri`] (https; loopback http only with
 //!   `allow_http_loopback`). They are stored, never rendered: the end-user UI links to a home
@@ -759,6 +760,16 @@ mod tests {
         assert_eq!(c.client_kind, crate::model::ClientKind::Application);
         assert!(!c.require_pushed_authorization_requests);
         assert_eq!(c.consent_mode, ConsentMode::Required);
+    }
+
+    #[test]
+    fn id_token_scope_claims_ignored_via_cimd() {
+        let mut d = doc();
+        d["id_token_scope_claims"] = json!(true);
+        let m = check(&d).unwrap();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let c = m.to_new_client(ClientId::new_v7(), now, now, vec![]);
+        assert!(!c.id_token_scope_claims);
     }
 
     // ---- validate: rejections ----

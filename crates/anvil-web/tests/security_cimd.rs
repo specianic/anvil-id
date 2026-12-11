@@ -19,6 +19,9 @@ use cimd_support::{DOC_PATH, DocServer, authorize_path, doc, set_policy, stored}
 use serde_json::json;
 use support::{TestApp, TestResponse};
 
+/// The RFC 7636 appendix B verifier of [`authz::CHALLENGE`].
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+
 /// Asserts a themed error page (any 4xx/5xx) that does not redirect anywhere.
 fn assert_error_page_no_redirect(resp: &TestResponse) {
     assert!(
@@ -310,6 +313,160 @@ async fn headless_native_refused_via_cimd() {
         "{err:?}"
     );
     assert!(!stored(&app, &client_id).await.unwrap().headless_native);
+}
+
+/// 1.1.1 (DX-09): a self-published document cannot turn on `id_token_scope_claims`. The member
+/// is ignored (authorization proceeds, as in 1.1.0), the materialised row is false, and an ID
+/// token issued for `openid profile email` carries no `email` or profile claims; the shared
+/// client policy refuses the flag for a CIMD client whoever asks.
+#[tokio::test]
+async fn id_token_scope_claims_ignored_via_cimd() {
+    let (app, docs) = dev_open().await;
+    let tenant = authz::default_tenant(&app);
+    let client_id = docs.url(DOC_PATH);
+    let mut document = doc(&client_id);
+    document["scope"] = json!("openid profile email");
+    document["id_token_scope_claims"] = json!(true);
+    docs.serve(DOC_PATH, &document, None).await;
+    let user = anvil_core::model::UserId::new_v7();
+    app.storage()
+        .users()
+        .create(
+            tenant.id,
+            &anvil_core::model::NewUser {
+                id: user,
+                email: "ada@example.com".into(),
+                email_verified: true,
+                username: None,
+                claims: anvil_core::model::StandardClaims {
+                    name: Some("Ada Lovelace".into()),
+                    given_name: Some("Ada".into()),
+                    ..Default::default()
+                },
+                status: anvil_core::model::UserStatus::Active,
+                created_at: anvil_core::ports::Clock::now(app.clock()),
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect("create user");
+    let session = authz::session(&app, &tenant, user).await;
+    let scope = "openid profile email";
+    let path = authz::authorize_path(
+        "",
+        &[
+            ("response_type", "code"),
+            ("client_id", &client_id),
+            ("redirect_uri", authz::RP),
+            ("scope", scope),
+            ("state", "st-1"),
+            ("nonce", "n-1"),
+            ("code_challenge", authz::CHALLENGE),
+            ("code_challenge_method", "S256"),
+        ],
+    );
+    // Authorization proceeds (to the consent page): the member does not refuse the document.
+    let resp = authz::get(&app, &path, Some(&session)).await;
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    let row = stored(&app, &client_id).await.expect("materialised");
+    assert!(!row.id_token_scope_claims);
+
+    // With consent recorded, the code is issued and exchanged.
+    app.storage()
+        .grants()
+        .upsert_consent(
+            tenant.id,
+            &anvil_core::model::NewConsent {
+                id: anvil_core::model::ConsentId::new_v7(),
+                user_id: user,
+                client_id: client_id.clone(),
+                scopes: scope.split(' ').map(str::to_owned).collect(),
+                resources: vec![],
+                created_at: anvil_core::ports::Clock::now(app.clock()),
+            },
+            anvil_core::ports::Clock::now(app.clock()),
+        )
+        .await
+        .expect("consent");
+    let resp = authz::get(&app, &path, Some(&session)).await;
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    let code = authz::param(&resp, "code").unwrap_or_else(|| panic!("{}", resp.text()));
+    let resp = app
+        .post_form(
+            "/token",
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", authz::RP),
+                ("code_verifier", VERIFIER),
+                ("client_id", &client_id),
+            ],
+        )
+        .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let tokens = support::json(&resp);
+    assert!(
+        tokens["scope"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("email"),
+        "{tokens}"
+    );
+    let payload = tokens["id_token"]
+        .as_str()
+        .expect("id token")
+        .split('.')
+        .nth(1)
+        .expect("payload")
+        .to_owned();
+    let claims: serde_json::Value =
+        serde_json::from_slice(&anvil_jose::encoding::b64url_decode(&payload).expect("b64"))
+            .expect("claims json");
+    assert_eq!(claims["sub"], user.to_string());
+    for claim in ["email", "email_verified", "name", "given_name"] {
+        assert!(claims.get(claim).is_none(), "{claim} in {claims}");
+    }
+
+    // The shared client policy refuses the flag for a CIMD client whoever asks.
+    let clients = anvil_core::service::client::ClientService {
+        storage: app.storage_arc(),
+        clock: std::sync::Arc::new(cimd_support::FixedClock(anvil_core::ports::Clock::now(
+            app.clock(),
+        ))),
+        redirect_validator: anvil_core::oauth::redirect::validate_redirect_uri,
+    };
+    let err = clients
+        .update(
+            &tenant,
+            &client_id,
+            anvil_core::service::client::ClientPatch::default(),
+            anvil_core::service::client::ClientOptionsPatch {
+                id_token_scope_claims: Some(true),
+                ..Default::default()
+            },
+            anvil_core::model::AuditActor::admin("test-admin"),
+            &anvil_core::model::RequestContext::system(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            anvil_core::error::CoreError::Validation {
+                field: "id_token_scope_claims",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert!(
+        !stored(&app, &client_id)
+            .await
+            .unwrap()
+            .id_token_scope_claims
+    );
 }
 
 /// rc.4: a document's `client_uri` / `initiate_login_uri` go through the one home URL validation
