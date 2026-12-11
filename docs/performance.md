@@ -51,7 +51,56 @@ on every release binary, and by the load test.
 Numbers from a GitHub-hosted runner can differ from the local run below, because the runner has a
 different CPU, disk and Docker setup.
 
-## Recorded run
+## Recorded run in CI (1.1.0)
+
+This run is the `measure` job of the `dx` workflow on the 1.1.0 release commit, on a GitHub-hosted
+runner.
+
+| | |
+|---|---|
+| Date | 2026-12-10 (`2026-12-10T23:21:15Z`) |
+| Machine | GitHub-hosted runner, Ubuntu 24.04, Docker Engine 28.0.4, kernel `7.0.0-1018-aws`, 4 CPUs, 16 GB |
+| Image | `anvilid:ci` built in that workflow run, image id `sha256:ceb340dcf9c4…` |
+| Script | `scripts/measure-dx.sh anvilid:ci 10 3` at commit `88b45aa` |
+
+| Measure | Value |
+|---|---|
+| Image size | 44,753,510 bytes (42.7 MiB) |
+| Start to ready, zero-config (median of 3) | 370 ms |
+| Start to ready, seeded (median of 3) | 472 ms |
+| Idle VmRSS after 10 s, zero-config | 66,564 KiB (65.0 MiB); peak 66,948 KiB |
+| Idle VmRSS after 10 s, seeded | 67,872 KiB (66.3 MiB); peak 88,460 KiB |
+
+Raw output:
+
+```json
+{
+  "image": "anvilid:ci",
+  "image_id": "sha256:ceb340dcf9c42f1cfff6fce1167ce8f0b7926c90064d01a9c5be203397de8f4a",
+  "image_size_bytes": 44753510,
+  "startup_ms": {
+    "zero_config": 370,
+    "seeded": 472
+  },
+  "idle_rss_kib": 66564,
+  "idle_hwm_kib": 66948,
+  "seeded_idle_rss_kib": 67872,
+  "seeded_idle_hwm_kib": 88460,
+  "idle_seconds": 10,
+  "rss_source": "host-proc",
+  "runs": 3,
+  "measured_at": "2026-12-10T23:21:15Z",
+  "commit": "88b45aa",
+  "docker_server": "28.0.4",
+  "docker_os": "Ubuntu 24.04.5 LTS",
+  "docker_cpus": 4,
+  "docker_mem_bytes": 16464265216,
+  "kernel": "7.0.0-1018-aws",
+  "cpus": 4
+}
+```
+
+## Recorded run (local)
 
 This run was local, not on a CI runner. It used Docker Desktop on WSL2, which has more CPUs and
 memory than a hosted runner, and the daemon runs inside the Docker Desktop VM.
