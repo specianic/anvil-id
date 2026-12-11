@@ -1295,6 +1295,8 @@ impl CreateClient {
                 .unwrap_or(defaults.require_pushed_authorization_requests),
             client_kind: self.client_kind.map_or(defaults.client_kind, Into::into),
             headless_native: self.headless_native.unwrap_or(defaults.headless_native),
+            // wired by the admin API request field in 09.1-04
+            id_token_scope_claims: defaults.id_token_scope_claims,
             client_uri: self.client_uri.clone(),
             initiate_login_uri: self.initiate_login_uri.clone(),
         };
@@ -1404,6 +1406,8 @@ impl UpdateClient {
             require_pushed_authorization_requests: self.require_pushed_authorization_requests,
             client_kind: self.client_kind.map(Into::into),
             headless_native: self.headless_native,
+            // wired by the admin API request field in 09.1-04
+            id_token_scope_claims: None,
             client_uri: self.client_uri,
             initiate_login_uri: self.initiate_login_uri,
         };
