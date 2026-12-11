@@ -625,6 +625,8 @@ Recent decisions affecting current work:
 
 ### Roadmap Evolution
 
+- Phase 9.1 inserted after Phase 9: ID token claims option (1.1.x), owner-approved follow-up 2026-12-11
+
 - Phase 07.1 inserted after Phase 7 (2026-11-28): Operability and UX (rc.4) — hands-on UX review fixes, console user management, guided defaults, Specianic design system, YAML logos/orgs, e2e for every fix. Owner approved scope and rc.4-before-1.0; Terraform provider and admin MCP deferred to a later version.
 
 ### Pending Todos

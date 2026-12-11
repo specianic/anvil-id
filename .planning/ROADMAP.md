@@ -30,6 +30,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 07.1: Operability and UX (rc.4)** (INSERTED) - UX review fixes, console user management, guided defaults, Specianic design system, YAML logos/orgs, e2e for every fix (completed 2026-11-28)
 - [ ] **Phase 8: Release 1.x "Certified" (post-1.0)** - OpenID certification filed, external security review with fixes, SAML sign-in tested against real IdPs and experimental flag removed
 - [x] **Phase 9: Release 1.1 "Developer experience" (post-1.0 priority)** - AnvilID as the easiest IdP to develop and test against: seed on start, `anvilid dev`, dev mailbox, CI recipes and GitHub Action, framework quickstarts with tested examples (completed 2026-12-11)
+- [ ] **Phase 09.1: ID token claims option (1.1.x)** (INSERTED) - Optional per-client setting to also put email/profile claims in the ID token (off by default); ships as 1.1.1
 
 ## Phase Details
 
@@ -409,7 +410,22 @@ Plans:
 - [x] 09-17-PLAN.md — Go example (wave 6)
 - [x] 09-18-PLAN.md — Rust example (wave 6)
 - [x] 09-19-PLAN.md — Testing guide, CI recipes page, quickstart pages, OPERATIONS/README (wave 7)
-- [ ] 09-20-PLAN.md — Gate: security map, 1.1.0 bump, UPGRADING/CHANGELOG, full gate, owner checkpoint for push + tag (wave 8)
+- [x] 09-20-PLAN.md — Gate: security map, 1.1.0 bump, UPGRADING/CHANGELOG, full gate, owner checkpoint for push + tag (wave 8)
+
+
+### Phase 09.1: ID token claims option (1.1.x) (INSERTED)
+**Goal**: Client libraries that read only the ID token (e.g. Auth.js defaults, openidconnect without a UserInfo call) get the user's email and profile claims, when the operator opts in per client, without weakening the default
+**Depends on**: Phase 9 (1.1.0)
+**Requirements**: DX-09
+**Source**: owner decision 2026-12-11 ("Yes, as 1.1.x follow-up (Recommended)") after the Phase 9 examples needed `idToken: false` (Auth.js) and a UserInfo fallback (Rust)
+**Success Criteria** (what must be TRUE):
+  1. A per-client setting (off by default) makes the ID token also carry the claims of the granted `email` and `profile` scopes; with it off, ID tokens are unchanged from 1.1.0 (regression test)
+  2. The setting is available wherever client metadata is managed (admin API + OpenAPI, console, tenant YAML + JSON Schema; DCR/CIMD only if it fits their trust model, otherwise refused with a clear error) and has a migration on both backends with an upgrade test
+  3. Only claims of granted scopes are added; consent, organization and attribute visibility rules apply exactly as for UserInfo (negative tests: ungranted scope, claim hidden from the client, agent clients)
+  4. OpenID conformance plans in CI stay green
+  5. Docs: testing guide troubleshooting and the affected quickstarts explain the option; examples keep their tested workarounds unless CI proves the option path
+  6. Ships as 1.1.1 (tag and release only with owner go-ahead)
+**Plans**: TBD (run /gsd:plan-phase 9.1)
 
 ## Progress
 
@@ -426,7 +442,8 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 6. Release 1.0 (Organizations and SSO) | 26/31 | In Progress|  |
 | 7. Release 1.0 (Certification and release) | 5/27 | In Progress|  |
 | 7.1 Operability and UX (rc.4) | 20/21 | Gate green locally, awaiting owner (push + rc.4 tag) |  |
-| 9. Release 1.1 "Developer experience" | 19/20 | Complete    | 2026-12-11 |
+| 9. Release 1.1 "Developer experience" | 20/20 | Complete    | 2026-12-11 |
+| 9.1 ID token claims option (1.1.x) | 0/? | Not started |  |
 
 ---
 *Roadmap created: 2026-11-25*

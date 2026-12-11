@@ -135,6 +135,7 @@ Owner priority 2026-12-10: make AnvilID the easiest identity provider to develop
 - [x] **DX-06**: A "Test your app against AnvilID" guide and quickstarts (Next.js/Auth.js, Express, Spring Boot, FastAPI, Go, Rust), each with a runnable example that CI signs into
 - [x] **DX-07**: Test helpers: Testcontainers recipes and a headless-API sign-in helper for browser tests; published startup, image size and memory numbers measured in CI
 - [x] **DX-08**: Community groundwork: CONTRIBUTING with good first issues, issue templates, public roadmap and readable release notes
+- [ ] **DX-09**: Optional per-client setting that also puts the granted `email`/`profile` claims in the ID token (off by default), for client libraries that read only the ID token [1.1.1]
 
 ## v2 Requirements (after 1.0)
 
@@ -273,6 +274,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DX-05 | Phase 9 | Complete (local; first dx.yml CI run after push, published-image job after the tag) |
 | DX-06 | Phase 9 | Complete (local; first examples.yml CI run after push) |
 | DX-07 | Phase 9 | Complete (numbers measured locally; CI measure job runs after push) |
+| DX-09 | Phase 9.1 | Pending |
 | DX-08 | Phase 9 | Complete (Discussions and good-first-issue labels are owner actions) |
 
 **Partial pull-ins:**
