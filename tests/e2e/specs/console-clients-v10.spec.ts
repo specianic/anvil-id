@@ -2,7 +2,8 @@
 // fields (require PAR, client kind, native headless), sees the API refuse an agent that skips
 // consent on the consent field, sets the tenant's "Require PAR for all clients" and headless
 // allowed origins (a wildcard origin refused next to the field), and creates and deletes a
-// Firebase password hash profile whose signer key is never shown back.
+// Firebase password hash profile whose signer key is never shown back. DX-09 (09.1-05): the
+// "Also put email and profile claims in the ID token" option is saved, persists and is cleared again.
 //
 // Runs in a tenant of its own, deleted afterwards, signed in as a console administrator created
 // with createConsoleAdmin.
@@ -11,6 +12,7 @@
 // - client form: fieldset `client-v10-fields`, `client-require-par`, `client-kind`,
 //   `client-headless-native` (the consent select is labelled "Consent"); since 07.1-16 these sit in
 //   the collapsed Advanced section (`client-advanced-toggle`), opened before asserting
+// - client form, Advanced -> Tokens (plan 09.1-05): `client-id-token-scope-claims`
 // - login settings: `par-headless-form`, `tenant-require-par`, `headless-origins`,
 //   `headless-origin` rows (`data-origin`, button "Remove {origin}"), `headless-origin-input`,
 //   `headless-origin-add`, `save-login-settings`, `password-profiles-link`
@@ -39,6 +41,7 @@ interface ClientFields {
   require_pushed_authorization_requests: boolean;
   client_kind: 'application' | 'agent';
   headless_native: boolean;
+  id_token_scope_claims: boolean;
 }
 
 interface TenantSettingsView {
@@ -97,6 +100,8 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     await expect(form.getByTestId('client-require-par')).not.toBeChecked();
     await expect(form.getByTestId('client-kind')).toHaveValue('application');
     await expect(form.getByTestId('client-headless-native')).not.toBeChecked();
+    await expect(form.getByTestId('client-id-token-scope-claims')).not.toBeChecked();
+    await expect(form.getByTestId('client-id-token-scope-claims')).toBeEnabled();
     await expectNoA11yViolations(page);
   });
 
@@ -145,6 +150,28 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     await page.reload();
     await openAdvanced();
     await expect(editForm().getByTestId('client-headless-native')).toBeChecked();
+  });
+
+  await test.step('the ID token claims option is saved, persists and is cleared again', async () => {
+    const box = () => editForm().getByTestId('client-id-token-scope-claims');
+    await box().check();
+    await editForm().getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Client saved.' })).toBeVisible();
+    expect((await readClient()).id_token_scope_claims).toBe(true);
+
+    await page.reload();
+    await openAdvanced();
+    await expect(box()).toBeChecked();
+    await box().uncheck();
+    await editForm().getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Client saved.' })).toBeVisible();
+    const stored = await readClient();
+    expect(stored.id_token_scope_claims).toBe(false);
+    expect(stored.headless_native).toBe(true);
+
+    await page.reload();
+    await openAdvanced();
+    await expect(box()).not.toBeChecked();
   });
 
   const origin = `https://spa-${randomBytes(4).toString('hex')}.example.test`;
