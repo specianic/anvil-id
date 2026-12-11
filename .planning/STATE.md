@@ -31,7 +31,8 @@ e2e 46193421018, conformance 46193420993, release-build, saml-interop, docs, dep
 published (docs run 46199310614, HTTP 200).
 **Phase 7:** complete for 1.0.0 (07-24, 07-25, 07-26 moved to Phase 8 by owner decision 2026-11-28).
 **Released 1.1.0:** tag v1.1.0 on 88b45aa; release run 48673015405; GitHub release Latest (8 assets); ghcr.io/specianic/anvil-id:1.1.0 == :latest sha256:d89aaca35b54…fd04.
-**Executing:** Phase 09.1 (1.1.1 ID token claims option, DX-09): plan 01 done (field, policy, migrations SQLite 0012 / Postgres 0010, contract); plan 03 done (ID token minting via scope_claims, default-off regression, negative tests); plan 04 done (admin API/OpenAPI, tenant YAML + schema, DCR/CIMD ignore it); plan 02 done (1.1.0 -> 1.1.1 upgrade tests, both backends, contract on the upgraded DB); plan 06 done (testing guide, quickstarts, ARCHITECTURE, security-map rows for 09.1-04); plan 05 done (console checkbox in Advanced -> Tokens, disabled for dynamic/CIMD clients; e2e green locally); 09.1-07 Task 1 done (1.1.1 bump bc69c8c, validation 9436bd8, gate green locally with Docker flakes passing on rerun); awaiting owner at Task 2 (push + v1.1.1 tag), nothing pushed.
+**Released 1.1.1:** tag v1.1.1 on f8d4b1d (all 11 workflows green first); release run 48724319734; GitHub release Latest (8 assets); ghcr.io/specianic/anvil-id:1.1.1 == :latest sha256:a2b2b0cf277c…68aa. Phase 09.1 complete (verification passed 7/7).
+**Next:** no autonomous roadmap work left; remaining items are owner-gated.
 **Parallel:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
 SAML real-IdP checklist (e.g. AWS IAM Identity Center / Okta) and experimental-flag removal.
 Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP server (owner-deferred).
