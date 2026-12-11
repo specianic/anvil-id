@@ -2,17 +2,15 @@
 gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
-current_phase: 09
-current_phase_name: release-1-1-developer-experience
-status: executing
-stopped_at: "09-20 Task 2 checkpoint: owner decision on push + v1.1.0 tag"
-last_updated: "2026-12-10T23:30:00.000Z"
-last_activity: 2026-11-28 (1.0.0 released)
+status: released
+stopped_at: Phase 9 complete; 1.1.0 released
+last_updated: "2026-12-11T00:02:51.169Z"
+last_activity: 2026-12-11
 progress:
   total_phases: 10
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 235
-  completed_plans: 226
+  completed_plans: 227
 ---
 
 # Project State
@@ -22,7 +20,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-25)
 
 **Core value:** A standards-correct, secure OIDC provider that anyone can run in two minutes.
-**Current focus:** Phase 9: Release 1.1 "Developer experience". Executing 20 plans in 8 waves; wave 1 (09-01..09-05) complete.
+**Current focus:** 1.1.0 released 2026-12-11 (Phase 9 complete). Next: 1.1.x ID token claims option (owner-approved follow-up); Phase 8 owner-gated.
 
 ## Current Position
 
@@ -32,11 +30,12 @@ e2e 46193421018, conformance 46193420993, release-build, saml-interop, docs, dep
 :latest same digest sha256:9d0ffa88…e15b, pullable anonymously; docs site https://specianic.github.io/anvil-id/
 published (docs run 46199310614, HTTP 200).
 **Phase 7:** complete for 1.0.0 (07-24, 07-25, 07-26 moved to Phase 8 by owner decision 2026-11-28).
-**Now:** Phase 9 "1.1 Developer experience": 09-01..09-19 done; 09-20 gate green locally (commits fa10d07..539c0ec), awaiting owner decision on push + v1.1.0 tag.
+**Released 1.1.0:** tag v1.1.0 on 88b45aa; release run 48673015405; GitHub release Latest (8 assets); ghcr.io/specianic/anvil-id:1.1.0 == :latest sha256:d89aaca35b54…fd04.
+**Next:** 1.1.x follow-up: optional per-client email/profile claims in the ID token (owner: "Yes, as 1.1.x follow-up").
 **Parallel:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
 SAML real-IdP checklist (e.g. AWS IAM Identity Center / Okta) and experimental-flag removal.
 Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP server (owner-deferred).
-**Last Activity:** 2026-11-28 (1.0.0 released)
+**Last Activity:** 2026-12-11
 
 ## Performance Metrics
 

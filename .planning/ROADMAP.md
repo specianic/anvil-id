@@ -29,7 +29,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 7: Release 1.0 "Credible for business" (Certification and release)** - PAR, headless flow API, agent consent, user import/export, API stability, OpenID certification, external security review
 - [x] **Phase 07.1: Operability and UX (rc.4)** (INSERTED) - UX review fixes, console user management, guided defaults, Specianic design system, YAML logos/orgs, e2e for every fix (completed 2026-11-28)
 - [ ] **Phase 8: Release 1.x "Certified" (post-1.0)** - OpenID certification filed, external security review with fixes, SAML sign-in tested against real IdPs and experimental flag removed
-- [ ] **Phase 9: Release 1.1 "Developer experience" (post-1.0 priority)** - AnvilID as the easiest IdP to develop and test against: seed on start, `anvilid dev`, dev mailbox, CI recipes and GitHub Action, framework quickstarts with tested examples
+- [x] **Phase 9: Release 1.1 "Developer experience" (post-1.0 priority)** - AnvilID as the easiest IdP to develop and test against: seed on start, `anvilid dev`, dev mailbox, CI recipes and GitHub Action, framework quickstarts with tested examples (completed 2026-12-11)
 
 ## Phase Details
 
@@ -426,7 +426,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 6. Release 1.0 (Organizations and SSO) | 26/31 | In Progress|  |
 | 7. Release 1.0 (Certification and release) | 5/27 | In Progress|  |
 | 7.1 Operability and UX (rc.4) | 20/21 | Gate green locally, awaiting owner (push + rc.4 tag) |  |
-| 9. Release 1.1 "Developer experience" | 19/20 | Gate green locally, awaiting owner (push + v1.1.0 tag) |  |
+| 9. Release 1.1 "Developer experience" | 19/20 | Complete    | 2026-12-11 |
 
 ---
 *Roadmap created: 2026-11-25*
