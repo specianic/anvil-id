@@ -95,7 +95,11 @@ user's email). **Sign out** clears the Auth.js session.
 - **Email from UserInfo.** AnvilID's ID token identifies the user (`sub`) but does not carry the
   `email` and profile claims when an access token is issued. `idToken: false` in `auth.ts` makes
   Auth.js fetch them from the UserInfo endpoint. Auth.js still validates the ID token and checks
-  that UserInfo's `sub` matches it. Without that setting, the session has no email.
+  that UserInfo's `sub` matches it. Without that setting, the session has no email. From AnvilID
+  1.1.1 an administrator can instead set `id_token_scope_claims: true` on the client, which puts
+  the granted `profile` and `email` claims in the ID token; this example and its seed keep
+  `idToken: false` (see the
+  [testing guide](https://specianic.github.io/anvil-id/guides/testing-your-app.html#troubleshooting)).
 - **http issuer.** `http://localhost:8080` works because AnvilID treats loopback URLs as a
   development setup, and `@auth/core` 0.41.3 allows plain-http requests for discovery, the token
   request and UserInfo. In production, run AnvilID behind https and use that URL as the issuer.

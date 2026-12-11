@@ -30,4 +30,6 @@ run one of them at a time.
 
 If your app reads the user's email from the ID token only, read
 [the first troubleshooting entry](../guides/testing-your-app.md#troubleshooting): AnvilID returns
-`email` and `profile` claims from UserInfo when it issues an access token.
+`email` and `profile` claims from UserInfo when it issues an access token. From AnvilID 1.1.1 an
+administrator can also set `id_token_scope_claims: true` on the client to get the granted `profile`
+and `email` claims in the ID token; the examples keep reading UserInfo.

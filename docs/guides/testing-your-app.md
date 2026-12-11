@@ -415,7 +415,9 @@ With the admin API:
 
    **`fetch_userinfo: true` is required.** Without it the sign-in fails with `email_missing`,
    because AnvilID returns the email claims from UserInfo, not in the ID token (see
-   [Troubleshooting](#troubleshooting)).
+   [Troubleshooting](#troubleshooting)). From AnvilID 1.1.1 an alternative is to set
+   `id_token_scope_claims: true` on the upstream tenant's client, which puts the granted
+   `profile` and `email` claims in its ID token.
 3. The login page of tenant `default` now shows a button for the connection (`#upstream-upstream`).
    The browser signs in on the upstream tenant's login page and returns to your app signed in. The
    first sign-in creates the user on `default`, with an unverified email (the default for a generic
@@ -431,6 +433,33 @@ Auth.js v5 needs `idToken: false` on the provider; the Rust and Go examples fall
 UserInfo; the FastAPI and Express examples read UserInfo; the Spring Boot example gets the email
 through `oauth2Login` without extra code (its CI sign-in checks for it). The same applies when one AnvilID tenant signs in through another (`fetch_userinfo:
 true`).
+
+From AnvilID 1.1.1 there is an alternative for clients an administrator registered: the client
+setting `id_token_scope_claims` (default `false`). When it is `true`, the ID token also carries the
+claims of the granted `profile` and `email` scopes, built by the same code as UserInfo; UserInfo is
+unchanged, and `address` and `phone` stay in UserInfo only. Mapped attribute claims keep their own
+per-token rules. A refreshed ID token follows the scope issued on that refresh, so a narrowed
+refresh drops the claims of the scopes it left out. Set it in the admin API (`PATCH` the client
+with `"id_token_scope_claims": true`), in the console (the app's settings, Advanced, Tokens), or
+in the [tenant configuration document](../CONFIG-YAML.md#pushed-authorization-requests-agents-and-headless-10):
+
+```yaml
+clients:
+  - client_id: my-app
+    id_token_scope_claims: true   # AnvilID 1.1.1 or later
+```
+
+Dynamically registered clients (RFC 7591, RFC 7592) and Client ID Metadata Document clients cannot
+enable it: registration ignores the member, and an admin API request that sets it to `true` on
+such a client is refused with `422`. The tenant document describes the desired state, so applying
+a document whose client has no `id_token_scope_claims` key sets it back to `false`. A document
+that uses the key needs 1.1.1 or later; older versions refuse unknown client keys.
+
+The option is off by default because it makes every ID token larger and puts personal data in it.
+ID tokens travel further than access tokens: an app sends one back as `id_token_hint` in the
+logout URL, where it can end up in browser history and server logs, and client libraries often
+store the ID token in a session cookie or write it to logs. Turn it on only for clients whose
+library needs the claims in the ID token.
 
 **Issuer mismatch (`localhost` vs `127.0.0.1`).** The issuer is exactly the public URL.
 `http://127.0.0.1:8080` and `http://localhost:8080` are different issuers: token validation fails

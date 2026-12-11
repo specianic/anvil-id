@@ -87,6 +87,13 @@ let (auth_url, csrf, nonce) = client
 ```
 
 - **UserInfo fallback.** AnvilID's ID token carries no `email` for the `email` scope when an access token is issued; the example asks UserInfo (`client.user_info(...)`, which checks that `sub` matches). Code that reads only the ID token's claims shows no email.
+- **Alternative from AnvilID 1.1.1.** An administrator can set `id_token_scope_claims: true` on the client, which also puts the claims of the granted `profile` and `email` scopes in the ID token (dynamically registered and metadata-document clients cannot enable it). The example keeps the UserInfo fallback, which CI tests and which works on 1.1.0. See [the troubleshooting entry](../guides/testing-your-app.md#troubleshooting) for the rules and why the option is off by default.
+
+  ```yaml
+  clients:
+    - client_id: my-app
+      id_token_scope_claims: true   # AnvilID 1.1.1 or later
+  ```
 - Logout clears only the app's session.
 
 ## What CI verifies

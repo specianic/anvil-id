@@ -101,6 +101,10 @@ helper and the CI setup.
   follow redirects, as the openidconnect documentation recommends.
 - **Email claim.** AnvilID returns the `email` scope's claims from UserInfo, so the app calls
   UserInfo (checking that its `sub` matches the ID token) when the ID token has no `email`.
+  From AnvilID 1.1.1 an administrator can instead set `id_token_scope_claims: true` on the client,
+  which puts the granted `profile` and `email` claims in the ID token; this example keeps the
+  UserInfo fallback (see the
+  [testing guide](https://specianic.github.io/anvil-id/guides/testing-your-app.html#troubleshooting)).
 - **Standalone package.** `Cargo.toml` has an empty `[workspace]` table, so the example is not part
   of the repository's Cargo workspace, has its own `Cargo.lock` and builds into its own `target/`.
   The repository's `deny.toml` rules do not apply to it (for example, its TLS stack, reqwest with

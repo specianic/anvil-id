@@ -81,6 +81,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 ```
 
 - **`idToken: false` is required.** Without it the session has no email or name: Auth.js takes the profile from the ID token, and AnvilID returns the email and profile claims from UserInfo when it issues an access token. With `idToken: false` Auth.js still validates the ID token and checks that UserInfo's `sub` matches.
+- **Alternative from AnvilID 1.1.1.** An administrator can set `id_token_scope_claims: true` on the client, which also puts the claims of the granted `profile` and `email` scopes in the ID token (dynamically registered and metadata-document clients cannot enable it). The example and its seed keep `idToken: false`, the setup CI tests, and run on 1.1.0. See [the troubleshooting entry](../guides/testing-your-app.md#troubleshooting) for the rules and why the option is off by default.
+
+  ```yaml
+  clients:
+    - client_id: my-app
+      id_token_scope_claims: true   # AnvilID 1.1.1 or later
+  ```
 - Auth.js's own sign-in endpoint is a POST with a CSRF token, so the example has a `GET /login` route that calls `signIn("anvilid")` server-side.
 - Port 3000 is shared with the Express quickstart; run one of them at a time.
 
