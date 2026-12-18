@@ -22,30 +22,16 @@
 # Run from the repository root. See tests/conformance/README.md.
 set -euo pipefail
 
-# The suite git tag and the image tag are the same value on purpose (scripts and server must match).
-CONFORMANCE_TAG="${CONFORMANCE_TAG:-release-v5.3.5}"
 ANVILID_BIN="${ANVILID_BIN:-target/debug/anvilid}"
 # Not 8443: the suite's nginx publishes 8443 and 8444 on the host.
 ANVILID_PORT="${ANVILID_PORT:-9443}"
 RESULTS_DIR="${RESULTS_DIR:-conformance-results}"
 KEEP_SUITE="${KEEP_SUITE:-0}"
 
-SUITE_DIR="suite"
-SUITE_REPO="https://gitlab.com/openid/conformance-suite.git"
-TAG_MARKER="$SUITE_DIR/.anvil-conformance-tag"
+# Suite location and tag (CONFORMANCE_TAG; the suite git tag and the image tag are the same value on
+# purpose, scripts and server must match), plan names and the expected-results files: shared with hosted.sh.
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 COMPOSE_PROJECT="anvil-conformance"
-EXPECTED_FAILURES="tests/conformance/expected-failures.json"
-EXPECTED_SKIPS="tests/conformance/expected-skips.json"
-BASIC_PLAN="oidcc-basic-certification-test-plan[server_metadata=discovery][client_registration=static_client]"
-CONFIG_PLAN="oidcc-config-certification-test-plan"
-# The Basic plan's module list with response_mode=form_post (suite: OIDCCFormPostBasicTestPlan).
-FORMPOST_PLAN="oidcc-formpost-basic-certification-test-plan[server_metadata=discovery][client_registration=static_client]"
-# Logout plans (suite: OIDCCRpInitiatedLogoutTestPlan, OIDCCBackchannelRpInitiatedLogoutTestPlan). Both
-# plans fix server_metadata=discovery, client_auth_type=client_secret_basic and response_mode=default per
-# module; the remaining variant parameters of AbstractOIDCCServerTest are response_type and
-# client_registration (checked in the suite source at release-v5.3.5). Overridable for other suite tags.
-LOGOUT_PLAN="${LOGOUT_PLAN:-oidcc-rp-initiated-logout-certification-test-plan[response_type=code][client_registration=static_client]}"
-BACKCHANNEL_PLAN="${BACKCHANNEL_PLAN:-oidcc-backchannel-rp-initiated-logout-certification-test-plan[response_type=code][client_registration=static_client]}"
 # Host name of the suite's nginx as seen from the host. It resolves to 127.0.0.1, which is why anvilid
 # gets ANVILID_OUTBOUND_ALLOW_CIDRS=127.0.0.1/32 below (back-channel logout POSTs to this host).
 CALLBACK_HOST="localhost.emobix.co.uk"
@@ -141,17 +127,7 @@ compose() {
 }
 
 # --- 1. Suite scripts + compose file at the pinned tag ------------------------------------------
-if [[ ! -f "$TAG_MARKER" || "$(cat "$TAG_MARKER")" != "$CONFORMANCE_TAG" ]]; then
-  log "fetching conformance suite $CONFORMANCE_TAG"
-  rm -rf "$SUITE_DIR"
-  # Blobless clone without checkout, then check out only the paths we need. Avoids sparse-checkout,
-  # whose cone/non-cone defaults differ across git versions (newer git rejects file patterns).
-  git clone --depth 1 --branch "$CONFORMANCE_TAG" --filter=blob:none --no-checkout "$SUITE_REPO" "$SUITE_DIR"
-  git -C "$SUITE_DIR" checkout HEAD -- scripts docker-compose-prebuilt.yml
-  printf '%s\n' "$CONFORMANCE_TAG" > "$TAG_MARKER"
-fi
-[[ -f "$SUITE_DIR/docker-compose-prebuilt.yml" && -f "$SUITE_DIR/scripts/run-test-plan.py" ]] \
-  || die "suite checkout incomplete; delete ./$SUITE_DIR and retry"
+fetch_suite
 
 # --- 2. anvilid binary ----------------------------------------------------------------------------
 if [[ "$ANVILID_BIN" == "target/debug/anvilid" ]]; then
@@ -244,11 +220,7 @@ done
 tests/conformance/setup.sh "$setup_url" "$CFG" "$CFG_BACKCHANNEL"
 
 # --- 5. Runner (suite's own driver, in a venv) ------------------------------------------------------------
-if [[ ! -x "$SUITE_DIR/.venv/bin/python3" ]]; then
-  python3 -m venv "$SUITE_DIR/.venv"
-fi
-"$SUITE_DIR/.venv/bin/python3" -m pip install --quiet --disable-pip-version-check \
-  -r "$SUITE_DIR/scripts/requirements.txt"
+suite_venv
 
 # The reviewed skip is a Basic/Form Post module. The Config and logout plans have none, and
 # run-test-plan.py fails on unused skip entries, so those runs check against an empty skip list.

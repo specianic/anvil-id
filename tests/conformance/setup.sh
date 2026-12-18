@@ -13,6 +13,8 @@
 #      client there).
 #
 # Usage: setup.sh [--public] <setup-url> <out-config> <out-backchannel-config>
+#        setup.sh --existing <base-url> <out-config> <out-backchannel-config>
+#        setup.sh --teardown <base-url>
 #
 # Local mode (default, used by run.sh and CI): the setup URL's host is resolved to 127.0.0.1 (the suite
 # reaches the same listener as host.docker.internal from inside Docker). The certificate is self-signed,
@@ -24,7 +26,16 @@
 # (no --resolve, no -k), so the deployment needs a publicly trusted certificate. The suite callbacks
 # point at SUITE_URL (default https://www.certification.openid.net).
 #
-# Optional environment (both modes):
+# Existing mode (--existing, for test runs on the hosted suite against a deployment that is already set
+# up, see docs/CERTIFICATION.md "Test runs"): instead of completing /setup, it gets an admin token with the
+# automation admin client (ANVILID_ADMIN_CLIENT_ID plus ANVILID_ADMIN_CLIENT_SECRET_FILE, see
+# docs/OPERATIONS.md "Automation admin client") from <base-url>/t/system/token, creates a new tenant
+# CONFORMANCE_TENANT (default `conformance`) and provisions the clients and the user in that tenant, so
+# nothing else on the deployment is touched. The tenant must not exist yet (a leftover from an earlier run
+# is refused; remove it with --teardown). TLS is verified as in public mode. --teardown deletes the tenant
+# with everything in it (clients, user, sessions).
+#
+# Optional environment (all modes):
 #   SUITE_URL    suite base URL for the client callbacks (local default https://localhost.emobix.co.uk:8443,
 #                public default https://www.certification.openid.net)
 #   SUITE_ALIAS  suite alias (default anvilid). The callbacks are SUITE_URL/test/a/SUITE_ALIAS/...; a
@@ -37,16 +48,27 @@ set -euo pipefail
 log() { printf '[conformance-setup] %s\n' "$*" >&2; }
 die() { log "ERROR: $*"; exit 2; }
 
-USAGE="usage: setup.sh [--public] <setup-url> <out-config> <out-backchannel-config>"
+USAGE="usage: setup.sh [--public] <setup-url> <out-config> <out-backchannel-config>
+       setup.sh --existing <base-url> <out-config> <out-backchannel-config>
+       setup.sh --teardown <base-url>"
 PUBLIC=0
-if [[ "${1:-}" == "--public" ]]; then
-  PUBLIC=1
-  shift
+MODE=setup
+case "${1:-}" in
+  --public) PUBLIC=1; shift ;;
+  --existing) PUBLIC=1; MODE=existing; shift ;;
+  --teardown) PUBLIC=1; MODE=teardown; shift ;;
+esac
+if [[ "$MODE" == teardown ]]; then
+  [[ $# -eq 1 ]] || die "$USAGE"
+else
+  [[ $# -eq 3 ]] || die "$USAGE"
 fi
-[[ $# -eq 3 ]] || die "$USAGE"
 SETUP_URL="$1"
-OUT_CONFIG="$2"
-OUT_BACKCHANNEL_CONFIG="$3"
+OUT_CONFIG="${2:-}"
+OUT_BACKCHANNEL_CONFIG="${3:-}"
+TENANT="${CONFORMANCE_TENANT:-conformance}"
+[[ "$TENANT" =~ ^[a-z0-9][a-z0-9-]{1,62}$ && "$TENANT" != system && "$TENANT" != default ]] \
+  || die "CONFORMANCE_TENANT must be a new tenant slug (a-z, 0-9, '-'; not system or default)"
 TEMPLATE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config.template.json"
 [[ -f "$TEMPLATE" ]] || die "missing $TEMPLATE"
 
@@ -54,7 +76,7 @@ TEMPLATE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config.template.json"
 # suite is www.certification.openid.net; each client alias gets /test/a/{alias}/callback.
 if [[ "$PUBLIC" -eq 1 ]]; then
   SUITE_URL="${SUITE_URL:-https://www.certification.openid.net}"
-  [[ "$SETUP_URL" == https://* ]] || die "--public needs an https setup URL"
+  [[ "$SETUP_URL" == https://* ]] || die "--public, --existing and --teardown need an https URL"
 else
   SUITE_URL="${SUITE_URL:-https://localhost.emobix.co.uk:8443}"
 fi
@@ -124,6 +146,7 @@ json_get() {
   python3 -c 'import json,sys;v=json.load(sys.stdin)[sys.argv[1]];print(v)' "$1"
 }
 
+if [[ "$MODE" == setup ]]; then
 # --- 1. First-run setup -------------------------------------------------------------------------
 log "completing first-run setup"
 curl_ -c "$JAR" -b "$JAR" -o "$WORK/setup.html" "$SETUP_URL"
@@ -143,6 +166,17 @@ mgmt_id=$(html_get id-text:mgmt-client-id "$WORK/setup_done.html") \
 mgmt_secret=$(html_get id-text:mgmt-client-secret "$WORK/setup_done.html")
 token_endpoint=$(html_get id-text:token-endpoint "$WORK/setup_done.html")
 admin_api=$(html_get id-text:admin-api-base "$WORK/setup_done.html")
+TENANT=default
+else
+# --- 1. Existing deployment: the automation admin client ----------------------------------------------
+[[ -n "${ANVILID_ADMIN_CLIENT_ID:-}" ]] || die "--existing/--teardown need ANVILID_ADMIN_CLIENT_ID"
+[[ -n "${ANVILID_ADMIN_CLIENT_SECRET_FILE:-}" && -r "$ANVILID_ADMIN_CLIENT_SECRET_FILE" ]] \
+  || die "--existing/--teardown need ANVILID_ADMIN_CLIENT_SECRET_FILE (a readable file with the secret)"
+mgmt_id="$ANVILID_ADMIN_CLIENT_ID"
+mgmt_secret=$(head -n 1 "$ANVILID_ADMIN_CLIENT_SECRET_FILE")
+token_endpoint="${BASE_URL}/t/system/token"
+admin_api="${BASE_URL}/api/admin/v1"
+fi
 
 # --- 2. Admin access token ------------------------------------------------------------------------
 log "requesting an admin access token"
@@ -156,6 +190,22 @@ admin_post() {
   printf '%s' "$2" | curl_ -X POST -H "Authorization: Bearer $admin_at" \
     -H "Content-Type: application/json" --data-binary @- "${admin_api%/}$1"
 }
+
+if [[ "$MODE" == teardown ]]; then
+  log "deleting tenant $TENANT"
+  curl_ -X DELETE -H "Authorization: Bearer $admin_at" -o /dev/null "${admin_api%/}/tenants/$TENANT"
+  log "tenant $TENANT deleted"
+  exit 0
+fi
+
+if [[ "$MODE" == existing ]]; then
+  # A new, empty tenant per run (409 if it is left over from an earlier run: tear it down first).
+  log "creating tenant $TENANT"
+  admin_post "/tenants" "{\"slug\": \"$TENANT\", \"display_name\": \"OpenID conformance\"}" > /dev/null \
+    || die "could not create tenant $TENANT (left over from an earlier run? use --teardown)"
+  # The suite discovers everything from the tenant's issuer.
+  BASE_URL=$(curl_ "${BASE_URL}/t/${TENANT}/.well-known/openid-configuration" | json_get issuer)
+fi
 
 # --- 3. Static clients ------------------------------------------------------------------------------
 # require_pkce=false: the Basic OP plan does not send PKCE (confidential clients may opt out, C1).
@@ -195,7 +245,7 @@ if backchannel:
 print(json.dumps(client))
 PY
 )
-  admin_post "/tenants/default/clients" "$body" \
+  admin_post "/tenants/$TENANT/clients" "$body" \
     | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["client_id"], d["client_secret"])'
 }
 
@@ -248,7 +298,7 @@ print(json.dumps({
 }))
 PY
 )
-admin_post "/tenants/default/users" "$user_body" > /dev/null
+admin_post "/tenants/$TENANT/users" "$user_body" > /dev/null
 
 # --- 5. Suite configuration ---------------------------------------------------------------------------------
 log "writing the suite configurations"

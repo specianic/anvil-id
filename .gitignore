@@ -23,6 +23,7 @@
 # Local tooling and test artifacts
 /suite/
 /conformance-results/
+/conformance-results-hosted/
 /saml-interop-results/
 *.db
 *.db-shm

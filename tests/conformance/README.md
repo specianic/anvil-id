@@ -42,7 +42,11 @@ default retention.
 This self-hosted run is our own regression evidence. It is not the certification artefact: an
 OpenID certification submission uses logs from the hosted suite at `www.certification.openid.net`
 against a publicly reachable deployment. [docs/CERTIFICATION.md](../../docs/CERTIFICATION.md) is the
-runbook for that, and it reuses `setup.sh --public` (below) to provision the deployment.
+runbook for that, and it reuses `setup.sh --public` (below) to provision the deployment. For test runs on
+the hosted suite before a submission, `hosted.sh` provisions a throwaway tenant on an existing deployment
+(`setup.sh --existing`), runs the same plans with your hosted-suite API token and deletes the tenant again
+(`setup.sh --teardown`). See "Test runs on the hosted suite" in the runbook. `lib.sh` holds what both
+scripts share: the suite checkout, the plan names and the expected-results files.
 
 Requirements: Docker with the compose plugin, Python 3, curl, openssl and the Rust toolchain. The first
 run downloads about 1 GB of images (MongoDB, the suite server and nginx). After that a run takes a few

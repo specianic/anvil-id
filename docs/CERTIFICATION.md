@@ -60,11 +60,52 @@ Notes:
 
 - AnvilID supports only the `code` response type. Implicit and hybrid flows are not supported on purpose,
   so Form Post runs only for basic (code) and the logout plans only for `response_type=code`.
+- Dynamic OP is not a target profile. A local run of `oidcc-dynamic-certification-test-plan` at the pinned
+  suite tag showed that its discovery module expects the implicit and hybrid response types. It also
+  needs features AnvilID does not have: `request_uri`, signed UserInfo, and client `jwks_uri`.
+  Dynamic client registration itself still works and is covered by AnvilID's own tests.
 - The logout plans fix `server_metadata=discovery`, `client_auth_type=client_secret_basic` and
   `response_mode=default` themselves (checked in the suite source at the pinned tag).
 - Use the plan config for each profile: every plan uses the rendered `anvilid-oidcc.json` except
   Back-Channel Logout, which uses `anvilid-oidcc-backchannel.json`. In that file `client` is the dedicated
   back-channel client. See "Setup flow" in the conformance README for why it is a separate client.
+
+## Test runs on the hosted suite
+
+Before a submission, run the plans on the hosted suite against an existing public deployment. This
+finds problems that the local CI run cannot show: the real TLS chain, a reverse proxy, public DNS, and
+back-channel logout calls to the suite's public address. Test runs are not published, so they can use a
+deployment you keep. Each run works in a new tenant of its own and deletes it afterwards, so it does not
+touch the deployment's other tenants.
+
+Prerequisites on the deployment:
+
+- An [automation admin client](OPERATIONS.md#automation-admin-client) (`ANVILID_ADMIN_CLIENT_ID` plus
+  `ANVILID_ADMIN_CLIENT_SECRET_FILE`). Keep a copy of the secret in a file on the machine that runs the
+  script.
+- `ANVILID_RATE_LIMIT_AUTH_PER_MINUTE=600` while the run lasts. Every module signs in from the suite's
+  addresses. Restore the default afterwards.
+
+Prerequisites on the hosted suite: sign in at <https://www.certification.openid.net/> and create an API
+token. Store it in a file that only you can read.
+
+```sh
+ANVILID_ADMIN_CLIENT_ID=<automation client id> \
+ANVILID_ADMIN_CLIENT_SECRET_FILE=<file with its secret> \
+CONFORMANCE_TOKEN_FILE=<file with the API token> \
+SUITE_ALIAS=<unique-alias> \
+  tests/conformance/hosted.sh https://<public-host> all
+```
+
+`hosted.sh` calls `setup.sh --existing`, which creates the tenant `conformance` (override with
+`CONFORMANCE_TENANT`) with the same clients and test user as CI. It then runs the selected plans with
+the suite's `run-test-plan.py` and the committed expected-results files. At the end it calls
+`setup.sh --teardown`, which deletes the tenant and everything in it (`KEEP_TENANT=1` keeps the tenant
+for inspection). The results are exported to `conformance-results-hosted/` (gitignored), and the plans
+also appear in your account on the hosted suite. The issuer under test is the tenant issuer
+`https://<public-host>/t/conformance`.
+
+Fix every failure in code and ship it before you go on to the submission steps below.
 
 ## 1. Owner decisions before starting
 
