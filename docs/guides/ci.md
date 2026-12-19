@@ -35,7 +35,7 @@ steps:
       echo "::add-mask::$s"
       echo "EXAMPLE_CLIENT_SECRET=$s" >> "$GITHUB_ENV"
   - id: anvilid
-    uses: specianic/anvil-id@v1.1.1
+    uses: specianic/anvil-id@v1.2.0
     with:
       seed: examples/seed               # your seed directory
       pass-env: EXAMPLE_CLIENT_SECRET   # variables the seed references with {env: NAME}
@@ -57,7 +57,7 @@ and prints the container log.
 
 | Input | Default | Meaning |
 |---|---|---|
-| `image` | `ghcr.io/specianic/anvil-id:1.1.1` | Container image |
+| `image` | `ghcr.io/specianic/anvil-id:1.2.0` | Container image |
 | `seed` | (none) | Seed file or directory, relative to the workspace, mounted read-only (`ANVILID_SEED`) |
 | `port` | `8080` | Host port on `127.0.0.1`. The issuer is `http://localhost:<port>` |
 | `dev-mailbox` | `true` | Development mailbox at `<issuer>/dev/mailbox` |
@@ -117,7 +117,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       anvilid:
-        image: ghcr.io/specianic/anvil-id:1.1.1
+        image: ghcr.io/specianic/anvil-id:1.2.0
         ports:
           - "127.0.0.1:8080:8080"
         env:
@@ -168,7 +168,7 @@ runs AnvilID with the seed mounted read-only and your app in AnvilID's network n
 ```yaml
 services:
   anvilid:
-    image: ghcr.io/specianic/anvil-id:1.1.1
+    image: ghcr.io/specianic/anvil-id:1.2.0
     environment:
       ANVILID_LISTEN: 0.0.0.0:8080          # same port inside and outside: same issuer
       ANVILID_PUBLIC_URL: http://localhost:8080
@@ -230,7 +230,7 @@ through
 
 ```yaml
 variables:
-  ANVILID_VERSION: "1.1.1"
+  ANVILID_VERSION: "1.2.0"
   ANVILID_ARCHIVE: anvilid-${ANVILID_VERSION}-x86_64-unknown-linux-musl
 
 integration-tests:

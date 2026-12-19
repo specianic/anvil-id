@@ -8,6 +8,50 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-19
+
+Operator UX: admin API clients are managed in the console, and SAML connections can pass the email
+entered at sign-in to the IdP. No migration. One behaviour change: the environment admin client is
+read-only in the console and the admin API. See
+[docs/UPGRADING.md](docs/UPGRADING.md#111-to-120).
+
+### Added
+
+- **Admin API access page** in the console (system tenant, Security > Admin API access): create
+  client-credentials clients for the management API with Full administration, Read only or chosen
+  scopes (the list is generated from the OpenAPI document), see the secret once with a token request
+  that uses a `$CLIENT_SECRET` placeholder, and rotate or delete them. It uses the existing clients
+  API; create, rotate and delete need `admin:write`. The environment client is shown as "Managed by
+  the environment" without controls, on this page and on the client page.
+- **`managed_by` on the client resource** (admin API, OpenAPI updated): `environment` for the
+  `ANVILID_ADMIN_CLIENT_ID` client and `built_in` for `anvil-console`, in the system tenant only;
+  `null` otherwise.
+- **SAML login hint** (`send_login_hint`, off by default; SAML stays experimental): when on, the
+  email that home-realm discovery routed to the connection (email-first page, SSO choice, or a
+  routed OIDC `login_hint`) is sent as the AuthnRequest `Subject` with an `emailAddress` NameID.
+  Never stored and never used as identity. Settable through the admin API, the console and the
+  tenant configuration document and JSON schema; exports omit it while it is `false`. The
+  saml-interop harness records each IdP's behaviour: in local runs Keycloak prefilled the user
+  name, SimpleSAMLphp ignored the hint and Shibboleth IdP refused the request
+  ([docs/SAML.md](docs/SAML.md)).
+- Operations docs: a console-first "Admin API clients" section; the CI and testing guides point
+  long-lived instances to it.
+- `tests/conformance/setup.sh` accepts the admin client secret from `ANVILID_ADMIN_CLIENT_SECRET`
+  as well as from the `_FILE` variable.
+
+### Changed
+
+- **The environment admin client is read-only in the console and the admin API.** Update, secret
+  rotation, secret replacement and deletion of the `ANVILID_ADMIN_CLIENT_ID` client in the system
+  tenant answer `409` while the variables are set (1.1.x accepted them and the next start undid
+  them). Tenant documents naming it are refused, export omits it and prune never deletes it.
+  Startup reconcile is unchanged.
+
+### Known limitations
+
+- An IdP error Response without an assertion is audited with reason `structure`, not
+  `status_not_success`.
+
 ## [1.1.1] - 2026-12-11
 
 An opt-in ID token claims option for client libraries that read the user only from the ID token.
@@ -192,7 +236,8 @@ milestones and the 1.0 feature set.
 - Password sign-in, registration, email verification and recovery; setup page for the first
   administrator; management API.
 
-[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/specianic/anvil-id/releases/tag/v1.2.0
 [1.1.1]: https://github.com/specianic/anvil-id/releases/tag/v1.1.1
 [1.1.0]: https://github.com/specianic/anvil-id/releases/tag/v1.1.0
 [1.0.0]: https://github.com/specianic/anvil-id/releases/tag/v1.0.0

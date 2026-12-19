@@ -23,6 +23,9 @@ for what 1.x promises.
 
 ## Next: 1.x
 
+- **Next release, 1.2.0:** admin API clients managed in the console (Security > Admin API access),
+  with the environment admin client read-only there and in the admin API; and an opt-in SAML login
+  hint (`send_login_hint`, off by default) that passes the email entered at sign-in to the IdP.
 - Smaller items deferred from 1.0 (see [Upgrading](UPGRADING.md)).
 
 See the [testing guide](guides/testing-your-app.md) for what 1.1 added for developers.

@@ -5,6 +5,15 @@ AnvilID migrates its database automatically when `anvilid serve` starts (turn th
 database and the key-encryption key (KEK) before every upgrade; a downgrade means restoring that
 backup.
 
+**Upgrading to 1.2.0:**
+
+- From **1.1.1**: see [1.1.1 to 1.2.0](#111-to-120). There is no migration. One behaviour change:
+  the environment admin client (`ANVILID_ADMIN_CLIENT_ID`) can no longer be changed through the
+  console or the admin API.
+- From **1.1.0** or **1.0.0**: also read [1.1.0 to 1.1.1](#110-to-111) (and [1.0 to 1.1](#10-to-11)).
+  You can start 1.2.0 directly; it applies the 1.1.1 migration.
+- From anything older: see the 1.0.0 steps below, then read every section from 1.0 on.
+
 **Upgrading to 1.1.1:**
 
 - From **1.1.0**: see [1.1.0 to 1.1.1](#110-to-111). One additive migration per backend; every
@@ -798,3 +807,86 @@ default.
 
 The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
 [Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.1.1; they are planned for 1.2.
+
+## 1.1.1 to 1.2.0
+
+1.2.0 adds a console page for admin API clients and an opt-in SAML login hint. It changes one
+operation: the environment admin client is now read-only in the console and the admin API (see
+below). Back up the database and the KEK first, as for every upgrade.
+
+### Database
+
+No migration on either backend. SQLite `0012_release_1_1_1.sql` and Postgres
+`0010_release_1_1_1.sql` remain the newest, so a 1.1.1 database is already at the 1.2.0 schema. A
+rolling upgrade from 1.1.1 is possible because the schema does not change. The upgrade tests on both
+backends read SAML connections stored by older versions with the login hint off.
+
+### Admin API clients in the console
+
+The system tenant has a new page, **Security > Admin API access**. It creates client-credentials
+clients for the management API with Full administration, Read only or chosen scopes, shows the
+secret once with a token request, and rotates or deletes them. These are ordinary system-tenant
+clients created through the existing clients API; there is no new client type or endpoint. Create,
+rotate and delete need the `admin:write` scope. See
+[Operations: Admin API clients](OPERATIONS.md#admin-api-clients). For a long-lived instance this
+replaces keeping the environment admin client for CI; per-run instances can keep using the
+environment client.
+
+### Behaviour change: the environment admin client is read-only
+
+In 1.1.x, a change, secret rotation or deletion of the `ANVILID_ADMIN_CLIENT_ID` client through
+the console or the admin API was accepted, and the next start set the client back. In 1.2.0 these
+requests are refused while the variables are set:
+
+- `PATCH`, secret rotation, secret replacement and `DELETE` of that client in the system tenant
+  answer `409` with "this admin client is managed by the environment (ANVILID_ADMIN_CLIENT_ID):
+  change its secret there and restart; unset the variables to manage it here". This holds for
+  every caller, including the client's own token. `GET` is unchanged.
+- `anvilid tenant apply` and the admin YAML apply refuse a system-tenant document that names the
+  client, export leaves it out, and prune never deletes it.
+- Startup still creates, rotates and reconciles the client from the environment, as in 1.1.x.
+  Anything changed by other means (an older binary, direct database edits) is still set back at
+  start.
+- A client with the same id in an application tenant is an ordinary client.
+
+If automation rotated or deleted the environment client through the API, change the variables and
+restart instead, or unset them and manage the client in the console. This narrows one operation on
+one specific client; scripts that relied on the old behaviour got a change that was undone at the
+next start.
+
+The client resource has a new response member `managed_by`: `environment` for this client,
+`built_in` for the console's own client `anvil-console` (both in the system tenant only), and `null`
+for every other client. New members are additive under the
+[compatibility policy](COMPATIBILITY.md). The console uses it to show "Managed by the environment"
+without settings, rotation or delete.
+
+### SAML login hint
+
+SAML connections have a new setting `send_login_hint` (console: "Send the email entered at sign-in
+to the IdP"; admin API and tenant YAML key `send_login_hint`). It is **off by default**: with it off
+the AuthnRequest is byte-identical to 1.1.1. When it is on, the email that home-realm discovery
+routed to the connection goes into the AuthnRequest as a `<saml:Subject>` with an `emailAddress`
+NameID. The hint is advisory; the signed-in identity always comes from the verified assertion. SAML
+sign-in is still experimental and off unless `saml_experimental` is set. See
+[SAML](SAML.md) for what the tested IdPs do with the hint (locally, Keycloak prefilled the user
+name, SimpleSAMLphp ignored it, and Shibboleth IdP refused the request, so leave it off for
+Shibboleth with the tested configuration).
+
+- **Seeds and documents that use the key need 1.2.0.** On 1.1.x the admin API refuses
+  `send_login_hint` (unknown member, `422`), while tenant documents, seeds and connections stored by
+  1.2.0 are read with the key ignored, so the hint stays off. Exports omit the key while it is
+  `false`.
+
+### Conformance setup
+
+`tests/conformance/setup.sh --existing` and `--teardown` now take the admin client secret from
+`ANVILID_ADMIN_CLIENT_SECRET` as well as from `ANVILID_ADMIN_CLIENT_SECRET_FILE`. This changes only
+the repository's test scripts, not the server.
+
+### Known limitations in 1.2.0
+
+- When an IdP answers with an error status and no assertion (for example Shibboleth IdP refusing a
+  hinted request), AnvilID shows its generic SAML error correctly but audits the failure with reason
+  `structure` instead of `status_not_success`.
+- The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
+  [Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.2.0.
