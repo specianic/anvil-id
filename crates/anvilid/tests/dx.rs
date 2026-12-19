@@ -359,6 +359,11 @@ fn admin_client_from_env_reaches_admin_api() {
     let body = resp.text().unwrap_or_default();
     assert_eq!(status, 409, "{body}");
     assert!(body.contains("ANVILID_ADMIN_CLIENT_ID"), "{body}");
+    // The client view marks it as managed by the environment.
+    let (status, body) = admin_get(&server, &at, "/tenants/system/clients/ci-admin");
+    assert_eq!(status, 200, "{body}");
+    let view: serde_json::Value = serde_json::from_str(&body).expect("client view");
+    assert_eq!(view["managed_by"], "environment", "{body}");
     access_token(&server, "ci-admin", &secret);
 }
 

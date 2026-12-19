@@ -1787,6 +1787,11 @@ export interface components {
             next_cursor?: string | null;
         };
         /**
+         * @description Who manages a client outside the admin API (see [`ClientView::managed_by`]).
+         * @enum {string}
+         */
+        ClientManagedBy: "environment" | "built_in";
+        /**
          * @description The new secret returned by `POST …/clients/{client_id}/secret`. The previous secret stops
          *     working immediately.
          */
@@ -1856,6 +1861,7 @@ export interface components {
             initiate_login_uri?: string | null;
             /** @description Inline public JWK Set (`private_key_jwt` only). */
             jwks?: Record<string, never> | null;
+            managed_by?: components["schemas"]["ClientManagedBy"] | null;
             /**
              * Format: date-time
              * @description CIMD clients: when the cached metadata document must be fetched again; `null` otherwise.
@@ -3014,6 +3020,13 @@ export interface components {
             metadata_url?: string | null;
             /** @description Default `unspecified`. */
             name_id_format?: components["schemas"]["NameIdFormat"];
+            /**
+             * @description Send the email the user entered at sign-in to the IdP as the AuthnRequest `Subject`
+             *     (SAML Core §3.4.1), so IdPs that honour it do not ask again. Off by default. The IdP may
+             *     ignore it or refuse the request; the signed-in identity always comes from the verified
+             *     assertion.
+             */
+            send_login_hint?: boolean;
             /** @description 1-3 IdP signing certificates, one PEM `CERTIFICATE` block each (rollover). */
             signing_certs: string[];
             /** @description The IdP's single sign-on URL for the HTTP-Redirect binding (https). */

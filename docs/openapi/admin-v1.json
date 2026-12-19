@@ -13468,6 +13468,14 @@
           }
         }
       },
+      "ClientManagedBy": {
+        "type": "string",
+        "description": "Who manages a client outside the admin API (see [`ClientView::managed_by`]).",
+        "enum": [
+          "environment",
+          "built_in"
+        ]
+      },
       "ClientSecretView": {
         "type": "object",
         "description": "The new secret returned by `POST …/clients/{client_id}/secret`. The previous secret stops\nworking immediately.",
@@ -13621,6 +13629,17 @@
               "null"
             ],
             "description": "Inline public JWK Set (`private_key_jwt` only)."
+          },
+          "managed_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClientManagedBy",
+                "description": "Who manages this client outside the admin API; `null` = the operator. `environment`: the\nautomation admin client of `ANVILID_ADMIN_CLIENT_ID`, reconciled on every start; the admin\nAPI refuses to update, rotate or delete it (409) while that setting is present.\n`built_in`: the console's own client (`anvil-console`), which cannot be deleted. Only\nclients of the system tenant are ever marked."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "metadata_expires_at": {
             "type": [
@@ -16423,6 +16442,10 @@
           "name_id_format": {
             "$ref": "#/components/schemas/NameIdFormat",
             "description": "Default `unspecified`."
+          },
+          "send_login_hint": {
+            "type": "boolean",
+            "description": "Send the email the user entered at sign-in to the IdP as the AuthnRequest `Subject`\n(SAML Core §3.4.1), so IdPs that honour it do not ask again. Off by default. The IdP may\nignore it or refuse the request; the signed-in identity always comes from the verified\nassertion."
           },
           "signing_certs": {
             "type": "array",

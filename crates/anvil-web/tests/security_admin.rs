@@ -492,6 +492,77 @@ async fn environment_admin_client_is_read_only_in_the_admin_api() {
     )
     .await;
     assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(support::json(&resp)["managed_by"], "environment");
+
+    // The list marks the environment client and the console client, nothing else.
+    ensure_console_client(&app).await;
+    let resp = call(
+        &app,
+        Method::POST,
+        &format!("{API}/tenants/system/clients"),
+        Some(&token),
+        Some(json!({
+            "name": "mgmt",
+            "client_type": "confidential",
+            "auth_method": "client_secret_basic",
+            "grant_types": ["client_credentials"],
+            "scopes": ["admin:read"],
+        })),
+    )
+    .await;
+    assert_eq!(resp.status, 201, "{}", resp.text());
+    let created = support::json(&resp);
+    assert!(created["managed_by"].is_null(), "{created}");
+    let mgmt = created["client_id"].as_str().expect("client_id").to_owned();
+    let resp = call(
+        &app,
+        Method::GET,
+        &format!("{API}/tenants/system/clients?limit=200"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let list = support::json(&resp);
+    let marker = |id: &str| {
+        list["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .find(|c| c["client_id"] == id)
+            .unwrap_or_else(|| panic!("{id} listed: {list}"))["managed_by"]
+            .clone()
+    };
+    assert_eq!(marker(ENV_CLIENT), "environment");
+    assert_eq!(
+        marker(anvil_core::service::bootstrap::CONSOLE_CLIENT_ID),
+        "built_in"
+    );
+    assert!(marker(&mgmt).is_null());
+    for item in list["items"].as_array().expect("items") {
+        let id = item["client_id"].as_str().expect("client_id");
+        if id != ENV_CLIENT && id != anvil_core::service::bootstrap::CONSOLE_CLIENT_ID {
+            assert!(item["managed_by"].is_null(), "{item}");
+        }
+    }
+    let resp = call(
+        &app,
+        Method::GET,
+        &format!("{API}/tenants/system/clients/{mgmt}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert!(support::json(&resp)["managed_by"].is_null());
+    let resp = call(
+        &app,
+        Method::DELETE,
+        &format!("{API}/tenants/system/clients/{mgmt}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status, 204, "{}", resp.text());
 
     // Nothing changed: the stored client is the same and its original secret still works.
     let after = app
@@ -538,6 +609,29 @@ async fn environment_admin_client_marker_only_in_the_system_tenant() {
         .await
         .expect("client stored");
     let token = admin_token(&app, "admin:write").await;
+    // Never marked outside the system tenant: GET and list show null.
+    let resp = call(
+        &app,
+        Method::GET,
+        &format!("{API}/tenants/default/clients/{ENV_CLIENT}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert!(support::json(&resp)["managed_by"].is_null());
+    let resp = call(
+        &app,
+        Method::GET,
+        &format!("{API}/tenants/default/clients?limit=200"),
+        Some(&token),
+        None,
+    )
+    .await;
+    let list = support::json(&resp);
+    let items = list["items"].as_array().expect("items");
+    assert!(items.iter().any(|c| c["client_id"] == ENV_CLIENT), "{list}");
+    assert!(items.iter().all(|c| c["managed_by"].is_null()), "{list}");
     for (method, path, body) in env_writes("default") {
         let resp = call(&app, method.clone(), &path, Some(&token), body).await;
         assert!(
@@ -557,10 +651,9 @@ async fn environment_admin_client_marker_only_in_the_system_tenant() {
     );
 }
 
-#[tokio::test]
-async fn console_client_cannot_become_client_credentials() {
+/// Stores the console client the way startup does, if the fixture has not.
+async fn ensure_console_client(app: &TestApp) {
     use anvil_core::service::bootstrap::{CONSOLE_CLIENT_ID, build_console_client};
-    let app = TestApp::new().await;
     let system = app.system.as_ref().expect("installed").tenant.id;
     if app
         .storage()
@@ -579,6 +672,14 @@ async fn console_client_cannot_become_client_credentials() {
             .await
             .expect("console client");
     }
+}
+
+#[tokio::test]
+async fn console_client_cannot_become_client_credentials() {
+    use anvil_core::service::bootstrap::CONSOLE_CLIENT_ID;
+    let app = TestApp::new().await;
+    let system = app.system.as_ref().expect("installed").tenant.id;
+    ensure_console_client(&app).await;
     let before = app
         .storage()
         .clients()

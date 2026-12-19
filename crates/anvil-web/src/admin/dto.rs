@@ -1048,6 +1048,16 @@ impl UpdateTenant {
 // Clients
 // ---------------------------------------------------------------------------------------------
 
+/// Who manages a client outside the admin API (see [`ClientView::managed_by`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientManagedBy {
+    /// The automation admin client of `ANVILID_ADMIN_CLIENT_ID`, reconciled on every start.
+    Environment,
+    /// The console's own client (`anvil-console`).
+    BuiltIn,
+}
+
 /// A registered OAuth client. `client_secret` is only present in the response that created the
 /// client; it is never stored in plaintext and cannot be read again.
 #[derive(Debug, Serialize, ToSchema)]
@@ -1110,6 +1120,12 @@ pub struct ClientView {
     pub created_at: String,
     #[schema(format = DateTime)]
     pub updated_at: String,
+    /// Who manages this client outside the admin API; `null` = the operator. `environment`: the
+    /// automation admin client of `ANVILID_ADMIN_CLIENT_ID`, reconciled on every start; the admin
+    /// API refuses to update, rotate or delete it (409) while that setting is present.
+    /// `built_in`: the console's own client (`anvil-console`), which cannot be deleted. Only
+    /// clients of the system tenant are ever marked.
+    pub managed_by: Option<ClientManagedBy>,
     /// Returned once, on create (secret-based auth methods only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_secret: Option<String>,
@@ -1150,6 +1166,7 @@ impl From<Client> for ClientView {
             metadata_expires_at: c.metadata_expires_at.map(ts),
             created_at: ts(c.created_at),
             updated_at: ts(c.updated_at),
+            managed_by: None,
             client_secret: None,
         }
     }
@@ -1161,15 +1178,6 @@ pub struct ClientList {
     pub items: Vec<ClientView>,
     /// Present if and only if more items follow.
     pub next_cursor: Option<Uuid>,
-}
-
-impl From<Page<Client>> for ClientList {
-    fn from(p: Page<Client>) -> Self {
-        Self {
-            items: p.items.into_iter().map(Into::into).collect(),
-            next_cursor: p.next_cursor,
-        }
-    }
 }
 
 /// The new secret returned by `POST …/clients/{client_id}/secret`. The previous secret stops
@@ -2188,6 +2196,12 @@ pub struct SamlConnectionConfig {
     /// Where the IdP metadata was imported from (https), for the record.
     #[serde(default)]
     pub metadata_url: Option<String>,
+    /// Send the email the user entered at sign-in to the IdP as the AuthnRequest `Subject`
+    /// (SAML Core §3.4.1), so IdPs that honour it do not ask again. Off by default. The IdP may
+    /// ignore it or refuse the request; the signed-in identity always comes from the verified
+    /// assertion.
+    #[serde(default)]
+    pub send_login_hint: bool,
 }
 
 /// Connection configuration, tagged by `type`. It never contains the client secret.
@@ -2250,7 +2264,7 @@ impl From<ConnectionConfig> for CoreConnectionConfig {
                     name: c.attributes.name,
                 },
                 metadata_url: c.metadata_url,
-                send_login_hint: false,
+                send_login_hint: c.send_login_hint,
             }),
         }
     }
@@ -2271,6 +2285,7 @@ impl From<CoreConnectionConfig> for ConnectionConfig {
                     name: c.attributes.name,
                 },
                 metadata_url: c.metadata_url,
+                send_login_hint: c.send_login_hint,
             }),
             CoreConnectionConfig::Social(s) => Self::Social(SocialConnectionConfig {
                 provider: s.provider.into(),

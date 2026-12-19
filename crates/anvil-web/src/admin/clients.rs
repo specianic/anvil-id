@@ -11,8 +11,9 @@
 //! a document host, use the `allow_listed` CIMD policy without that host (or `disabled`); both
 //! take effect at once, also for already materialised rows.
 
-use anvil_core::model::{SYSTEM_TENANT_SLUG, Tenant};
+use anvil_core::model::{Client, SYSTEM_TENANT_SLUG, Tenant};
 use anvil_core::service::admin_scope::{Access, Resource};
+use anvil_core::service::bootstrap::CONSOLE_CLIENT_ID;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -22,7 +23,8 @@ use super::auth::{
     AdminAuth, AdminJson, AdminQuery, AdminResult, created, json, no_content, page_request,
 };
 use super::dto::{
-    ClientList, ClientSecretView, ClientView, CreateClient, ListQuery, Problem, UpdateClient,
+    ClientList, ClientManagedBy, ClientSecretView, ClientView, CreateClient, ListQuery, Problem,
+    UpdateClient,
 };
 use crate::request_context::AuditContext;
 use crate::state::AppState;
@@ -39,6 +41,27 @@ async fn authorize(
         auth.require_full_admin()?;
     }
     Ok(state.admin_tenants().get(slug).await?)
+}
+
+/// The one place that maps a stored client to its view: marks the environment admin client
+/// (`AppConfig::environment_admin_client_id`) and the built-in console client, both in the
+/// system tenant only. Clients of application tenants are never marked.
+fn client_view(state: &AppState, tenant: &Tenant, client: Client) -> ClientView {
+    let managed_by = if tenant.slug == SYSTEM_TENANT_SLUG {
+        if state.config().environment_admin_client_id.as_deref() == Some(client.client_id.as_str())
+        {
+            Some(ClientManagedBy::Environment)
+        } else if client.client_id == CONSOLE_CLIENT_ID {
+            Some(ClientManagedBy::BuiltIn)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let mut view = ClientView::from(client);
+    view.managed_by = managed_by;
+    view
 }
 
 /// List the clients of a tenant: static, dynamically registered and CIMD clients
@@ -74,7 +97,15 @@ pub(crate) async fn list_clients(
         .admin_clients()
         .list(tenant.id, page_request(q)?)
         .await?;
-    Ok(json(StatusCode::OK, &ClientList::from(page)))
+    let list = ClientList {
+        items: page
+            .items
+            .into_iter()
+            .map(|c| client_view(&state, &tenant, c))
+            .collect(),
+        next_cursor: page.next_cursor,
+    };
+    Ok(json(StatusCode::OK, &list))
 }
 
 /// Register a client. Secret-based clients get their `client_secret` in this response only.
@@ -110,7 +141,7 @@ pub(crate) async fn create_client(
         .admin_clients()
         .create(&tenant, input, options, auth.actor(), &ctx)
         .await?;
-    let mut view = ClientView::from(created_client.client);
+    let mut view = client_view(&state, &tenant, created_client.client);
     view.client_secret = created_client
         .client_secret
         .map(|s| s.expose_secret().to_owned());
@@ -151,7 +182,7 @@ pub(crate) async fn get_client(
 ) -> AdminResult<Response> {
     let tenant = authorize(&state, &auth, &slug, Access::Read).await?;
     let client = state.admin_clients().get(tenant.id, &client_id).await?;
-    Ok(json(StatusCode::OK, &ClientView::from(client)))
+    Ok(json(StatusCode::OK, &client_view(&state, &tenant, client)))
 }
 
 /// Update a client. The merged registration (including the ID-token algorithm against the
@@ -191,7 +222,7 @@ pub(crate) async fn update_client(
         .admin_clients()
         .update(&tenant, &client_id, patch, options, auth.actor(), &ctx)
         .await?;
-    Ok(json(StatusCode::OK, &ClientView::from(client)))
+    Ok(json(StatusCode::OK, &client_view(&state, &tenant, client)))
 }
 
 /// Delete a client and revoke its tokens. A deleted CIMD client (URL client id, percent-encoded
