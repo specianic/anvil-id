@@ -819,6 +819,51 @@ pub async fn connection_org_and_saml_round_trip(s: &TestStorage) {
     assert_eq!(updated.org_id, Some(org.id), "updates keep the org");
 }
 
+/// ORG-07: `SamlConfig.send_login_hint` is stored in the config JSON and reads back as written
+/// (on, then off again).
+pub async fn connection_saml_send_login_hint_round_trip(s: &TestStorage) {
+    let tenant = seed_tenant(s).await;
+    let repo = s.storage.connections();
+    let org = seed_org(s, tenant).await;
+    let mut saml = new_saml_connection(org.id);
+    let anvil_core::model::ConnectionConfig::Saml(cfg) = &mut saml.config else {
+        panic!("expected saml, got {:?}", saml.config);
+    };
+    cfg.send_login_hint = true;
+    repo.create(tenant, &saml).await.expect("create");
+    let hint = |c: Option<anvil_core::model::Connection>| match c.expect("exists").config {
+        anvil_core::model::ConnectionConfig::Saml(c) => c.send_login_hint,
+        other => panic!("expected saml, got {other:?}"),
+    };
+    assert!(
+        hint(repo.get(tenant, saml.id).await.expect("get")),
+        "stored on"
+    );
+
+    let mut off = match saml.config.clone() {
+        anvil_core::model::ConnectionConfig::Saml(c) => c,
+        other => panic!("expected saml, got {other:?}"),
+    };
+    off.send_login_hint = false;
+    let updated = repo
+        .update(
+            tenant,
+            saml.id,
+            &ConnectionUpdate {
+                config: Some(anvil_core::model::ConnectionConfig::Saml(off)),
+                ..Default::default()
+            },
+            now_ms(),
+        )
+        .await
+        .expect("update");
+    assert!(!hint(updated), "updated off");
+    assert!(
+        !hint(repo.get(tenant, saml.id).await.expect("get")),
+        "reads off"
+    );
+}
+
 pub async fn connection_has_links(s: &TestStorage) {
     let tenant = seed_tenant(s).await;
     let repo = s.storage.connections();

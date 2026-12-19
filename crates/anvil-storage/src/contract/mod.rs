@@ -372,6 +372,7 @@ macro_rules! storage_contract_tests {
             role_org_holders_of_permission_counts_in_org_members,
             // org connections, SAML configs, links, JIT membership
             connection_org_and_saml_round_trip,
+            connection_saml_send_login_hint_round_trip,
             connection_has_links,
             create_user_with_link_with_membership,
             // org-bound grants, SAML replay, mail, branding, client policy

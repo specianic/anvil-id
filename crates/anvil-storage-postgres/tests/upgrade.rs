@@ -1719,7 +1719,11 @@ async fn upgrade_from_1_0_beta1_keeps_every_row_and_defaults_new_columns() {
     assert_eq!(saml.kind(), ConnectionKind::Saml);
     assert_eq!(saml.org_id, Some(OrgId(B1_ORG)));
     match &saml.config {
-        ConnectionConfig::Saml(c) => assert_eq!(c.name_id_format, NameIdFormat::EmailAddress),
+        ConnectionConfig::Saml(c) => {
+            assert_eq!(c.name_id_format, NameIdFormat::EmailAddress);
+            // ORG-07: the stored JSON predates `send_login_hint`; it reads off (no migration).
+            assert!(!c.send_login_hint, "old SAML connections stay hint-off");
+        }
         other => panic!("SAML config expected, got {other:?}"),
     }
     let domains = s
