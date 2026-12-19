@@ -1620,6 +1620,7 @@ mod tests {
             name_id_format: crate::model::NameIdFormat::Persistent,
             attributes: crate::model::SamlAttributeMapping::default(),
             metadata_url: None,
+            send_login_hint: false,
         })
     }
 

@@ -1439,6 +1439,7 @@ pub fn new_saml_connection(org: anvil_core::model::OrgId) -> NewConnection {
                 name: Some("displayName".to_owned()),
             },
             metadata_url: Some(format!("https://idp-{tag}.example.test/md")),
+            send_login_hint: false,
         }),
         secret_enc: None,
         trust_email_verified: false,

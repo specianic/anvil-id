@@ -41,6 +41,11 @@ pub struct AuthnRequestParams<'a> {
     pub name_id_format: NameIdFormat,
     /// `prompt=login`: ask the IdP to re-authenticate the user.
     pub force_authn: bool,
+    /// The requested subject (SAML Core §3.4.1): an email address entered by the user, sent only
+    /// when the connection opted in. Advisory: the IdP may ignore it, and the response's identity
+    /// is taken only from the verified assertion. Always sent with the `emailAddress` format and
+    /// without `SubjectConfirmation` (SAML Profiles §4.1.4.1).
+    pub subject_hint: Option<&'a str>,
 }
 
 /// The `AuthnRequest` XML.
@@ -50,12 +55,20 @@ pub fn authn_request(p: &AuthnRequestParams<'_>) -> String {
     } else {
         ""
     };
+    let subject = match p.subject_hint {
+        Some(v) => format!(
+            r#"<saml:Subject><saml:NameID Format="{f}">{v}</saml:NameID></saml:Subject>"#,
+            f = NameIdFormat::EmailAddress.urn(),
+            v = xml_escape(v),
+        ),
+        None => String::new(),
+    };
     format!(
         concat!(
             r#"<samlp:AuthnRequest xmlns:samlp="{ns_p}" xmlns:saml="{ns_a}""#,
             r#" ID="{id}" Version="2.0" IssueInstant="{instant}" Destination="{dest}""#,
             r#" AssertionConsumerServiceURL="{acs}" ProtocolBinding="{binding}"{force}>"#,
-            r#"<saml:Issuer>{issuer}</saml:Issuer>"#,
+            r#"<saml:Issuer>{issuer}</saml:Issuer>{subject}"#,
             r#"<samlp:NameIDPolicy Format="{format}" AllowCreate="true"/>"#,
             r#"</samlp:AuthnRequest>"#
         ),
@@ -68,6 +81,7 @@ pub fn authn_request(p: &AuthnRequestParams<'_>) -> String {
         binding = BINDING_HTTP_POST,
         force = force,
         issuer = xml_escape(p.sp_entity_id),
+        subject = subject,
         format = p.name_id_format.urn(),
     )
 }
@@ -136,6 +150,7 @@ mod tests {
             issue_instant: datetime!(2026-11-26 09:30:00 UTC),
             name_id_format: NameIdFormat::EmailAddress,
             force_authn,
+            subject_hint: None,
         }
     }
 
@@ -167,6 +182,60 @@ mod tests {
             )
         );
         assert!(!xml.contains("ForceAuthn"));
+    }
+
+    #[test]
+    fn subject_hint_is_escaped_and_placed_between_issuer_and_policy() {
+        let hint = r#"a"<&'>b@x.test"#;
+        let p = AuthnRequestParams {
+            name_id_format: NameIdFormat::Persistent,
+            subject_hint: Some(hint),
+            ..params(false)
+        };
+        let xml = authn_request(&p);
+        assert!(!xml.contains(hint), "{xml}");
+        let escaped = xml_escape(hint);
+        assert!(
+            xml.contains(&format!(
+                r#"<saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">{escaped}</saml:NameID></saml:Subject>"#
+            )),
+            "{xml}"
+        );
+        // The policy keeps the connection's format; the Subject is always emailAddress.
+        assert!(xml.contains(
+            r#"<samlp:NameIDPolicy Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent""#
+        ));
+        let issuer = xml.find("</saml:Issuer>").expect("issuer");
+        let subject = xml.find("<saml:Subject>").expect("subject");
+        let policy = xml.find("<samlp:NameIDPolicy").expect("policy");
+        assert!(issuer < subject && subject < policy, "{xml}");
+        assert!(!xml.contains("SubjectConfirmation"));
+        assert_eq!(xml.matches("<saml:Subject>").count(), 1);
+    }
+
+    #[test]
+    fn authn_request_with_hint_carries_exactly_the_values() {
+        let p = AuthnRequestParams {
+            subject_hint: Some("alice@example.test"),
+            ..params(false)
+        };
+        assert_eq!(
+            authn_request(&p),
+            concat!(
+                r#"<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol""#,
+                r#" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion""#,
+                r#" ID="_00112233445566778899aabbccddeeff" Version="2.0""#,
+                r#" IssueInstant="2026-11-26T09:30:00Z" Destination="https://idp.example.test/sso""#,
+                r#" AssertionConsumerServiceURL="https://id.example.test/t/acme/ui/login/saml/okta/acs""#,
+                r#" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST">"#,
+                r#"<saml:Issuer>https://id.example.test/t/acme/saml/okta</saml:Issuer>"#,
+                r#"<saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">"#,
+                r#"alice@example.test</saml:NameID></saml:Subject>"#,
+                r#"<samlp:NameIDPolicy Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress""#,
+                r#" AllowCreate="true"/>"#,
+                r#"</samlp:AuthnRequest>"#
+            )
+        );
     }
 
     #[test]

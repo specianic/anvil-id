@@ -84,6 +84,11 @@ pub struct SamlConfig {
     /// Where the IdP metadata was imported from (refetched through the SSRF-guarded client).
     #[serde(default)]
     pub metadata_url: Option<String>,
+    /// Send the email entered at sign-in as the AuthnRequest Subject (SAML Core §3.4.1). Off by
+    /// default. Advisory only: the IdP may use, ignore or refuse it, and the signed-in identity
+    /// always comes from the verified assertion.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub send_login_hint: bool,
 }
 
 fn invalid(field: &'static str, message: &str) -> CoreError {
@@ -232,7 +237,34 @@ mod tests {
             name_id_format: NameIdFormat::Unspecified,
             attributes: SamlAttributeMapping::default(),
             metadata_url: None,
+            send_login_hint: false,
         }
+    }
+
+    #[test]
+    fn send_login_hint_defaults_off_and_is_omitted_when_off() {
+        let json = r#"{"idp_entity_id":"e","sso_url":"https://i/sso","signing_certs":[]}"#;
+        let c: SamlConfig = serde_json::from_str(json).unwrap();
+        assert!(!c.send_login_hint);
+        let out = serde_json::to_string(&config()).unwrap();
+        assert!(!out.contains("send_login_hint"), "{out}");
+        let on = SamlConfig {
+            send_login_hint: true,
+            ..config()
+        };
+        let out = serde_json::to_string(&on).unwrap();
+        assert!(out.contains(r#""send_login_hint":true"#), "{out}");
+        let back: SamlConfig = serde_json::from_str(&out).unwrap();
+        assert_eq!(back, on);
+    }
+
+    #[test]
+    fn unknown_saml_config_keys_are_ignored() {
+        // A binary that predates a key (e.g. 1.1.1 reading `send_login_hint` written by 1.2.0)
+        // still reads the connection; the key is simply ignored there.
+        let json = r#"{"idp_entity_id":"e","sso_url":"https://i/sso","signing_certs":[],"send_login_hint":true,"future_key":1}"#;
+        let c: SamlConfig = serde_json::from_str(json).unwrap();
+        assert!(c.send_login_hint);
     }
 
     #[test]

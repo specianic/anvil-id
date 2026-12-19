@@ -403,6 +403,7 @@ impl SamlService<'_> {
             issue_instant: now,
             name_id_format: cfg.name_id_format,
             force_authn,
+            subject_hint: None,
         });
         let encoded = self
             .saml_xml
@@ -720,6 +721,7 @@ mod tests {
                 name_id_format: NameIdFormat::Persistent,
                 attributes: SamlAttributeMapping::default(),
                 metadata_url: None,
+                send_login_hint: false,
             }),
             secret_enc: None,
             trust_email_verified: trust,

@@ -2250,6 +2250,7 @@ impl From<ConnectionConfig> for CoreConnectionConfig {
                     name: c.attributes.name,
                 },
                 metadata_url: c.metadata_url,
+                send_login_hint: false,
             }),
         }
     }
