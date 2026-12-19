@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 09.2-05-PLAN.md
-last_updated: "2026-12-19T05:53:28.733Z"
+stopped_at: Completed 09.2-06-PLAN.md
+last_updated: "2026-12-19T06:41:44.368Z"
 last_activity: "2026-12-19 (Phase 8 prep: hosted conformance test run clean on 1.1.1, Okta SAML checklist done; roadmap ticks brought up to date)"
 progress:
   total_phases: 12
   completed_phases: 6
   total_plans: 250
-  completed_plans: 240
+  completed_plans: 241
 ---
 
 # Project State
@@ -269,6 +269,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.2 P03 | 20min | 2 tasks | 11 files |
 | Phase 09.2 P04 | 45min | 3 tasks | 11 files |
 | Phase 09.2 P05 | 40min | 2 tasks | 5 files |
+| Phase 09.2 P06 | 75min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -652,6 +653,7 @@ Recent decisions affecting current work:
 - [Phase 09.2]: 09.2-04: Admin API access filters the generic system client list (confidential, client_credentials only, no redirect URIs, static, application, admin scope); no new client type or endpoint
 - [Phase 09.2]: 09.2-04: TENANT_PAGES scope all|application|system replaces systemTenant; console admin scope list generated from OpenAPI (check:api diffs it)
 - [Phase 09.2]: 09.2-05: console SAML toggle 'Send the email entered at sign-in to the IdP' last in Subject and attributes; e2e SAML attempts without an authorize request end on the /continue GET response
+- [Phase 09.2]: Login hint real-IdP behaviour (local runs 2026-12-19): Keycloak prefilled, SimpleSAMLphp ignored, Shibboleth IdP refused (Requester/UnknownPrincipal); docs recommend leaving send_login_hint off for Shibboleth
 
 ### Roadmap Evolution
 
@@ -673,6 +675,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-19T05:53:28.729Z
-Stopped at: Completed 09.2-05-PLAN.md
+Last session: 2026-12-19T06:41:44.364Z
+Stopped at: Completed 09.2-06-PLAN.md
 Resume file: None
