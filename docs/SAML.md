@@ -291,6 +291,42 @@ validity is never judged with `chrono` types. This exception is flagged for the 
 - Unsigned AuthnRequests: AnvilID holds no SP signing key; the response checks
   (`InResponseTo`, `Destination`, `Recipient`, audience) bind the response to the request.
 
+## Real-IdP interop results
+
+### Okta (2026-12-19, AnvilID 1.1.1)
+
+Run by the project owner against Okta (Integrator Free plan, hosted service as of the date above),
+with AnvilID 1.1.1 on a public deployment behind a TLS reverse proxy, in a dedicated test tenant and
+organization with a verified test domain. SP-initiated sign-in started from the email-first page.
+
+| # | Result | Notes |
+|---|---|---|
+| 1 | Pass | SAML 2.0 app with the SP entity ID and ACS URL |
+| 2 | Pass | Imported from the IdP metadata URL; entity ID, SSO URL and one certificate filled in |
+| 3 | Pass | Response and assertion signed, RSA-SHA256 |
+| 4 | Pass | `persistent` |
+| 5 | Pass | `email`, `given_name`, `family_name` (see note below) |
+| 6 | Pass | Just-in-time user, link and organization membership created; email trusted on the verified domain |
+| 7 | Pass | Second sign-in used the existing link; no new user |
+| 8 | Pass (partly) | `prompt=login` sent `ForceAuthn`, and the IdP asked for the password again despite its session; the final sign-in of that attempt was not completed |
+| 9 | Pass | Sign-in started from the IdP refused with the generic error (`relay_state`) |
+| 10 | Not run manually | Covered by the attack corpus and the CI interop suite |
+| 11 | Not run manually | Covered by the attack corpus |
+| 12 | Not run | |
+| 13 | Pass | Encrypted assertion refused (`encrypted`); sign-in worked again after encryption was turned off |
+| 14 | Pass | Assertion unsigned, response signed: refused (`signature_profile`) |
+| 15 | Not run | |
+| 16 | Pass | `saml_login_succeeded` for every sign-in, and `saml_login_failed` with the reasons above |
+
+Notes:
+
+- The free plan only allows profile emails on the account owner's domain. The IdP therefore sent the
+  username, which is on the verified test domain, as the `email` attribute.
+- The IdP asks for the username again after the email-first page, because AnvilID's AuthnRequest
+  carries no hint about the user. This is a usability gap, not a security one; passing the entered
+  email is planned.
+- A browser reload of the response page was refused (`no_pending_request`).
+
 ## Real-IdP interop checklist (template)
 
 To be completed in Phase 7 for each IdP before the experimental label is removed. Record the IdP
@@ -321,6 +357,6 @@ IdPs to cover: Microsoft Entra ID, Okta, Google Workspace, Keycloak.
 Notes per IdP (settings that had to be changed, error messages seen):
 
 - Entra ID:
-- Okta:
+- Okta: see [Real-IdP interop results](#real-idp-interop-results).
 - Google Workspace:
 - Keycloak:
