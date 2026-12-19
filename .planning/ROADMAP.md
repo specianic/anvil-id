@@ -479,7 +479,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 9. Release 1.1 "Developer experience" | 20/20 | Complete    | 2026-12-11 |
 | 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
 | 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
-| 9.2 Operator UX (1.2.0) | 3/8 | In Progress|  |
+| 9.2 Operator UX (1.2.0) | 7/8 | Gate green locally; push and v1.2.0 tag await owner |  |
 
 ---
 *Roadmap created: 2026-11-25*
