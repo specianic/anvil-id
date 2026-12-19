@@ -31,6 +31,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 8: Release 1.x "Certified" (post-1.0)** - OpenID certification filed, external security review with fixes, SAML sign-in tested against real IdPs and experimental flag removed
 - [x] **Phase 9: Release 1.1 "Developer experience" (post-1.0 priority)** - AnvilID as the easiest IdP to develop and test against: seed on start, `anvilid dev`, dev mailbox, CI recipes and GitHub Action, framework quickstarts with tested examples (completed 2026-12-11)
 - [x] **Phase 09.1: ID token claims option (1.1.x)** (INSERTED) - Optional per-client setting to also put email/profile claims in the ID token (off by default); ships as 1.1.1 (completed 2026-12-11)
+- [ ] **Phase 09.2: Operator UX (1.2.0)** (INSERTED) - Admin API clients created from the console (secret shown once, rotate, delete), SAML login hint per connection (off by default)
 
 ## Phase Details
 
@@ -436,6 +437,23 @@ Plans:
 - [x] 09.1-06-PLAN.md — Testing guide, quickstarts, ARCHITECTURE; security-map rows for 09.1-04 (wave 3)
 - [x] 09.1-07-PLAN.md — Gate: 1.1.1 bump, migration pins, UPGRADING/CHANGELOG, full gate, owner checkpoint for push + tag (wave 4) — done: released as v1.1.1 on f8d4b1d
 
+### Phase 09.2: Operator UX: admin API clients in the console and SAML login hint (1.2.0) (INSERTED)
+**Goal**: An operator sets up automation and enterprise SSO without passing secrets through files or retyping identities: admin API clients are created from the console, and a user routed to a SAML IdP is not asked for their email a second time where the IdP honours the hint
+**Depends on**: Phase 09.1 (1.1.1)
+**Source**: todos 2026-12-19 "Operator setup without secret files" and "Pass the entered email to the SAML IdP", found during the Phase 8 hosted conformance run and Okta SAML check. The guided SAML connection setup (metadata import, SP values with copy, domain verify) already exists in the console and is out of scope.
+**Requirements**: TBD (planning)
+**Success Criteria** (what must be TRUE):
+  1. In the system tenant, an administrator creates an admin API client from a guided console page (client credentials, confidential, scopes chosen from full admin, read-only or granular admin scopes); the secret is shown once with a copy button; the client can be rotated and deleted; every change is audited; no restart and no file are involved
+  2. The environment admin client (ANVILID_ADMIN_CLIENT_ID) stays for unattended CI and is shown in the console as managed by the environment, not editable there
+  3. A per-connection SAML setting, off by default, puts the email entered on the email-first page into the AuthnRequest as a subject hint (saml:Subject/NameID, SAML Core 3.4.1); it is available in the admin API, console and tenant YAML; unit tests cover escaping and the default-off request
+  4. The saml-interop CI exercises the hint against Keycloak, SimpleSAMLphp and Shibboleth IdP, and docs/SAML.md records only the behaviour CI proved
+  5. Every new security check has a negative test; the console flows have e2e specs; OPERATIONS, CI and testing guides lead with the console path and keep the environment path for CI
+  6. Ships as 1.2.0 (tag and release only with owner go-ahead)
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd:plan-phase 09.2 to break down)
+
 ## Progress
 
 **Execution Order:**
@@ -454,6 +472,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 9. Release 1.1 "Developer experience" | 20/20 | Complete    | 2026-12-11 |
 | 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
 | 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
+| 9.2 Operator UX (1.2.0) | 0/? | Not planned |  |
 
 ---
 *Roadmap created: 2026-11-25*
