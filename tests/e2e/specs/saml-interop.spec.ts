@@ -31,6 +31,10 @@
 //   9      (Keycloak) the org MFA policy applies after a SAML sign-in (row 15)
 //   10     (Keycloak) certificate rollover in the checklist order, and a connection pinned only
 //          to the retired key is refused (row 12)
+//   11     ORG-07 login hint: with send_login_hint on, the AuthnRequest carries the entered email
+//          as Subject NameID (emailAddress); what the IdP does with it (prefilled, ignored or
+//          refused) is recorded, and asserted once a run has shown it (expectedHintBehaviour).
+//          Scenario 1 shows the default: no Subject.
 //
 // Not automated here: clock skew (row 11; none of the images can shift its clock). Wrong
 // audience, wrong recipient, expired assertions, XML signature wrapping and the other D4 shapes
@@ -72,6 +76,7 @@ import {
   replayResponse,
   STRONG_DIGEST_METHODS,
   STRONG_SIGNATURE_METHODS,
+  type HintBehaviour,
   type IdpUser,
   type InteropIdp,
   type ResponseFacts,
@@ -85,6 +90,8 @@ test.use({ ignoreHTTPSErrors: true, screenshot: 'only-on-failure' });
 const IDPS = interopIdps();
 const PERSISTENT = 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent';
 const UNSPECIFIED = 'urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified';
+const EMAIL_ADDRESS = 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress';
+const STATUS_SUCCESS = 'urn:oasis:names:tc:SAML:2.0:status:Success';
 const issuer = tenantIssuer(INTEROP_TENANT);
 
 let token = '';
@@ -241,6 +248,20 @@ async function patchSigningCerts(org: string, conn: OrgConnectionView, certs: st
   expect((updated.config.signing_certs as string[]).map(pemBody)).toEqual(certs.map(pemBody));
 }
 
+/** Sets the connection's send_login_hint (the API takes the SAML config whole). */
+async function setSendLoginHint(org: string, conn: OrgConnectionView, on: boolean): Promise<void> {
+  const current = (await adminCall<OrgConnectionView>(token, 'GET', connPath(org, `/connections/${conn.id}`))).config;
+  const updated = await adminCall<OrgConnectionView>(token, 'PATCH', connPath(org, `/connections/${conn.id}`), {
+    config: { ...current, send_login_hint: on },
+  });
+  expect(updated.config.send_login_hint).toBe(on);
+}
+
+/** The last segment of a SAML status URI (`Success`, `Requester`, ...), for the results file. */
+function statusName(uri: string | null): string | null {
+  return uri === null ? null : (uri.split(':').pop() ?? uri);
+}
+
 // ---------------------------------------------------------------------------------------------
 // per IdP
 
@@ -316,6 +337,9 @@ for (const idp of IDPS) {
         expect(req.acsUrl).toBe(acsUrl(idp.okSlug));
         expect(req.nameIdPolicyFormat).toBe(PERSISTENT);
         expect(req.forceAuthn).toBe(false);
+        // ORG-07 default: send_login_hint is off, so the request names no user.
+        expect(req.subjectNameId).toBeNull();
+        expect(req.subjectFormat).toBeNull();
 
         if (!response) throw new Error('no SAMLResponse captured');
         expect(response.encryptedAssertion).toBe(false);
@@ -551,5 +575,99 @@ for (const idp of IDPS) {
         });
       });
     }
+
+    test('11. login hint on: the AuthnRequest names the user; IdP behaviour recorded', async ({ page }) => {
+      test.setTimeout(120_000);
+      const conn = conns.get(idp.okSlug);
+      if (!conn) throw new Error(`no ${idp.okSlug} connection`);
+      await scenario(idp, 'login hint (Subject NameID)', idp.okSlug, [], async () => {
+        if (!first) throw new Error('scenario 1 did not complete');
+        // alice's routed address on the ok domain is the address the IdP asserts for her.
+        const email = `${idp.alice.username}@${domainOf(idp.okSlug)}`;
+        await setSendLoginHint(org.id, conn, true);
+        try {
+          const t0 = since();
+          const capture = captureSaml(page, new URL(idp.baseUrl).origin);
+          let prefilled = false;
+          let anvilError = false;
+          let sub: string | null = null;
+          try {
+            try {
+              const tokens = await authorizationCodeFlow(
+                page,
+                client,
+                'openid email profile',
+                async (p) => {
+                  await chooseSso(p, email);
+                  const error = p.locator('#error-message');
+                  const password = p.locator('input[type="password"]');
+                  await expect(password.or(error)).toBeVisible({ timeout: 30_000 });
+                  if (await error.isVisible()) {
+                    anvilError = true;
+                    throw new Error('AnvilID error page before the IdP login form');
+                  }
+                  // Pitfall 8: read the user name field before the harness fills it.
+                  const field = p.locator(idp.usernameField);
+                  prefilled = (await field.count()) > 0 && (await field.inputValue()) === email;
+                  // Keycloak's interop realm signs in by user name only: login() replaces the hint.
+                  await idp.login(p, idp.alice);
+                  await expect(error.or(p.getByText('callback captured'))).toBeVisible({ timeout: 30_000 });
+                  if (await error.isVisible()) {
+                    anvilError = true;
+                    throw new Error('AnvilID refused the response');
+                  }
+                },
+                issuer,
+              );
+              if (!tokens.id_token) throw new Error('no id_token');
+              sub = jwtClaims(tokens.id_token).sub as string;
+            } catch (e) {
+              if (!anvilError) throw e;
+            }
+          } finally {
+            capture.stop();
+          }
+
+          expect(capture.requests).toHaveLength(1);
+          const req = capture.requests[0];
+          expect(req.subjectNameId).toBe(email);
+          expect(req.subjectFormat).toBe(EMAIL_ADDRESS);
+          expect(req.nameIdPolicyFormat).toBe(PERSISTENT);
+
+          const response = capture.responses.at(-1);
+          const errorStatus = response !== undefined && response.statusCode !== STATUS_SUCCESS;
+          let reason: unknown = null;
+          if (anvilError) {
+            await expectGenericSamlError(page, idp.okSlug, 'status');
+            reason = (await latestAudit('saml_login_failed', idp.okSlug, t0)).details.reason;
+          }
+          let behaviour: HintBehaviour;
+          if (errorStatus || (anvilError && reason === 'status_not_success')) {
+            behaviour = 'refused';
+          } else if (anvilError) {
+            // A refusal for any other reason is not a hint behaviour: the scenario fails.
+            throw new Error(`sign-in with the hint failed with audit reason ${String(reason)}`);
+          } else {
+            // Signed in as the same user: the hint never decides who signs in.
+            expect(sub).toBe(first.sub);
+            await auditFor('saml_login_succeeded', idp.okSlug, t0);
+            behaviour = prefilled ? 'prefilled' : 'ignored';
+          }
+          if (idp.expectedHintBehaviour !== null) expect(behaviour).toBe(idp.expectedHintBehaviour);
+          return {
+            hint_sent: true,
+            subject_format: req.subjectFormat,
+            name_id_policy_format: req.nameIdPolicyFormat,
+            idp_behaviour: behaviour,
+            username_prefilled: prefilled,
+            response_status: statusName(response?.statusCode ?? null),
+            signed_in: sub !== null,
+            anvil_reason: reason,
+          };
+        } finally {
+          await setSendLoginHint(org.id, conn, false);
+        }
+      });
+    });
   });
 }

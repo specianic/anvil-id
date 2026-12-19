@@ -70,7 +70,18 @@ export interface InteropIdp {
   login(page: Page, user: IdpUser): Promise<void>;
   /** Expects the IdP's login form (credentials asked for). */
   expectLoginForm(page: Page): Promise<void>;
+  /** Selector of the IdP login form's user name input (read before filling, ORG-07). */
+  usernameField: string;
+  /**
+   * What this IdP does with the AuthnRequest Subject (send_login_hint, ORG-07), as observed in a
+   * passing interop run: `prefilled` (user name field filled with the hint), `ignored` (sign-in as
+   * usual, nothing prefilled) or `refused` (an error Response). `null` until a run has shown it:
+   * the hint scenario then records the behaviour and asserts nothing.
+   */
+  expectedHintBehaviour: HintBehaviour | null;
 }
+
+export type HintBehaviour = 'prefilled' | 'ignored' | 'refused';
 
 /** The interop tenant's slug: the IdP templates register its SP values. */
 export const INTEROP_TENANT = 'interop';
@@ -135,6 +146,8 @@ function keycloak(): InteropIdp {
     expectLoginForm: async (page) => {
       await expect(page.locator(form.password)).toBeVisible({ timeout: 30_000 });
     },
+    usernameField: form.username,
+    expectedHintBehaviour: null,
   };
   return idp;
 }
@@ -171,6 +184,8 @@ function simplesamlphp(): InteropIdp {
     expectLoginForm: async (page) => {
       await expect(page.locator(form.password)).toBeVisible({ timeout: 30_000 });
     },
+    usernameField: form.username,
+    expectedHintBehaviour: null,
   };
   return idp;
 }
@@ -211,6 +226,8 @@ function shibboleth(): InteropIdp {
     expectLoginForm: async (page) => {
       await expect(page.locator(form.password)).toBeVisible({ timeout: 30_000 });
     },
+    usernameField: form.username,
+    expectedHintBehaviour: null,
   };
   return idp;
 }
@@ -244,6 +261,10 @@ export interface AuthnRequestFacts {
   nameIdPolicyFormat: string | null;
   forceAuthn: boolean;
   id: string | null;
+  /** The Subject NameID value (send_login_hint, ORG-07), XML-unescaped; null without a Subject. */
+  subjectNameId: string | null;
+  /** The Subject NameID Format; null without a Subject. */
+  subjectFormat: string | null;
 }
 
 /** What the IdP's response says (from the decoded XML, before AnvilID judged it). */
@@ -258,6 +279,8 @@ export interface ResponseFacts {
   signatureMethods: string[];
   digestMethods: string[];
   nameIdFormat: string | null;
+  /** The top-level samlp:StatusCode Value (Success, Requester, Responder, ...). */
+  statusCode: string | null;
 }
 
 function attr(tag: string, name: string): string | null {
@@ -268,6 +291,15 @@ function attr(tag: string, name: string): string | null {
 function firstTag(xml: string, local: string): string | null {
   const m = new RegExp(`<(?:[\\w-]+:)?${local}\\b[^>]*>`).exec(xml);
   return m ? m[0] : null;
+}
+
+function unescapeXml(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
 }
 
 function textOf(xml: string, local: string): string | null {
@@ -284,6 +316,11 @@ export function decodeAuthnRequest(url: string): AuthnRequestFacts {
   const root = firstTag(xml, 'AuthnRequest');
   if (!root) throw new Error('the SAMLRequest is not an AuthnRequest');
   const policy = firstTag(xml, 'NameIDPolicy');
+  // The request's own Subject (AnvilID puts it right after the Issuer); no other element of an
+  // AuthnRequest AnvilID sends holds a NameID.
+  const subject = /<(?:[\w-]+:)?Subject\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?Subject>/.exec(xml);
+  const nameIdTag = subject ? firstTag(subject[1], 'NameID') : null;
+  const nameIdText = subject ? textOf(subject[1], 'NameID') : null;
   return {
     ssoUrl: `${u.origin}${u.pathname}`,
     issuer: textOf(xml, 'Issuer'),
@@ -291,6 +328,8 @@ export function decodeAuthnRequest(url: string): AuthnRequestFacts {
     nameIdPolicyFormat: policy ? attr(policy, 'Format') : null,
     forceAuthn: attr(root, 'ForceAuthn') === 'true',
     id: attr(root, 'ID'),
+    subjectNameId: nameIdText === null ? null : unescapeXml(nameIdText),
+    subjectFormat: nameIdTag ? attr(nameIdTag, 'Format') : null,
   };
 }
 
@@ -313,6 +352,8 @@ export function decodeResponse(acsUrl: string, body: string): ResponseFacts {
       .map((m) => attr(m[0], 'Algorithm'))
       .filter((a): a is string => a !== null);
   const nameId = firstTag(assertion, 'NameID');
+  // The first StatusCode is the top-level one (a second-level code is nested inside it).
+  const status = firstTag(outside, 'StatusCode');
   return {
     acsUrl,
     samlResponse,
@@ -323,6 +364,7 @@ export function decodeResponse(acsUrl: string, body: string): ResponseFacts {
     signatureMethods: [...new Set(all('SignatureMethod'))],
     digestMethods: [...new Set(all('DigestMethod'))],
     nameIdFormat: nameId ? attr(nameId, 'Format') : null,
+    statusCode: status ? attr(status, 'Value') : null,
   };
 }
 
@@ -536,5 +578,6 @@ export function observedFacts(r: ResponseFacts | undefined): Record<string, unkn
     signature_methods: r.signatureMethods,
     digest_methods: r.digestMethods,
     name_id_format: r.nameIdFormat,
+    status_code: r.statusCode,
   };
 }
