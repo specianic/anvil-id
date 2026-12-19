@@ -441,7 +441,7 @@ Plans:
 **Goal**: An operator sets up automation and enterprise SSO without passing secrets through files or retyping identities: admin API clients are created from the console, and a user routed to a SAML IdP is not asked for their email a second time where the IdP honours the hint
 **Depends on**: Phase 09.1 (1.1.1)
 **Source**: todos 2026-12-19 "Operator setup without secret files" and "Pass the entered email to the SAML IdP", found during the Phase 8 hosted conformance run and Okta SAML check. The guided SAML connection setup (metadata import, SP values with copy, domain verify) already exists in the console and is out of scope.
-**Requirements**: TBD (planning)
+**Requirements**: ADM-13, ORG-07
 **Success Criteria** (what must be TRUE):
   1. In the system tenant, an administrator creates an admin API client from a guided console page (client credentials, confidential, scopes chosen from full admin, read-only or granular admin scopes); the secret is shown once with a copy button; the client can be rotated and deleted; every change is audited; no restart and no file are involved
   2. The environment admin client (ANVILID_ADMIN_CLIENT_ID) stays for unattended CI and is shown in the console as managed by the environment, not editable there
@@ -449,10 +449,17 @@ Plans:
   4. The saml-interop CI exercises the hint against Keycloak, SimpleSAMLphp and Shibboleth IdP, and docs/SAML.md records only the behaviour CI proved
   5. Every new security check has a negative test; the console flows have e2e specs; OPERATIONS, CI and testing guides lead with the console path and keep the environment path for CI
   6. Ships as 1.2.0 (tag and release only with owner go-ahead)
-**Plans**: 0 plans
+**Plans**: 8 plans in 6 waves (waves 3-5 hold one e2e plan each: tests/e2e/run.sh uses fixed ports)
 
 Plans:
-- [ ] TBD (run /gsd:plan-phase 09.2 to break down)
+- [ ] 09.2-01-PLAN.md — Env admin client read-only: core 409 refusal (update/rotate/set_secret/delete), AppConfig wiring, YAML export/prune exclusion, negative tests (wave 1)
+- [ ] 09.2-02-PLAN.md — SAML login hint core: `SamlConfig.send_login_hint`, Subject in the AuthnRequest template (emailAddress, escaped, schema order), `IdpStart.login_hint` from `hrd_route`, hint-not-identity test, upgrade tests on both backends (wave 1)
+- [ ] 09.2-03-PLAN.md — API surfaces with the single OpenAPI regeneration: `ClientView.managed_by` (environment/built_in), `send_login_hint` in the admin DTO, tenant YAML JSON Schema + CONFIG-YAML, ORG-07 security-map rows (wave 2)
+- [ ] 09.2-07-PLAN.md — Docs lead with the console path: OPERATIONS (Admin API clients, env lifecycle 409), CI and testing guides, CERTIFICATION/conformance, setup.sh secret from env (wave 2)
+- [ ] 09.2-04-PLAN.md — Console "Admin API access" page (presets/granular scopes generated from OpenAPI, secret once + curl, rotate, delete, env read-only), e2e (wave 3)
+- [ ] 09.2-05-PLAN.md — Console SAML form toggle + mock-IdP e2e (Subject on/off) (wave 4)
+- [ ] 09.2-06-PLAN.md — saml-interop hint on/off per IdP (Keycloak, SimpleSAMLphp, Shibboleth), docs/SAML.md records only observed behaviour (wave 5)
+- [ ] 09.2-08-PLAN.md — Gate: 1.2.0 bump, UPGRADING/CHANGELOG (env client 409 behaviour change), full gate, owner checkpoint for push + tag (wave 6)
 
 ## Progress
 
@@ -472,7 +479,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 9. Release 1.1 "Developer experience" | 20/20 | Complete    | 2026-12-11 |
 | 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
 | 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
-| 9.2 Operator UX (1.2.0) | 0/? | Not planned |  |
+| 9.2 Operator UX (1.2.0) | 0/8 | Planned |  |
 
 ---
 *Roadmap created: 2026-11-25*

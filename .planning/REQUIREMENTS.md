@@ -137,6 +137,14 @@ Owner priority 2026-12-10: make AnvilID the easiest identity provider to develop
 - [x] **DX-08**: Community groundwork: CONTRIBUTING with good first issues, issue templates, public roadmap and readable release notes
 - [x] **DX-09**: Optional per-client setting that also puts the granted `email`/`profile` claims in the ID token (off by default), for client libraries that read only the ID token [1.1.1]
 
+## 1.2 Requirements (milestone: Operator UX, Phase 9.2)
+
+Owner request 2026-12-19 ("do the Product work"): operator setup without secret files, and no second username prompt
+after home-realm discovery routes a user to a SAML IdP.
+
+- [ ] **ADM-13**: An administrator creates, rotates and deletes admin API clients (system tenant, `client_credentials`, admin scopes from presets or granular) from a guided console page; the secret is shown once and every change is audited; the environment admin client is shown as managed by the environment and cannot be changed there [1.2.0]
+- [ ] **ORG-07**: Per-SAML-connection opt-in (`send_login_hint`, default off): the email entered on the email-first page goes into the AuthnRequest as `<saml:Subject><saml:NameID>`, so IdPs that honour it do not ask again; the asserted identity still comes only from the verified assertion [1.2.0]
+
 ## v2 Requirements (after 1.0)
 
 Tracked but not in the current roadmap. Details in docs/PRD.md §8.
@@ -276,6 +284,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DX-07 | Phase 9 | Complete (numbers measured locally; CI measure job runs after push) |
 | DX-09 | Phase 9.1 | Complete |
 | DX-08 | Phase 9 | Complete (Discussions and good-first-issue labels are owner actions) |
+| ADM-13 | Phase 9.2 | Pending |
+| ORG-07 | Phase 9.2 | Pending |
 
 **Partial pull-ins:**
 - OIDC-14: per research conflict C2 (user decision), release 0.1 (Phase 2) already ships the subset the
@@ -308,4 +318,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-11-25*
-*Last updated: 2026-12-10: DX-01..DX-08 complete at the Phase 9 gate (09-20); CI-only proofs noted per row*
+*Last updated: 2026-12-19: ADM-13 and ORG-07 added for Phase 9.2 (1.2.0), pending*
