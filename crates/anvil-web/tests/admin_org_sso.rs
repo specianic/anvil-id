@@ -732,6 +732,118 @@ async fn saml_connection_invalid_input_is_422() {
     );
 }
 
+#[tokio::test]
+async fn saml_send_login_hint_through_the_admin_api() {
+    let app = saml_app().await;
+    let tenant = default_tenant(&app);
+    create_org(&app, tenant.id, "acme").await;
+    let t = write_token(&app).await;
+    let cert = IdpKey::ecdsa().cert_pem();
+    // Omitted means off.
+    let resp = call(
+        &app,
+        Method::POST,
+        &conns("acme"),
+        Some(&t),
+        Some(saml_body("acme-saml", std::slice::from_ref(&cert))),
+    )
+    .await;
+    assert_eq!(resp.status, 201, "{}", resp.text());
+    let id = body_json(&resp)["id"].as_str().unwrap().to_owned();
+    let path = format!("{}/{id}", conns("acme"));
+    let resp = call(&app, Method::GET, &path, Some(&t), None).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(body_json(&resp)["config"]["send_login_hint"], false);
+
+    // PATCH turns it on; GET and storage agree.
+    let mut config = saml_config(std::slice::from_ref(&cert));
+    config["send_login_hint"] = json!(true);
+    let resp = call(
+        &app,
+        Method::PATCH,
+        &path,
+        Some(&t),
+        Some(json!({"config": config})),
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(body_json(&resp)["config"]["send_login_hint"], true);
+    let resp = call(&app, Method::GET, &path, Some(&t), None).await;
+    assert_eq!(body_json(&resp)["config"]["send_login_hint"], true);
+    let stored = app.storage().connections().list(tenant.id).await.unwrap();
+    let ConnectionConfig::Saml(saml) = &stored[0].config else {
+        panic!("saml connection");
+    };
+    assert!(saml.send_login_hint);
+
+    // Created with it on directly.
+    let mut body = saml_body("acme-saml-2", std::slice::from_ref(&cert));
+    body["config"]["send_login_hint"] = json!(true);
+    let resp = call(&app, Method::POST, &conns("acme"), Some(&t), Some(body)).await;
+    assert_eq!(resp.status, 201, "{}", resp.text());
+    assert_eq!(body_json(&resp)["config"]["send_login_hint"], true);
+
+    // Unknown config keys and a non-boolean value are still refused.
+    for (key, value) in [
+        ("send_login_hints", json!(true)),
+        ("send_login_hint", json!("yes")),
+    ] {
+        let mut config = saml_config(std::slice::from_ref(&cert));
+        config[key] = value;
+        let resp = call(
+            &app,
+            Method::PATCH,
+            &path,
+            Some(&t),
+            Some(json!({"config": config})),
+        )
+        .await;
+        assert_problem(&resp, 422);
+    }
+    let resp = call(&app, Method::GET, &path, Some(&t), None).await;
+    assert_eq!(body_json(&resp)["config"]["send_login_hint"], true);
+}
+
+/// The published JSON Schema of the tenant configuration document.
+fn schema_validator() -> jsonschema::Validator {
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schemas/tenant-config-v1.json"))
+            .expect("schema is JSON");
+    jsonschema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .build(&schema)
+        .expect("schema compiles")
+}
+
+#[test]
+fn saml_send_login_hint_in_the_tenant_config_schema() {
+    let v = schema_validator();
+    let doc = |hint: Value| {
+        let mut config = saml_config(&["PEM".to_owned()]);
+        config["send_login_hint"] = hint;
+        json!({
+            "version": 1,
+            "kind": "TenantConfig",
+            "tenant": {"slug": "default", "display_name": "Default"},
+            "organizations": [{
+                "slug": "acme",
+                "display_name": "Acme",
+                "connections": [
+                    {"slug": "acme-saml", "display_name": "Acme SAML", "config": config},
+                ],
+            }],
+        })
+    };
+    let ok = doc(json!(true));
+    let errors: Vec<String> = v
+        .iter_errors(&ok)
+        .map(|e| format!("{}: {e}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(v.is_valid(&doc(json!(false))));
+    assert!(!v.is_valid(&doc(json!("yes"))));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Principals and tenant view
 // ---------------------------------------------------------------------------------------------

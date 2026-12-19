@@ -883,4 +883,37 @@ mod tests {
         });
         assert!(!p.is_empty());
     }
+
+    #[test]
+    fn saml_send_login_hint_round_trips_and_is_omitted_when_false() {
+        let base = r#"{"slug":"acme-sso","display_name":"Acme SSO","config":{"type":"saml","idp_entity_id":"https://idp.acme.example","sso_url":"https://idp.acme.example/sso","signing_certs":["PEM"]}}"#;
+        // A pre-1.2 document without the key reads false, and the export omits it.
+        let c: ConnectionSection = serde_json::from_str(base).unwrap();
+        let ConnectionConfig::Saml(saml) = &c.config else {
+            panic!("saml config");
+        };
+        assert!(!saml.send_login_hint);
+        let out = serde_json::to_value(&c).unwrap();
+        assert!(out["config"].get("send_login_hint").is_none(), "{out}");
+        // true round-trips.
+        let set = base.replace(
+            "\"signing_certs\":[\"PEM\"]",
+            "\"signing_certs\":[\"PEM\"],\"send_login_hint\":true",
+        );
+        let c: ConnectionSection = serde_json::from_str(&set).unwrap();
+        let ConnectionConfig::Saml(saml) = &c.config else {
+            panic!("saml config");
+        };
+        assert!(saml.send_login_hint);
+        let out = serde_json::to_value(&c).unwrap();
+        assert_eq!(out["config"]["send_login_hint"], true);
+        let back: ConnectionSection = serde_json::from_value(out).unwrap();
+        assert_eq!(back, c);
+        // Only a boolean is accepted.
+        let bad = base.replace(
+            "\"signing_certs\":[\"PEM\"]",
+            "\"signing_certs\":[\"PEM\"],\"send_login_hint\":\"yes\"",
+        );
+        assert!(serde_json::from_str::<ConnectionSection>(&bad).is_err());
+    }
 }

@@ -375,7 +375,12 @@
                 "name": { "$ref": "#/$defs/optional_string" }
               }
             },
-            "metadata_url": { "$ref": "#/$defs/optional_string" }
+            "metadata_url": { "$ref": "#/$defs/optional_string" },
+            "send_login_hint": {
+              "type": "boolean",
+              "default": false,
+              "description": "Send the email entered at sign-in to the IdP as the AuthnRequest Subject (only when home-realm discovery routed it here). The IdP may ignore it; identity always comes from the verified assertion."
+            }
           }
         },
         {

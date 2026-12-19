@@ -166,6 +166,22 @@ clients:
 In the system tenant `organization` must be `off`, and no client may list the `org:admin` scope;
 `dcr.allowed_scopes` can never contain `org:admin` in any tenant.
 
+### SAML connection settings
+
+A SAML connection (organization connections only, experimental behind `saml_experimental`) has
+these `config` keys:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `type` | `saml` | required | |
+| `idp_entity_id` | string | required | The IdP's entity ID (1-1024 bytes). |
+| `sso_url` | string | required | The IdP's single sign-on URL for the HTTP-Redirect binding (https). |
+| `signing_certs` | list of strings | required | 1-3 IdP signing certificates, one PEM `CERTIFICATE` block each (rollover). |
+| `name_id_format` | `unspecified`, `email_address`, `persistent`, `transient` | `unspecified` | The NameID format requested from the IdP. |
+| `attributes` | object | none mapped | Which assertion attributes carry `email`, `given_name`, `family_name` and `name`. |
+| `metadata_url` | string | none | Where the IdP metadata was imported from, for the record. |
+| `send_login_hint` | boolean | `false` | 1.2: send the email the user entered at sign-in to the IdP as the AuthnRequest `Subject`, so IdPs that honour it do not ask again. Only sent when home-realm discovery routed the email to this connection. The IdP may ignore it or refuse the request; the signed-in identity always comes from the verified assertion. An export writes the key only while it is `true`, so exports of existing tenants do not change. |
+
 ### Pushed authorization requests, agents and headless (1.0)
 
 These fields are omitted from an export while they have their default, so documents written

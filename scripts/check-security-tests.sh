@@ -1448,6 +1448,23 @@ admin API clients: core refuses writes to the environment client|crates/anvil-co
 admin API clients: core refuses writes to the environment client|crates/anvil-core/src/service/client.rs|environment_client_startup_reconcile_still_rotates
 admin API clients: environment client never exported or pruned by a document|crates/anvil-core/src/service/config.rs|environment_client_is_not_exported_and_never_pruned
 admin API clients: console client cannot become a client_credentials client|$W/security_admin.rs|console_client_cannot_become_client_credentials
+admin API clients: environment marker only in the system tenant|$W/security_admin.rs|environment_admin_client_marker_only_in_the_system_tenant
+admin API clients: environment marker only in the system tenant|$W/security_admin.rs|environment_admin_client_is_read_only_in_the_admin_api
+admin API clients: environment marker only in the system tenant|crates/anvilid/tests/dx.rs|admin_client_from_env_reaches_admin_api
+saml login hint: XML-escaped, no SubjectConfirmation, schema order|crates/anvil-core/src/saml/request.rs|subject_hint_is_escaped_and_placed_between_issuer_and_policy
+saml login hint: XML-escaped, no SubjectConfirmation, schema order|crates/anvil-core/src/saml/request.rs|authn_request_with_hint_carries_exactly_the_values
+saml login hint: off by default, byte-identical request|crates/anvil-core/src/saml/request.rs|authn_request_carries_exactly_the_values
+saml login hint: off by default, byte-identical request|crates/anvil-core/src/model/saml.rs|send_login_hint_defaults_off_and_is_omitted_when_off
+saml login hint: off by default, byte-identical request|$W/hrd_login.rs|saml_login_hint_off_sends_no_subject_anywhere
+saml login hint: off by default, byte-identical request|crates/anvil-core/src/model/config_doc.rs|saml_send_login_hint_round_trips_and_is_omitted_when_false
+saml login hint: only on discovery routes, never stale|$W/hrd_login.rs|saml_login_hint_sent_on_email_first_direct_route
+saml login hint: only on discovery routes, never stale|$W/hrd_login.rs|saml_login_hint_sent_from_sso_choice_page
+saml login hint: only on discovery routes, never stale|$W/hrd_login.rs|saml_login_hint_sent_for_routed_oidc_login_hint
+saml login hint: only on discovery routes, never stale|$W/hrd_login.rs|saml_login_hint_follows_change_to_new_address
+saml login hint: only on discovery routes, never stale|$W/hrd_login.rs|saml_login_hint_not_sent_on_organization_or_button_route
+saml login hint: never used as identity|$W/saml_login.rs|saml_login_hint_is_not_identity
+saml login hint: admin API refuses unknown or non-boolean config|$W/admin_org_sso.rs|saml_send_login_hint_through_the_admin_api
+saml login hint: tenant YAML schema accepts only a boolean|$W/admin_org_sso.rs|saml_send_login_hint_in_the_tenant_config_schema
 EOF
 )
 
