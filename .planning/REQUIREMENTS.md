@@ -142,7 +142,7 @@ Owner priority 2026-12-10: make AnvilID the easiest identity provider to develop
 Owner request 2026-12-19 ("do the Product work"): operator setup without secret files, and no second username prompt
 after home-realm discovery routes a user to a SAML IdP.
 
-- [ ] **ADM-13**: An administrator creates, rotates and deletes admin API clients (system tenant, `client_credentials`, admin scopes from presets or granular) from a guided console page; the secret is shown once and every change is audited; the environment admin client is shown as managed by the environment and cannot be changed there [1.2.0]
+- [x] **ADM-13**: An administrator creates, rotates and deletes admin API clients (system tenant, `client_credentials`, admin scopes from presets or granular) from a guided console page; the secret is shown once and every change is audited; the environment admin client is shown as managed by the environment and cannot be changed there [1.2.0]
 - [ ] **ORG-07**: Per-SAML-connection opt-in (`send_login_hint`, default off): the email entered on the email-first page goes into the AuthnRequest as `<saml:Subject><saml:NameID>`, so IdPs that honour it do not ask again; the asserted identity still comes only from the verified assertion [1.2.0]
 
 ## v2 Requirements (after 1.0)
@@ -284,7 +284,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DX-07 | Phase 9 | Complete (numbers measured locally; CI measure job runs after push) |
 | DX-09 | Phase 9.1 | Complete |
 | DX-08 | Phase 9 | Complete (Discussions and good-first-issue labels are owner actions) |
-| ADM-13 | Phase 9.2 | Pending |
+| ADM-13 | Phase 9.2 | Complete |
 | ORG-07 | Phase 9.2 | Pending |
 
 **Partial pull-ins:**
