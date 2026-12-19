@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 09.2-07-PLAN.md
-last_updated: "2026-12-19T04:48:40.694Z"
+stopped_at: Completed 09.2-03-PLAN.md
+last_updated: "2026-12-19T05:00:15.885Z"
 last_activity: "2026-12-19 (Phase 8 prep: hosted conformance test run clean on 1.1.1, Okta SAML checklist done; roadmap ticks brought up to date)"
 progress:
   total_phases: 12
   completed_phases: 6
   total_plans: 250
-  completed_plans: 237
+  completed_plans: 238
 ---
 
 # Project State
@@ -266,6 +266,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.2 P01 | 15min | 2 tasks | 14 files |
 | Phase 09.2 P02 | 50min | 3 tasks | 16 files |
 | Phase 09.2 P07 | 15min | 2 tasks | 7 files |
+| Phase 09.2 P03 | 20min | 2 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -644,6 +645,8 @@ Recent decisions affecting current work:
 - [Phase 09.2]: 09.2-01: tenant YAML omits the environment client, never prunes it and refuses a document naming it (like the console client)
 - [Phase 09.2]: 09.2-02: SAML login hint Subject always emailAddress; hint set only in hrd_route (email-first, SSO choice, routed OIDC login_hint), never from stored flow state, never stored; organization= and button routes send none
 - [Phase 09.2]: 09.2-07: OPERATIONS 'Admin API clients' (console-first) sits above 'Automation admin client', whose anchor stays; setup.sh prefers ANVILID_ADMIN_CLIENT_SECRET over the _FILE variable
+- [Phase 09.2]: 09.2-03: ClientView.managed_by computed only by admin/clients.rs client_view (system tenant only); From<Page<Client>> for ClientList removed
+- [Phase 09.2]: 09.2-03: OpenAPI and schema.d.ts regenerated once for the phase (managed_by, send_login_hint; additive)
 
 ### Roadmap Evolution
 
@@ -665,6 +668,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-19T04:48:40.690Z
-Stopped at: Completed 09.2-07-PLAN.md
+Last session: 2026-12-19T05:00:15.881Z
+Stopped at: Completed 09.2-03-PLAN.md
 Resume file: None
