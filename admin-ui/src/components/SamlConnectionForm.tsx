@@ -70,6 +70,8 @@ export interface SamlFormValues {
   attributes: Record<keyof SamlAttributeMapping, string>;
   metadata_url: string | null;
   trust_email_verified: boolean;
+  /** ORG-07: send the email routed by home-realm discovery as the AuthnRequest Subject. */
+  send_login_hint: boolean;
 }
 
 export function newSamlValues(): SamlFormValues {
@@ -86,6 +88,7 @@ export function newSamlValues(): SamlFormValues {
     attributes: { email: "", given_name: "", family_name: "", name: "" },
     metadata_url: null,
     trust_email_verified: false,
+    send_login_hint: false,
   };
 }
 
@@ -105,6 +108,7 @@ export function samlValuesFromConnection(c: ConnectionView): SamlFormValues {
     name: cfg.attributes?.name ?? "",
   };
   v.metadata_url = cfg.metadata_url ?? null;
+  v.send_login_hint = cfg.send_login_hint ?? false;
   return v;
 }
 
@@ -124,6 +128,7 @@ function samlConfig(v: SamlFormValues): CreateConnection["config"] {
       name: orNull(v.attributes.name),
     },
     metadata_url: v.metadata_url,
+    send_login_hint: v.send_login_hint,
   };
 }
 
@@ -459,6 +464,7 @@ const FORM_FIELDS = new Set([
   "config.attributes.given_name",
   "config.attributes.family_name",
   "config.attributes.name",
+  "config.send_login_hint",
 ]);
 
 interface SamlConnectionFormProps {
@@ -729,6 +735,17 @@ export function SamlConnectionForm({
               checked={values.trust_email_verified}
               onChange={(e) => set("trust_email_verified", e.target.checked)}
               errors={errors.trust_email_verified}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <CheckboxField
+              label="Send the email entered at sign-in to the IdP"
+              name="send_login_hint"
+              hint="Off by default. Some IdPs then skip asking for the username. The IdP may also ignore it or refuse the request; test with your IdP. The signed-in identity always comes from the IdP's assertion."
+              checked={values.send_login_hint}
+              onChange={(e) => set("send_login_hint", e.target.checked)}
+              errors={errors["config.send_login_hint"]}
+              data-testid="saml-send-login-hint"
             />
           </div>
         </fieldset>
