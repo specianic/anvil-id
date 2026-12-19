@@ -80,9 +80,12 @@ touch the deployment's other tenants.
 
 Prerequisites on the deployment:
 
-- An [automation admin client](OPERATIONS.md#automation-admin-client) (`ANVILID_ADMIN_CLIENT_ID` plus
-  `ANVILID_ADMIN_CLIENT_SECRET_FILE`). Keep a copy of the secret in a file on the machine that runs the
-  script.
+- An [admin API client](OPERATIONS.md#admin-api-clients) with full administration. Create it in the
+  console: system tenant, **Security → Admin API access**, **Create admin API client**, preset **Full
+  administration**. Copy the secret when it is shown (only once). Pass the client id as
+  `ANVILID_ADMIN_CLIENT_ID` and the secret as `ANVILID_ADMIN_CLIENT_SECRET`, or put it in a file and
+  pass `ANVILID_ADMIN_CLIENT_SECRET_FILE` instead. If the deployment already has an
+  [environment admin client](OPERATIONS.md#automation-admin-client), its id and secret work as well.
 - `ANVILID_RATE_LIMIT_AUTH_PER_MINUTE=600` while the run lasts. Every module signs in from the suite's
   addresses. Restore the default afterwards.
 
@@ -90,8 +93,8 @@ Prerequisites on the hosted suite: sign in at <https://www.certification.openid.
 token.
 
 ```sh
-ANVILID_ADMIN_CLIENT_ID=<automation client id> \
-ANVILID_ADMIN_CLIENT_SECRET_FILE=<file with its secret> \
+read -rs ANVILID_ADMIN_CLIENT_SECRET && export ANVILID_ADMIN_CLIENT_SECRET  # paste the secret
+ANVILID_ADMIN_CLIENT_ID=<admin API client id> \
 CONFORMANCE_TOKEN=<API token> \
 SUITE_ALIAS=<unique-alias> \
   tests/conformance/hosted.sh https://<public-host> all

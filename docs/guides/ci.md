@@ -6,6 +6,12 @@ real OpenID Connect provider. Every recipe starts AnvilID with a [seed](testing-
 allows it, the development mailbox. AnvilID's own CI runs each recipe on every change to it,
 against the image it has just built (`.github/workflows/dx.yml`).
 
+The recipes start AnvilID inside the job, so they use a per-run environment admin client
+(`ANVILID_ADMIN_CLIENT_*`) with a freshly generated secret. If your tests run against a long-lived
+instance instead (staging, a shared test server), create an admin API client in its console
+(**Security → Admin API access**, see [Admin API clients](../OPERATIONS.md#admin-api-clients)) and
+put its id and secret in your CI's secret store.
+
 | Recipe | Use it when |
 |---|---|
 | [GitHub Action](#github-action) | GitHub Actions: the simplest option |

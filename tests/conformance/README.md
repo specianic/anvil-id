@@ -45,7 +45,12 @@ against a publicly reachable deployment. [docs/CERTIFICATION.md](../../docs/CERT
 runbook for that, and it reuses `setup.sh --public` (below) to provision the deployment. For test runs on
 the hosted suite before a submission, `hosted.sh` provisions a throwaway tenant on an existing deployment
 (`setup.sh --existing`), runs the same plans with your hosted-suite API token and deletes the tenant again
-(`setup.sh --teardown`). See "Test runs on the hosted suite" in the runbook. `lib.sh` holds what both
+(`setup.sh --teardown`). The deployment needs an admin API client for that: create one in its console
+(system tenant, **Security → Admin API access**, preset **Full administration**) and pass its id and secret
+as `ANVILID_ADMIN_CLIENT_ID` and `ANVILID_ADMIN_CLIENT_SECRET` (or `ANVILID_ADMIN_CLIENT_SECRET_FILE`, a file
+with the secret on its first line). An environment admin client of the deployment
+([docs/OPERATIONS.md](../../docs/OPERATIONS.md#automation-admin-client)) works as well. See "Test runs on
+the hosted suite" in the runbook. `lib.sh` holds what both
 scripts share: the suite checkout, the plan names and the expected-results files.
 
 Requirements: Docker with the compose plugin, Python 3, curl, openssl and the Rust toolchain. The first

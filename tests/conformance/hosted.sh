@@ -12,8 +12,9 @@
 #   3. deletes the tenant again (setup.sh --teardown), unless KEEP_TENANT=1.
 #
 # Required environment:
-#   ANVILID_ADMIN_CLIENT_ID, ANVILID_ADMIN_CLIENT_SECRET_FILE
-#                          the deployment's automation admin client (docs/OPERATIONS.md)
+#   ANVILID_ADMIN_CLIENT_ID, ANVILID_ADMIN_CLIENT_SECRET (or ANVILID_ADMIN_CLIENT_SECRET_FILE)
+#                          an admin API client of the deployment with admin:read admin:write, created
+#                          in the console or from the environment (docs/OPERATIONS.md "Admin API clients")
 #   CONFORMANCE_TOKEN      an API token from your account on the hosted suite (or CONFORMANCE_TOKEN_FILE,
 #                          a file holding it)
 #   SUITE_ALIAS            an alias nobody else on the hosted suite uses (letters, digits, '.', '_', '-')

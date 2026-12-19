@@ -27,9 +27,12 @@
 # point at SUITE_URL (default https://www.certification.openid.net).
 #
 # Existing mode (--existing, for test runs on the hosted suite against a deployment that is already set
-# up, see docs/CERTIFICATION.md "Test runs"): instead of completing /setup, it gets an admin token with the
-# automation admin client (ANVILID_ADMIN_CLIENT_ID plus ANVILID_ADMIN_CLIENT_SECRET_FILE, see
-# docs/OPERATIONS.md "Automation admin client") from <base-url>/t/system/token, creates a new tenant
+# up, see docs/CERTIFICATION.md "Test runs"): instead of completing /setup, it gets an admin token with an
+# admin API client of the deployment (created in the console under Security > Admin API access with Full
+# administration, or the environment client; see docs/OPERATIONS.md "Admin API clients"). Its id comes
+# from ANVILID_ADMIN_CLIENT_ID and its secret from ANVILID_ADMIN_CLIENT_SECRET or, if that is unset, the
+# first line of the file ANVILID_ADMIN_CLIENT_SECRET_FILE. The token comes from <base-url>/t/system/token;
+# the script then creates a new tenant
 # CONFORMANCE_TENANT (default `conformance`) and provisions the clients and the user in that tenant, so
 # nothing else on the deployment is touched. The tenant must not exist yet (a leftover from an earlier run
 # is refused; remove it with --teardown). TLS is verified as in public mode. --teardown deletes the tenant
@@ -170,10 +173,14 @@ TENANT=default
 else
 # --- 1. Existing deployment: the automation admin client ----------------------------------------------
 [[ -n "${ANVILID_ADMIN_CLIENT_ID:-}" ]] || die "--existing/--teardown need ANVILID_ADMIN_CLIENT_ID"
-[[ -n "${ANVILID_ADMIN_CLIENT_SECRET_FILE:-}" && -r "$ANVILID_ADMIN_CLIENT_SECRET_FILE" ]] \
-  || die "--existing/--teardown need ANVILID_ADMIN_CLIENT_SECRET_FILE (a readable file with the secret)"
 mgmt_id="$ANVILID_ADMIN_CLIENT_ID"
-mgmt_secret=$(head -n 1 "$ANVILID_ADMIN_CLIENT_SECRET_FILE")
+if [[ -n "${ANVILID_ADMIN_CLIENT_SECRET:-}" ]]; then
+  mgmt_secret="$ANVILID_ADMIN_CLIENT_SECRET"
+elif [[ -n "${ANVILID_ADMIN_CLIENT_SECRET_FILE:-}" && -r "$ANVILID_ADMIN_CLIENT_SECRET_FILE" ]]; then
+  mgmt_secret=$(head -n 1 "$ANVILID_ADMIN_CLIENT_SECRET_FILE")
+else
+  die "--existing/--teardown need ANVILID_ADMIN_CLIENT_SECRET or ANVILID_ADMIN_CLIENT_SECRET_FILE (a readable file with the secret)"
+fi
 token_endpoint="${BASE_URL}/t/system/token"
 admin_api="${BASE_URL}/api/admin/v1"
 fi

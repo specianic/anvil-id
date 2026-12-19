@@ -25,7 +25,7 @@ Contents: [Local development](#local-development) · [Seeding](#seeding) ·
 | A known set of clients and users at every start | A seed directory (`ANVILID_SEED`) |
 | Sign-in in an end-to-end test | The hosted login page, or the headless helper for Playwright |
 | Codes and links from emails | The development mailbox (`/dev/mailbox/api/messages/latest?to=`) |
-| Setup and assertions through the API | The automation admin client (`ANVILID_ADMIN_CLIENT_ID`) |
+| Setup and assertions through the API | The automation admin client (`ANVILID_ADMIN_CLIENT_ID`), or an admin API client created in the console for a long-lived instance |
 | AnvilID in CI | The GitHub Action, or a recipe from [CI recipes](ci.md) |
 | AnvilID started by the test suite | Testcontainers |
 
@@ -284,6 +284,11 @@ ANVILID_ADMIN_CLIENT_ID=test-admin \
 ANVILID_ADMIN_CLIENT_SECRET="$(openssl rand -hex 32)" \
 anvilid serve
 ```
+
+That fits an instance the test run starts itself. For a long-lived instance that tests share
+(staging, a shared test server), create an admin API client in its console instead
+(**Security → Admin API access**, see [Admin API clients](../OPERATIONS.md#admin-api-clients)),
+choose only the scopes the tests need, and keep its id and secret in your CI's secret store.
 
 (`anvilid dev` creates `dev-admin` and prints its secret; the GitHub Action creates `ci-admin` and
 returns its secret as an output.) Get a token with `client_credentials` and call the
