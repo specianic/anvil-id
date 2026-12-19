@@ -30,7 +30,8 @@ Contents: [What to back up](#what-to-back-up) ·
 [SAML (experimental)](#saml-experimental) ·
 [Domain verification and the daily re-check](#domain-verification-and-the-daily-re-check) ·
 [Configuration keys added in 1.1](#configuration-keys-added-in-11) ·
-[Seeding on start](#seeding-on-start) · [Automation admin client](#automation-admin-client) ·
+[Seeding on start](#seeding-on-start) · [Admin API clients](#admin-api-clients) ·
+[Automation admin client](#automation-admin-client) ·
 [Development mailbox](#development-mailbox) · [anvilid dev](#anvilid-dev)
 
 Running version: `anvilid --version` on the host, or the console footer (signed-in console
@@ -660,11 +661,72 @@ others (`chmod -R o+rX seed/`), for example
 `docker run -v "$PWD/seed:/seed:ro" -e ANVILID_SEED=/seed ...`. Pass the variables the seed
 references (`{env: NAME}`) into the container by name.
 
+## Admin API clients
+
+An admin API client is a confidential client in the system tenant that gets access tokens with the
+`client_credentials` grant and calls the [admin API](reference.md) with them: provisioning scripts,
+CI jobs and test suites. Its scopes decide what it may do.
+**A client with `admin:write` is a full system administrator**; give a script only the scopes it
+needs.
+
+**In the console** (system tenant, signed in as an administrator whose token has `admin:write`):
+
+1. Switch to the system tenant and open **Security → Admin API access**. Application tenants do not
+   show this page.
+2. Choose **Create admin API client**, give it a name and pick the scopes: **Full administration**
+   (`admin:read admin:write`), **Read only** (`admin:read`), or **Choose scopes** for a list of the
+   individual admin scopes with their descriptions.
+3. The secret is shown **once**, with a copy button. Store it in your secret store or CI secret
+   store now: when you leave the page it cannot be shown again (AnvilID keeps only a hash).
+4. The page also shows a ready token request with the new client id and a `$CLIENT_SECRET`
+   placeholder instead of the secret:
+
+```sh
+curl -u "<client_id>:$CLIENT_SECRET" \
+  -d grant_type=client_credentials -d "scope=admin:read" \
+  https://id.example.com/t/system/token
+```
+
+The page lists the admin API clients of the system tenant. The console's own client
+(`anvil-console`) is not listed. Each row can be:
+
+- **rotated**: a new secret is shown once. The old secret is refused at once (`401
+  invalid_client`); access tokens issued before the rotation stay valid until they expire.
+- **deleted** after a confirmation. The admin API refuses the client's access tokens at once.
+
+Creating, rotating and deleting need `admin:write`; without it the buttons are disabled with the
+hint "Needs the admin:write scope". Each change is audited as `client_created`,
+`client_secret_rotated` or `client_deleted` in the system tenant.
+
+**Through the admin API**, the same client is a `POST /api/admin/v1/tenants/system/clients` with
+an `admin:write` token:
+
+```json
+{
+  "name": "provisioning",
+  "client_type": "confidential",
+  "auth_method": "client_secret_basic",
+  "grant_types": ["client_credentials"],
+  "redirect_uris": [],
+  "scopes": ["admin:read"]
+}
+```
+
+The response carries the secret once. `POST .../clients/{client_id}/secret` rotates it and
+`DELETE .../clients/{client_id}` deletes the client.
+
+**When to use the environment client instead.** For unattended setups where nobody opens the
+console first, such as a CI job that starts its own AnvilID or a container that must come up ready
+for automation, configure the [automation admin client](#automation-admin-client) through the
+environment. It exists before the port opens and needs no setup link.
+
 ## Automation admin client
 
 Setting `ANVILID_ADMIN_CLIENT_ID` and `ANVILID_ADMIN_CLIENT_SECRET` (or
 `ANVILID_ADMIN_CLIENT_SECRET_FILE`) gives automation a client for the admin API without going
-through the setup link: CI jobs, provisioning scripts and test suites. On every start, before the
+through the setup link: CI jobs, provisioning scripts and test suites. For a long-lived instance
+where an administrator can open the console, [creating the client there](#admin-api-clients) is
+simpler. On every start, before the
 listener binds, `anvilid serve` makes sure a client with that id exists in the system tenant:
 
 - confidential, `client_secret_basic`, grant `client_credentials` only, no redirect URIs;
@@ -689,6 +751,11 @@ trailing newline stripped; a file that cannot be read stops startup with an erro
 `admin_client_secret_file`, the path and the error kind, never the contents. Any refusal exits
 non-zero before the port opens and names the key.
 
+**Read-only elsewhere.** The environment is the source of truth for this client. The console lists
+it on **Security → Admin API access** and on its client page as "Managed by the environment" and
+offers no changes; the admin API refuses changes to it (see the table below). Tenant export leaves
+it out and a prune never deletes it.
+
 **Lifecycle.** Each start logs one line, `admin client <id>: created`, `unchanged`,
 `secret rotated` or `reconciled`, and audits every change with the reason `environment`:
 
@@ -697,7 +764,8 @@ non-zero before the port opens and names the key.
 | No client with that id | created | `client_created` |
 | Same secret, same shape | unchanged | none |
 | Different secret | the stored hash is replaced | `client_secret_rotated` |
-| Scopes or other updatable settings changed (for example in the console) | set back | `client_updated` (with the field names) |
+| Change, secret rotation or deletion through the console or the admin API while the variables are set | **refused** with `409` (since 1.2.0, see [Upgrading](UPGRADING.md#111-to-120)): "this admin client is managed by the environment (ANVILID_ADMIN_CLIENT_ID): change its secret there and restart; unset the variables to manage it here". A tenant document that names the client is refused as well | none |
+| Scopes or other updatable settings changed by other means (an older binary, the database directly) | set back at start | `client_updated` (with the field names) |
 | A system-tenant client with that id but another shape (redirect URIs, other grants, public, another authentication method) | **refused**: startup stops, the client is left unchanged | none |
 
 - **Rotation:** change the secret and restart. The old secret is refused at once (`401
@@ -706,8 +774,9 @@ non-zero before the port opens and names the key.
   on the setup page (`mgmt-...`), that client has the same shape: it is taken over and its secret
   is replaced by the configured one (audited as `client_secret_rotated`, reason `environment`).
   Whoever used the old secret loses access.
-- **Removing it:** unsetting the variables leaves the client in place. Delete it in the console or
-  through the admin API when it is no longer needed.
+- **Removing it:** unset the variables and restart. The client stays in place but is now an
+  ordinary admin API client: delete it in **Security → Admin API access** or through the admin API
+  when it is no longer needed.
 - The setup link and first administrator work as before. The automation client is an addition,
   not a replacement for the setup page.
 
