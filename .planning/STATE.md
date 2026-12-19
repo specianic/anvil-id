@@ -5,7 +5,7 @@ milestone_name: milestone
 status: released
 stopped_at: Phase 9.1 complete; 1.1.1 released
 last_updated: "2026-12-11T06:21:33.922Z"
-last_activity: 2026-12-11
+last_activity: 2026-12-19
 progress:
   total_phases: 11
   completed_phases: 6
@@ -36,7 +36,7 @@ published (docs run 46199310614, HTTP 200).
 **Parallel:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
 SAML real-IdP checklist (e.g. AWS IAM Identity Center / Okta) and experimental-flag removal.
 Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP server (owner-deferred).
-**Last Activity:** 2026-12-11
+**Last Activity:** 2026-12-19 (Phase 8 prep: hosted conformance test run clean on 1.1.1, Okta SAML checklist done; roadmap ticks brought up to date)
 
 ## Performance Metrics
 

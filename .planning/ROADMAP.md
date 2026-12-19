@@ -23,9 +23,9 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Foundations and Spikes (M0)** - Workspace, CI and the three stack spikes (dual storage, static binary, conformance in CI) (completed 2026-11-25)
 - [x] **Phase 2: Release 0.1 "First login"** - Zero-config binary with spec-correct auth code + PKCE, refresh, client credentials, password login and bootstrap admin (completed 2026-11-25)
 - [x] **Phase 3: Release 0.2 "Secure by default"** - Passkeys, TOTP, consent, sessions, brute-force protection, audit log, introspection/revocation, key rotation, admin console v1 (completed 2026-11-25)
-- [ ] **Phase 4: Release 0.3 "Real-world logins"** - Social login, account linking, MFA policy, logout profiles, theming, i18n, account page, resource indicators
-- [ ] **Phase 5: Release 0.4 "Operate it"** - Multi-tenant console, RBAC, webhooks, declarative config, DCR, MCP basics, HA on Postgres, observability, Helm
-- [ ] **Phase 6: Release 1.0 "Credible for business" (Organizations and SSO)** - Organizations, per-org SAML/OIDC SSO with JIT, home-realm discovery, complete admin console
+- [x] **Phase 4: Release 0.3 "Real-world logins"** - Social login, account linking, MFA policy, logout profiles, theming, i18n, account page, resource indicators
+- [x] **Phase 5: Release 0.4 "Operate it"** - Multi-tenant console, RBAC, webhooks, declarative config, DCR, MCP basics, HA on Postgres, observability, Helm
+- [x] **Phase 6: Release 1.0 "Credible for business" (Organizations and SSO)** - Organizations, per-org SAML/OIDC SSO with JIT, home-realm discovery, complete admin console
 - [x] **Phase 7: Release 1.0 "Credible for business" (Certification and release)** - PAR, headless flow API, agent consent, user import/export, API stability, OpenID certification, external security review
 - [x] **Phase 07.1: Operability and UX (rc.4)** (INSERTED) - UX review fixes, console user management, guided defaults, Specianic design system, YAML logos/orgs, e2e for every fix (completed 2026-11-28)
 - [ ] **Phase 8: Release 1.x "Certified" (post-1.0)** - OpenID certification filed, external security review with fixes, SAML sign-in tested against real IdPs and experimental flag removed
@@ -192,7 +192,7 @@ Plans:
 - [x] 04-36-PLAN.md — Gap closure: back-channel wake on every revocation path, upstream buttons on lock/CAPTCHA/passkey pages, console client card, body-limit regression test (wave 8)
 - [x] 04-37-PLAN.md — Gap closure: require_verified_email for upstream accounts, binding-cookie clear rule, link redirect, docs for the closed gaps (wave 9)
 - [x] 04-32-PLAN.md — Phase gate: security-test map, `just ci`, version 0.3.0 + migration pins, push main, all workflows green (wave 10)
-- [ ] 04-33-PLAN.md — Release: manual real-provider checklist sign-off (checkpoint), tag v0.3.0 at the recorded release commit 9f88363 + verify (wave 11)
+- [x] 04-33-PLAN.md — **Dropped:** tag v0.3.0 skipped by owner decision 2026-11-27 (Q9 waiver, folded into 1.0.0-rc.1); the social-login real-provider checklist (docs/social-login-checklist.md) has no recorded run. Original scope: Release: manual real-provider checklist sign-off (checkpoint), tag v0.3.0 at the recorded release commit 9f88363 + verify (wave 11)
 
 ### Phase 5: Release 0.4 "Operate it"
 **Goal**: Operators can run AnvilID for many tenants in production with high availability, and integrators can automate and extend it (RBAC, webhooks, declarative config, DCR, MCP clients)
@@ -239,7 +239,7 @@ Plans:
 - [x] 05-32-PLAN.md — Gap: no admin scopes on non-system static clients, 1 MiB config document limit, schema bounds, OIDC path-insertion discovery (wave 8)
 - [x] 05-33-PLAN.md — Gap: Attributes nav on every account page, CIMD consent CSS, console client secrets shown once (wave 8)
 - [x] 05-28-PLAN.md — Phase gate: security map (incl. gap-plan tests), plaintext scan of 0.4 secrets, just ci, version 0.4.0 + migration pins, requirements, all workflows green incl. deploy + load; owner checkpoint after 3 failed perf runs (wave 9)
-- [ ] 05-29-PLAN.md — Release v0.4.0 after owner sign-off, tagged at the recorded release commit f80dcb4 (v0.3.0 tagged first; `latest` = 0.4.0) (wave 10)
+- [x] 05-29-PLAN.md — **Dropped:** tag v0.4.0 skipped by owner decision 2026-11-27 (Q9 waiver, folded into 1.0.0-rc.1). Original scope: Release v0.4.0 after owner sign-off, tagged at the recorded release commit f80dcb4 (v0.3.0 tagged first; `latest` = 0.4.0) (wave 10)
 
 ### Phase 6: Release 1.0 "Credible for business" (Organizations and SSO)
 **Goal**: SaaS builders can serve business customers: organizations with members and roles, each able to bring its own SAML or OIDC identity provider, with users routed automatically by email domain
@@ -253,37 +253,37 @@ Plans:
 **Plans**: 31 plans in 11 waves
 
 Plans:
-- [ ] 06-01-PLAN.md — Dependencies (bergshamra-dsig on aws-lc, uppsala, hickory, psl, flate2), scoped chrono deny exception (Q2), D4 spike, ARCHITECTURE verdict (wave 1)
-- [ ] 06-02-PLAN.md — Foundation A: org/SAML model, org_id fields, errors, audit actions + webhook events, reserved org claims, compile fixes, TRANSITIONAL converters, OpenAPI (wave 1)
-- [ ] 06-03-PLAN.md — E2E infra: mock SAML IdP (xml-crypto) and a suite-wide mock DNS with an HTTP control channel, self-tests (wave 1)
-- [ ] 06-04-PLAN.md — Foundation B: ports (OrgRepo, DomainTxtLookup, SamlXml), shims, AppDeps/AppConfig + operator keys, module/route skeletons, contract suite (wave 2)
+- [x] 06-01-PLAN.md — Dependencies (bergshamra-dsig on aws-lc, uppsala, hickory, psl, flate2), scoped chrono deny exception (Q2), D4 spike, ARCHITECTURE verdict (wave 1)
+- [x] 06-02-PLAN.md — Foundation A: org/SAML model, org_id fields, errors, audit actions + webhook events, reserved org claims, compile fixes, TRANSITIONAL converters, OpenAPI (wave 1)
+- [x] 06-03-PLAN.md — E2E infra: mock SAML IdP (xml-crypto) and a suite-wide mock DNS with an HTTP control channel, self-tests (wave 1)
+- [x] 06-04-PLAN.md — Foundation B: ports (OrgRepo, DomainTxtLookup, SamlXml), shims, AppDeps/AppConfig + operator keys, module/route skeletons, contract suite (wave 2)
 - [x] 06-05-PLAN.md — Pure core: domain rules + routing, TXT record format, active-org resolution + org claims + org:admin bounding, org MFA, SAML request/validation (TDD) (wave 2)
-- [ ] 06-06-PLAN.md — Carry-over: passkey picker narrowed to the step user at the second factor (wave 2)
-- [ ] 06-07-PLAN.md — SQLite 0008 additive + 0009 no-transaction rebuild, org repos, 0.4 -> 1.0 upgrade with row counts (wave 3)
-- [ ] 06-08-PLAN.md — Postgres 0007, org repos, 0.4 -> 1.0 upgrade (wave 3)
-- [ ] 06-09-PLAN.md — SAML XML adapter (one parser, strict pre-check, verify-then-read), D4 attack corpus, fuzz targets (wave 3)
-- [ ] 06-10-PLAN.md — DNS TXT adapter (hickory, FQDN, bounded, uncached) + single domain check, UDP stub tests (wave 3)
-- [ ] 06-11-PLAN.md — Signing keys admin API (list, rotate) (wave 3)
-- [ ] 06-12-PLAN.md — Org admin API: orgs, members, org roles, invitations; org-admin principal (Q1: audience, per-request org:admin re-check, last-admin lockout) (wave 4)
-- [ ] 06-13-PLAN.md — Org in the grant: organization parameter, org claims in all token surfaces, refresh re-check, opaque/introspection claims (wave 4)
-- [ ] 06-14-PLAN.md — Enterprise OIDC per org: shared completion path, domain-bound email trust, JIT membership (wave 4)
-- [ ] 06-15-PLAN.md — org:admin reservation (DCR/CIMD/system tenant), client org policy rules, tenant YAML excludes org objects (wave 4)
-- [ ] 06-16-PLAN.md — Console: signing keys page + e2e (wave 4)
-- [ ] 06-17-PLAN.md — Org SSO admin API: OIDC/SAML connections (flag, metadata import), DNS-verified domains + routing, org branding (wave 5)
-- [ ] 06-18-PLAN.md — SAML login: start, ACS POST, continue GET, replay cache, SP metadata, behind the experimental flag (wave 5)
-- [ ] 06-19-PLAN.md — Org switcher + org MFA strictest-wins (wave 5)
-- [ ] 06-20-PLAN.md — Invitation acceptance (email template, pages, registration via invite) + daily domain re-check job (wave 5)
-- [ ] 06-21-PLAN.md — Console: organizations section (members, invitations, roles, user memberships, client policy) + e2e (wave 5)
-- [ ] 06-22-PLAN.md — Identifier-first login with home-realm discovery, allow_local_password policy, enumeration-safe (wave 6)
-- [ ] 06-23-PLAN.md — Console: org SSO tabs (connections incl. SAML, domains, branding), e2e runner env + e2e (wave 6)
-- [ ] 06-24-PLAN.md — E2E: org switch, invitations, SAML, HRD (+ no-JS) (wave 7)
-- [ ] 06-25-PLAN.md — Docs: ORGANIZATIONS, SAML (experimental profile, interop checklist), UPGRADING 0.4 -> 1.0, ARCHITECTURE/OPERATIONS/CONFIG/WEBHOOKS/theme (wave 7)
-- [ ] 06-28-PLAN.md — Gap: email-first decision follows the flag-aware routable rule, lock/CAPTCHA page shows the email-first form, org JIT allowed under closed registration for the org's verified domains (wave 8)
-- [ ] 06-29-PLAN.md — Gap: admin API per-user organizations + listUsers ?email=, console on them, connection page uses SecretRotation (wave 8)
-- [ ] 06-30-PLAN.md — Gap: remove forwarding effective_policy, stale contract comments, Cargo.lock-based single aws-lc check (wave 8)
-- [ ] 06-31-PLAN.md — Gap: invitation return-to after sign-in (allowlisted, sealed), sign-in after invitation registration, docs (wave 9)
+- [x] 06-06-PLAN.md — Carry-over: passkey picker narrowed to the step user at the second factor (wave 2)
+- [x] 06-07-PLAN.md — SQLite 0008 additive + 0009 no-transaction rebuild, org repos, 0.4 -> 1.0 upgrade with row counts (wave 3)
+- [x] 06-08-PLAN.md — Postgres 0007, org repos, 0.4 -> 1.0 upgrade (wave 3)
+- [x] 06-09-PLAN.md — SAML XML adapter (one parser, strict pre-check, verify-then-read), D4 attack corpus, fuzz targets (wave 3)
+- [x] 06-10-PLAN.md — DNS TXT adapter (hickory, FQDN, bounded, uncached) + single domain check, UDP stub tests (wave 3)
+- [x] 06-11-PLAN.md — Signing keys admin API (list, rotate) (wave 3)
+- [x] 06-12-PLAN.md — Org admin API: orgs, members, org roles, invitations; org-admin principal (Q1: audience, per-request org:admin re-check, last-admin lockout) (wave 4)
+- [x] 06-13-PLAN.md — Org in the grant: organization parameter, org claims in all token surfaces, refresh re-check, opaque/introspection claims (wave 4)
+- [x] 06-14-PLAN.md — Enterprise OIDC per org: shared completion path, domain-bound email trust, JIT membership (wave 4)
+- [x] 06-15-PLAN.md — org:admin reservation (DCR/CIMD/system tenant), client org policy rules, tenant YAML excludes org objects (wave 4)
+- [x] 06-16-PLAN.md — Console: signing keys page + e2e (wave 4)
+- [x] 06-17-PLAN.md — Org SSO admin API: OIDC/SAML connections (flag, metadata import), DNS-verified domains + routing, org branding (wave 5)
+- [x] 06-18-PLAN.md — SAML login: start, ACS POST, continue GET, replay cache, SP metadata, behind the experimental flag (wave 5)
+- [x] 06-19-PLAN.md — Org switcher + org MFA strictest-wins (wave 5)
+- [x] 06-20-PLAN.md — Invitation acceptance (email template, pages, registration via invite) + daily domain re-check job (wave 5)
+- [x] 06-21-PLAN.md — Console: organizations section (members, invitations, roles, user memberships, client policy) + e2e (wave 5)
+- [x] 06-22-PLAN.md — Identifier-first login with home-realm discovery, allow_local_password policy, enumeration-safe (wave 6)
+- [x] 06-23-PLAN.md — Console: org SSO tabs (connections incl. SAML, domains, branding), e2e runner env + e2e (wave 6)
+- [x] 06-24-PLAN.md — E2E: org switch, invitations, SAML, HRD (+ no-JS) (wave 7)
+- [x] 06-25-PLAN.md — Docs: ORGANIZATIONS, SAML (experimental profile, interop checklist), UPGRADING 0.4 -> 1.0, ARCHITECTURE/OPERATIONS/CONFIG/WEBHOOKS/theme (wave 7)
+- [x] 06-28-PLAN.md — Gap: email-first decision follows the flag-aware routable rule, lock/CAPTCHA page shows the email-first form, org JIT allowed under closed registration for the org's verified domains (wave 8)
+- [x] 06-29-PLAN.md — Gap: admin API per-user organizations + listUsers ?email=, console on them, connection page uses SecretRotation (wave 8)
+- [x] 06-30-PLAN.md — Gap: remove forwarding effective_policy, stale contract comments, Cargo.lock-based single aws-lc check (wave 8)
+- [x] 06-31-PLAN.md — Gap: invitation return-to after sign-in (allowlisted, sealed), sign-in after invitation registration, docs (wave 9)
 - [x] 06-26-PLAN.md — Phase gate: security map (incl. gap-plan tests), plaintext scan, just ci, version 1.0.0-beta.1 + migration pins, requirements; owner checkpoint (push + Q8 tags); all workflows green (wave 10)
-- [ ] 06-27-PLAN.md — Prerelease v1.0.0-beta.1 after owner sign-off (v0.3.0/v0.4.0 tagged first; 1.0.0 ships in Phase 7) (wave 11)
+- [x] 06-27-PLAN.md — **Dropped:** v1.0.0-beta.1 skipped by owner decision 2026-11-27 (Q9 waiver extended to 1.0.0). Original scope: Prerelease v1.0.0-beta.1 after owner sign-off (v0.3.0/v0.4.0 tagged first; 1.0.0 ships in Phase 7) (wave 11)
 
 ### Phase 7: Release 1.0 "Credible for business" (Certification and release)
 **Goal**: AnvilID 1.0 ships as a certified, externally reviewed, stable platform that teams can migrate onto from other systems
@@ -298,32 +298,32 @@ Plans:
 **Plans**: 27 plans in 10 waves (review/SAML gap plans 07-28+ are added once private findings or owner decisions exist)
 
 Plans:
-- [ ] 07-01-PLAN.md — Legacy-hash verifiers (bcrypt, scrypt, Firebase, PBKDF2, SHA-2) with KATs, scoped RustCrypto deny exception; owner checkpoint approves the crypto exception (wave 1)
-- [ ] 07-02-PLAN.md — Import policy (core): stored `$anvil-*` encoding, caps and floors, vendor-format conversion, fuzz target (TDD) (wave 1)
-- [ ] 07-03-PLAN.md — Foundation A: client PAR/agent/native fields, tenant PAR/headless settings, PAR + hash-profile models, audit actions, admin:users:export scope, hasher port, single scope rule (role.rs), console audit keys, TRANSITIONAL converter refusals (wave 1)
-- [ ] 07-04-PLAN.md — Skeletons: PAR/flows/import/export/profile modules and empty routers, CLI `users import|export`, rate-limit classes (wave 1)
-- [ ] 07-05-PLAN.md — Extract the shared ui::flow_driver (guard, CAPTCHA, submit, record, methods) with no UI behaviour change (wave 1)
-- [ ] 07-06-PLAN.md — SECURITY.md, external review scope + brief, threat model; owner checkpoint enables private vulnerability reporting (wave 1)
-- [ ] 07-07-PLAN.md — Docs site skeleton: mdBook, SUMMARY, check script (no tracking, no research, links), docs.yml with owner-dispatched publish, out-of-book links made absolute (wave 1)
-- [ ] 07-08-PLAN.md — Foundation B: storage ports, SQLite 0010 + repos, contract suite (PAR single winner, password CAS), Postgres shims, SQLite upgrade from 0.4 and beta.1; preflight requires 06-26 complete (wave 2)
-- [ ] 07-09-PLAN.md — PasswordDispatcher: caps before hashing (incl. stored Argon2 params), legacy routing in the bounded pool, rehash flag, wiring (wave 2)
-- [ ] 07-10-PLAN.md — Headless flow API v1, browser mode: DTO over flow_driver, origin allow-list + CSRF header + JSON-only layers, flows-v1.json drift test, SPA e2e (wave 2)
-- [ ] 07-11-PLAN.md — Postgres 0008 + repos + .sqlx, upgrade from 0.4 and beta.1 (wave 3)
-- [ ] 07-12-PLAN.md — Client/tenant field exposure (admin API, YAML, DCR, CIMD) with one validation function (agents never skip consent, native eligibility) (wave 3)
-- [ ] 07-13-PLAN.md — PAR (RFC 9126): /par, request_uri consumption at /authorize, require flags, discovery, negative tests (wave 3)
-- [ ] 07-14-PLAN.md — User import service, Firebase hash profiles (sealed signer key), first-login CAS rehash, CLI import, IMPORT-EXPORT docs (wave 3)
-- [ ] 07-15-PLAN.md — User export service: single, bulk stream, GDPR bundle with redaction, no-secrets guarantee, CLI export with opt-in hash flag (wave 3)
-- [ ] 07-16-PLAN.md — Agent consent: agent badge, provenance, incremental step-up (deny keeps grant), en/de catalogs, e2e (wave 4)
-- [ ] 07-17-PLAN.md — Admin API: import, hash profiles, single/bulk/GDPR export with admin:users:export, body-limit branch, docs (wave 4)
-- [ ] 07-18-PLAN.md — Headless native mode: PAR + PKCE + flow token, code as JSON, first-party only, negative tests (wave 4)
-- [ ] 07-19-PLAN.md — Certification package: conformance green with PAR metadata, tag-run evidence retention, setup.sh --public, CERTIFICATION runbook (wave 4)
-- [ ] 07-20-PLAN.md — Console: client PAR/agent/native fields, tenant PAR/origins, users import + export, hash profiles, e2e (wave 5)
-- [ ] 07-21-PLAN.md — Compatibility policy, 1.0 OpenAPI baselines + in-repo breaking-change test, config-version tests, UPGRADING 1.0 (incl. Q8 deferral) (wave 5)
-- [ ] 07-22-PLAN.md — Docs site content: install, integration and migration guides (owner checkpoint picks vendors), SUMMARY, ARCHITECTURE (wave 6)
-- [ ] 07-23-PLAN.md — Phase gate: security map, plaintext scans, just ci, 1.0.0-rc.1 + 1.0 migration pins, ticks (OIDC-23/SEC-08 wait); owner checkpoint (push + rc tag); all workflows green (wave 7)
+- [x] 07-01-PLAN.md — Legacy-hash verifiers (bcrypt, scrypt, Firebase, PBKDF2, SHA-2) with KATs, scoped RustCrypto deny exception; owner checkpoint approves the crypto exception (wave 1)
+- [x] 07-02-PLAN.md — Import policy (core): stored `$anvil-*` encoding, caps and floors, vendor-format conversion, fuzz target (TDD) (wave 1)
+- [x] 07-03-PLAN.md — Foundation A: client PAR/agent/native fields, tenant PAR/headless settings, PAR + hash-profile models, audit actions, admin:users:export scope, hasher port, single scope rule (role.rs), console audit keys, TRANSITIONAL converter refusals (wave 1)
+- [x] 07-04-PLAN.md — Skeletons: PAR/flows/import/export/profile modules and empty routers, CLI `users import|export`, rate-limit classes (wave 1)
+- [x] 07-05-PLAN.md — Extract the shared ui::flow_driver (guard, CAPTCHA, submit, record, methods) with no UI behaviour change (wave 1)
+- [x] 07-06-PLAN.md — SECURITY.md, external review scope + brief, threat model; owner checkpoint enables private vulnerability reporting (wave 1)
+- [x] 07-07-PLAN.md — Docs site skeleton: mdBook, SUMMARY, check script (no tracking, no research, links), docs.yml with owner-dispatched publish, out-of-book links made absolute (wave 1)
+- [x] 07-08-PLAN.md — Foundation B: storage ports, SQLite 0010 + repos, contract suite (PAR single winner, password CAS), Postgres shims, SQLite upgrade from 0.4 and beta.1; preflight requires 06-26 complete (wave 2)
+- [x] 07-09-PLAN.md — PasswordDispatcher: caps before hashing (incl. stored Argon2 params), legacy routing in the bounded pool, rehash flag, wiring (wave 2)
+- [x] 07-10-PLAN.md — Headless flow API v1, browser mode: DTO over flow_driver, origin allow-list + CSRF header + JSON-only layers, flows-v1.json drift test, SPA e2e (wave 2)
+- [x] 07-11-PLAN.md — Postgres 0008 + repos + .sqlx, upgrade from 0.4 and beta.1 (wave 3)
+- [x] 07-12-PLAN.md — Client/tenant field exposure (admin API, YAML, DCR, CIMD) with one validation function (agents never skip consent, native eligibility) (wave 3)
+- [x] 07-13-PLAN.md — PAR (RFC 9126): /par, request_uri consumption at /authorize, require flags, discovery, negative tests (wave 3)
+- [x] 07-14-PLAN.md — User import service, Firebase hash profiles (sealed signer key), first-login CAS rehash, CLI import, IMPORT-EXPORT docs (wave 3)
+- [x] 07-15-PLAN.md — User export service: single, bulk stream, GDPR bundle with redaction, no-secrets guarantee, CLI export with opt-in hash flag (wave 3)
+- [x] 07-16-PLAN.md — Agent consent: agent badge, provenance, incremental step-up (deny keeps grant), en/de catalogs, e2e (wave 4)
+- [x] 07-17-PLAN.md — Admin API: import, hash profiles, single/bulk/GDPR export with admin:users:export, body-limit branch, docs (wave 4)
+- [x] 07-18-PLAN.md — Headless native mode: PAR + PKCE + flow token, code as JSON, first-party only, negative tests (wave 4)
+- [x] 07-19-PLAN.md — Certification package: conformance green with PAR metadata, tag-run evidence retention, setup.sh --public, CERTIFICATION runbook (wave 4)
+- [x] 07-20-PLAN.md — Console: client PAR/agent/native fields, tenant PAR/origins, users import + export, hash profiles, e2e (wave 5)
+- [x] 07-21-PLAN.md — Compatibility policy, 1.0 OpenAPI baselines + in-repo breaking-change test, config-version tests, UPGRADING 1.0 (incl. Q8 deferral) (wave 5)
+- [x] 07-22-PLAN.md — Docs site content: install, integration and migration guides (owner checkpoint picks vendors), SUMMARY, ARCHITECTURE (wave 6)
+- [x] 07-23-PLAN.md — Phase gate: security map, plaintext scans, just ci, 1.0.0-rc.1 + 1.0 migration pins, ticks (OIDC-23/SEC-08 wait); owner checkpoint (push + rc tag); all workflows green (wave 7) — done: tag v1.0.0-rc.1 on ab40031
 - [ ] 07-24-PLAN.md — Owner: OpenID certification on the hosted suite and submission; public status (wave 8)
 - [ ] 07-25-PLAN.md — Owner: external security review commissioned and completed, findings private; triggers review gap plans (wave 8)
-- [ ] 07-26-PLAN.md — Owner: real-IdP SAML interop checklist, SAML flag and chrono decisions, AUTH-07 status (wave 9)
+- [ ] 07-26-PLAN.md — Owner: real-IdP SAML interop checklist, SAML flag and chrono decisions, AUTH-07 status (wave 9) — progress 2026-12-19: Okta checklist run (docs/SAML.md); owner keeps the experimental flag until the external review
 - [x] 07-27-PLAN.md — Release v1.0.0 after owner sign-off: version, pins, ticks OIDC-23/SEC-08, tag, verify, publish Pages (wave 10)
 
 ### Phase 07.1: Operability and UX (rc.4) (INSERTED)
@@ -434,7 +434,7 @@ Plans:
 - [x] 09.1-04-PLAN.md — Admin API + OpenAPI, tenant YAML + JSON Schema, DCR/RFC 7592/CIMD ignore it (negative tests) (wave 2)
 - [x] 09.1-05-PLAN.md — Console checkbox (Advanced → Tokens) + e2e (wave 3)
 - [x] 09.1-06-PLAN.md — Testing guide, quickstarts, ARCHITECTURE; security-map rows for 09.1-04 (wave 3)
-- [ ] 09.1-07-PLAN.md — Gate: 1.1.1 bump, migration pins, UPGRADING/CHANGELOG, full gate, owner checkpoint for push + tag (wave 4)
+- [x] 09.1-07-PLAN.md — Gate: 1.1.1 bump, migration pins, UPGRADING/CHANGELOG, full gate, owner checkpoint for push + tag (wave 4) — done: released as v1.1.1 on f8d4b1d
 
 ## Progress
 
@@ -446,13 +446,14 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 1. Foundations and Spikes (M0) | 8/8 | Complete    | 2026-11-25 |
 | 2. Release 0.1 "First login" | 23/23 | Complete    | 2026-11-25 |
 | 3. Release 0.2 "Secure by default" | 34/34 | Complete    | 2026-11-25 |
-| 4. Release 0.3 "Real-world logins" | 36/37 | In Progress|  |
-| 5. Release 0.4 "Operate it" | 32/33 | In Progress|  |
-| 6. Release 1.0 (Organizations and SSO) | 26/31 | In Progress|  |
-| 7. Release 1.0 (Certification and release) | 5/27 | In Progress|  |
-| 7.1 Operability and UX (rc.4) | 20/21 | Gate green locally, awaiting owner (push + rc.4 tag) |  |
+| 4. Release 0.3 "Real-world logins" | 37/37 | Complete (shipped in 1.0.0; v0.3.0 tag skipped) | 2026-11-28 |
+| 5. Release 0.4 "Operate it" | 33/33 | Complete (shipped in 1.0.0; v0.4.0 tag skipped) | 2026-11-28 |
+| 6. Release 1.0 (Organizations and SSO) | 31/31 | Complete (shipped in 1.0.0; beta.1 skipped) | 2026-11-28 |
+| 7. Release 1.0 (Certification and release) | 24/27 | Complete for 1.0.0 (07-24..07-26 moved to Phase 8) | 2026-11-28 |
+| 7.1 Operability and UX (rc.4) | 21/21 | Complete (v1.0.0-rc.4) | 2026-11-28 |
 | 9. Release 1.1 "Developer experience" | 20/20 | Complete    | 2026-12-11 |
-| 9.1 ID token claims option (1.1.x) | 6/7 | Gate green locally, awaiting owner (push + v1.1.1 tag) |  |
+| 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
+| 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
 
 ---
 *Roadmap created: 2026-11-25*
