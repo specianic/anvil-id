@@ -453,7 +453,7 @@ Plans:
 
 Plans:
 - [ ] 09.2-01-PLAN.md — Env admin client read-only: core 409 refusal (update/rotate/set_secret/delete), AppConfig wiring, YAML export/prune exclusion, negative tests (wave 1)
-- [ ] 09.2-02-PLAN.md — SAML login hint core: `SamlConfig.send_login_hint`, Subject in the AuthnRequest template (emailAddress, escaped, schema order), `IdpStart.login_hint` from `hrd_route`, hint-not-identity test, upgrade tests on both backends (wave 1)
+- [x] 09.2-02-PLAN.md — SAML login hint core: `SamlConfig.send_login_hint`, Subject in the AuthnRequest template (emailAddress, escaped, schema order), `IdpStart.login_hint` from `hrd_route`, hint-not-identity test, upgrade tests on both backends (wave 1)
 - [ ] 09.2-03-PLAN.md — API surfaces with the single OpenAPI regeneration: `ClientView.managed_by` (environment/built_in), `send_login_hint` in the admin DTO, tenant YAML JSON Schema + CONFIG-YAML, ORG-07 security-map rows (wave 2)
 - [ ] 09.2-07-PLAN.md — Docs lead with the console path: OPERATIONS (Admin API clients, env lifecycle 409), CI and testing guides, CERTIFICATION/conformance, setup.sh secret from env (wave 2)
 - [ ] 09.2-04-PLAN.md — Console "Admin API access" page (presets/granular scopes generated from OpenAPI, secret once + curl, rotate, delete, env read-only), e2e (wave 3)
@@ -479,7 +479,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 9. Release 1.1 "Developer experience" | 20/20 | Complete    | 2026-12-11 |
 | 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
 | 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
-| 9.2 Operator UX (1.2.0) | 0/8 | Planned |  |
+| 9.2 Operator UX (1.2.0) | 2/8 | In Progress|  |
 
 ---
 *Roadmap created: 2026-11-25*
