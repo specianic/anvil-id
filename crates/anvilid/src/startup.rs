@@ -224,6 +224,8 @@ pub async fn start(
     app_config.domain_verification_resolvers = cfg.domain_verification_resolvers.clone();
     // Shown to console administrators only (`GET /api/admin/v1/system/info`).
     app_config.server_version = Some(env!("CARGO_PKG_VERSION").to_owned());
+    // The environment admin client is read-only through the admin API (ADM-13).
+    app_config.environment_admin_client_id = cfg.admin_client.as_ref().map(|s| s.id().to_owned());
     let outbound = outbound_client(cfg, &mut app_config)?;
 
     let bootstrap = BootstrapService {

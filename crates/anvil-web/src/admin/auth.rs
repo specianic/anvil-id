@@ -65,7 +65,7 @@ impl AppState {
             storage: self.storage_arc(),
             clock: self.clock_arc(),
             redirect_validator: validate_redirect_uri,
-            environment_client_id: None,
+            environment_client_id: self.config().environment_admin_client_id.clone(),
         }
     }
 

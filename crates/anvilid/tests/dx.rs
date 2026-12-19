@@ -345,6 +345,21 @@ fn admin_client_from_env_reaches_admin_api() {
         "{}",
         server.output()
     );
+    // The environment owns this client: the admin API refuses to delete it (ADM-13), even
+    // with its own admin:write token, and the client keeps working.
+    let resp = http()
+        .delete(format!(
+            "{}/api/admin/v1/tenants/system/clients/ci-admin",
+            server.base()
+        ))
+        .bearer_auth(&at)
+        .send()
+        .expect("admin request");
+    let status = resp.status().as_u16();
+    let body = resp.text().unwrap_or_default();
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("ANVILID_ADMIN_CLIENT_ID"), "{body}");
+    access_token(&server, "ci-admin", &secret);
 }
 
 #[test]

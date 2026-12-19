@@ -70,6 +70,11 @@ pub struct AppConfig {
     /// The binary sets it only when `dev_mailbox` is on, which its configuration refuses outside
     /// development URLs. `None` (default): those routes do not exist (404).
     pub dev_mailbox: Option<Arc<DevMailbox>>,
+    /// The `client_id` of the environment-provisioned admin client (`ANVILID_ADMIN_CLIENT_ID`),
+    /// reconciled by the binary at every start. The admin API (and the declarative configuration
+    /// it applies) refuses to update, rotate or delete that client in the system tenant (409):
+    /// the environment is its source of truth. `None` (default): no such client.
+    pub environment_admin_client_id: Option<String>,
 }
 
 /// Default lifetime of a negative "unknown host" cache entry.
@@ -100,6 +105,7 @@ impl AppConfig {
             domain_verification_resolvers: Vec::new(),
             server_version: None,
             dev_mailbox: None,
+            environment_admin_client_id: None,
         }
     }
 

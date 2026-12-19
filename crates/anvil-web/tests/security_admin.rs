@@ -7,6 +7,7 @@ mod support;
 use std::time::Duration;
 
 use admin_support::*;
+use anvil_core::ports::Clock as _;
 use axum::body::Body;
 use axum::http::{Method, Request, header};
 use serde_json::json;
@@ -396,4 +397,227 @@ async fn admin_api_is_installation_level_only() {
     // Positive control at the root.
     let resp = call(&app, Method::GET, &tenants(), Some(&token), None).await;
     assert_eq!(resp.status, 200);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Environment admin client (ADM-13): read-only through the admin API
+// ---------------------------------------------------------------------------------------------
+
+const ENV_CLIENT: &str = "ci-admin";
+const ENV_SECRET: &str = "env-secret-env-secret-env-secret-env-secret";
+const ENV_REFUSED: &str = "this admin client is managed by the environment \
+     (ANVILID_ADMIN_CLIENT_ID): change its secret there and restart; unset the variables to manage \
+     it here";
+
+async fn env_app() -> TestApp {
+    TestApp::with(|c| {
+        c.rate_limits.enabled = false;
+        c.environment_admin_client_id = Some(ENV_CLIENT.into());
+    })
+    .await
+}
+
+fn bootstrap(app: &TestApp) -> anvil_core::service::bootstrap::BootstrapService {
+    anvil_core::service::bootstrap::BootstrapService {
+        storage: app.storage_arc(),
+        clock: std::sync::Arc::new(anvil_core::clock::SystemClock),
+        kek: app.kek_arc(),
+        hasher: std::sync::Arc::new(
+            anvil_web::adapters::argon2::Argon2Pool::new(
+                argon2::Params::new(256, 1, 1, None).expect("test argon2 params"),
+                1,
+            )
+            .expect("argon2 pool"),
+        ),
+        policy: app.config.password_policy,
+        public_url: app.config.public_url.clone(),
+    }
+}
+
+/// `client_credentials` at the system token endpoint with Basic credentials.
+async fn env_client_token(app: &TestApp, secret: &str) -> support::TestResponse {
+    let raw = format!("{ENV_CLIENT}:{secret}");
+    let req = Request::post("/t/system/token")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(
+            header::AUTHORIZATION,
+            format!("Basic {}", anvil_jose::encoding::b64std(raw.as_bytes())),
+        )
+        .body(Body::from(
+            "grant_type=client_credentials&scope=admin%3Awrite",
+        ))
+        .unwrap();
+    app.send(req).await
+}
+
+fn env_writes(tenant: &str) -> [(Method, String, Option<serde_json::Value>); 3] {
+    let path = format!("{API}/tenants/{tenant}/clients/{ENV_CLIENT}");
+    [
+        (Method::PATCH, path.clone(), Some(json!({"name": "mine"}))),
+        (Method::POST, format!("{path}/secret"), None),
+        (Method::DELETE, path, None),
+    ]
+}
+
+#[tokio::test]
+async fn environment_admin_client_is_read_only_in_the_admin_api() {
+    let app = env_app().await;
+    // Created the way startup creates it.
+    bootstrap(&app)
+        .ensure_automation_client(ENV_CLIENT, &secrecy::SecretString::from(ENV_SECRET))
+        .await
+        .expect("environment client");
+    let system = app.system.as_ref().expect("installed").tenant.id;
+    let before = app
+        .storage()
+        .clients()
+        .get(system, ENV_CLIENT)
+        .await
+        .unwrap()
+        .expect("stored");
+
+    let token = admin_token(&app, "admin:write").await;
+    for (method, path, body) in env_writes("system") {
+        let resp = call(&app, method.clone(), &path, Some(&token), body).await;
+        let problem = assert_problem(&resp, 409);
+        assert_eq!(problem["detail"], ENV_REFUSED, "{method} {path}: {problem}");
+    }
+    // Reading it is fine.
+    let resp = call(
+        &app,
+        Method::GET,
+        &format!("{API}/tenants/system/clients/{ENV_CLIENT}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+
+    // Nothing changed: the stored client is the same and its original secret still works.
+    let after = app
+        .storage()
+        .clients()
+        .get(system, ENV_CLIENT)
+        .await
+        .unwrap()
+        .expect("the environment client survives");
+    assert_eq!(after, before);
+    let resp = env_client_token(&app, ENV_SECRET).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+
+    // The environment client's own token is refused the same way.
+    let own = support::json(&resp)["access_token"]
+        .as_str()
+        .expect("access_token")
+        .to_owned();
+    let resp = call(
+        &app,
+        Method::DELETE,
+        &format!("{API}/tenants/system/clients/{ENV_CLIENT}"),
+        Some(&own),
+        None,
+    )
+    .await;
+    assert_problem(&resp, 409);
+}
+
+#[tokio::test]
+async fn environment_admin_client_marker_only_in_the_system_tenant() {
+    let app = env_app().await;
+    let default = app.default.as_ref().expect("installed").tenant.id;
+    // The same client_id as an ordinary client of an application tenant.
+    let mut client = anvil_core::service::bootstrap::build_automation_client(
+        app.clock().now(),
+        ENV_CLIENT,
+        &secrecy::SecretString::from(ENV_SECRET),
+    );
+    client.scopes = vec!["orders:read".into()];
+    app.storage()
+        .clients()
+        .create(default, &client)
+        .await
+        .expect("client stored");
+    let token = admin_token(&app, "admin:write").await;
+    for (method, path, body) in env_writes("default") {
+        let resp = call(&app, method.clone(), &path, Some(&token), body).await;
+        assert!(
+            resp.status == 200 || resp.status == 204,
+            "{method} {path}: {} {}",
+            resp.status,
+            resp.text()
+        );
+    }
+    assert!(
+        app.storage()
+            .clients()
+            .get(default, ENV_CLIENT)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn console_client_cannot_become_client_credentials() {
+    use anvil_core::service::bootstrap::{CONSOLE_CLIENT_ID, build_console_client};
+    let app = TestApp::new().await;
+    let system = app.system.as_ref().expect("installed").tenant.id;
+    if app
+        .storage()
+        .clients()
+        .get(system, CONSOLE_CLIENT_ID)
+        .await
+        .unwrap()
+        .is_none()
+    {
+        app.storage()
+            .clients()
+            .create(
+                system,
+                &build_console_client(app.clock().now(), &app.config.public_url),
+            )
+            .await
+            .expect("console client");
+    }
+    let before = app
+        .storage()
+        .clients()
+        .get(system, CONSOLE_CLIENT_ID)
+        .await
+        .unwrap()
+        .expect("console client");
+    let token = admin_token(&app, "admin:write").await;
+    let path = format!("{API}/tenants/system/clients/{CONSOLE_CLIENT_ID}");
+    for patch in [
+        json!({"grant_types": ["client_credentials"]}),
+        json!({"grant_types": ["authorization_code", "client_credentials"]}),
+    ] {
+        let resp = call(
+            &app,
+            Method::PATCH,
+            &path,
+            Some(&token),
+            Some(patch.clone()),
+        )
+        .await;
+        assert_field_error(&resp, "grant_types");
+    }
+    // A public client has no secret to rotate into a client_credentials credential.
+    let resp = call(
+        &app,
+        Method::POST,
+        &format!("{path}/secret"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_field_error(&resp, "auth_method");
+    let after = app
+        .storage()
+        .clients()
+        .get(system, CONSOLE_CLIENT_ID)
+        .await
+        .unwrap()
+        .expect("console client");
+    assert_eq!(after, before, "the console client is unchanged");
 }

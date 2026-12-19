@@ -1440,6 +1440,14 @@ id token claims: default off, ID token unchanged|$W/userinfo.rs|id_token_without
 id token claims: userinfo-only attributes never in the ID token|$W/rbac_claims.rs|userinfo_only_attribute_stays_out_of_the_id_token
 id token claims: refreshed ID token follows the narrowed scope|$W/security_refresh.rs|refreshed_id_token_scope_claims_follow_the_narrowed_scope
 id token claims: agents get only consented scope claims|$W/consent_agent.rs|agent_id_token_scope_claims_follow_consent
+admin API clients: environment client read-only (update, rotate, delete refused)|$W/security_admin.rs|environment_admin_client_is_read_only_in_the_admin_api
+admin API clients: environment client read-only (update, rotate, delete refused)|crates/anvilid/tests/dx.rs|admin_client_from_env_reaches_admin_api
+admin API clients: environment client refusal only in the system tenant|$W/security_admin.rs|environment_admin_client_marker_only_in_the_system_tenant
+admin API clients: environment client refusal only in the system tenant|crates/anvil-core/src/service/client.rs|environment_client_id_in_an_application_tenant_is_ordinary
+admin API clients: core refuses writes to the environment client|crates/anvil-core/src/service/client.rs|environment_client_writes_are_refused_in_the_system_tenant
+admin API clients: core refuses writes to the environment client|crates/anvil-core/src/service/client.rs|environment_client_startup_reconcile_still_rotates
+admin API clients: environment client never exported or pruned by a document|crates/anvil-core/src/service/config.rs|environment_client_is_not_exported_and_never_pruned
+admin API clients: console client cannot become a client_credentials client|$W/security_admin.rs|console_client_cannot_become_client_credentials
 EOF
 )
 
