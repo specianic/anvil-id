@@ -1057,28 +1057,9 @@ mod tests {
 
     // --- concurrent first start (OPS-03): this node loses every race ---------------------
 
-    use super::race_fake::RaceFake;
-    use crate::ports::PasswordCheck;
+    use super::race_fake::{NoHasher, RaceFake};
     use std::collections::VecDeque;
     use std::sync::Mutex;
-
-    /// Never reached by install or console reconciliation.
-    struct NoHasher;
-
-    #[async_trait::async_trait]
-    impl PasswordHasher for NoHasher {
-        async fn hash(&self, _password: &str) -> Result<String, CoreError> {
-            Err(CoreError::Internal("race test: no hashing".into()))
-        }
-        async fn verify(
-            &self,
-            _phc: Option<&str>,
-            _password: &str,
-            _profile: Option<&crate::model::HashProfileMaterial>,
-        ) -> Result<PasswordCheck, CoreError> {
-            Err(CoreError::Internal("race test: no hashing".into()))
-        }
-    }
 
     fn race_service(fake: Arc<RaceFake>) -> BootstrapService {
         BootstrapService {
@@ -1495,6 +1476,28 @@ pub(crate) mod race_fake {
         Err(StorageError::Unsupported("race fake"))
     }
 
+    /// Never reached by install or console reconciliation.
+    pub(crate) struct NoHasher;
+
+    #[async_trait::async_trait]
+    impl crate::ports::PasswordHasher for NoHasher {
+        async fn hash(&self, _password: &str) -> Result<String, crate::error::CoreError> {
+            Err(crate::error::CoreError::Internal(
+                "race test: no hashing".into(),
+            ))
+        }
+        async fn verify(
+            &self,
+            _phc: Option<&str>,
+            _password: &str,
+            _profile: Option<&crate::model::HashProfileMaterial>,
+        ) -> Result<crate::ports::PasswordCheck, crate::error::CoreError> {
+            Err(crate::error::CoreError::Internal(
+                "race test: no hashing".into(),
+            ))
+        }
+    }
+
     /// Scripted answers, consumed in order; an exhausted queue answers `None`.
     #[derive(Default)]
     pub(crate) struct RaceFake {
@@ -1505,7 +1508,8 @@ pub(crate) mod race_fake {
         pub client_gets: Mutex<VecDeque<Option<Client>>>,
         /// `clients().create` fails with `Conflict` (a concurrent winner's unique violation).
         pub client_create_conflict: bool,
-        /// When set, `clients()` is a plain in-memory store (create, get, update, set_secret_hash)
+        /// When set, `clients()` is a plain in-memory store (create, get, update, set_secret_hash,
+        /// delete)
         /// instead of the scripted race answers above.
         pub client_store: Option<Mutex<Vec<Client>>>,
         /// `keys().active` answers.
@@ -1710,8 +1714,14 @@ pub(crate) mod race_fake {
             c.updated_at = now;
             Ok(true)
         }
-        async fn delete(&self, _t: TenantId, _client_id: &str) -> Result<bool, StorageError> {
-            unsupported()
+        async fn delete(&self, _t: TenantId, client_id: &str) -> Result<bool, StorageError> {
+            let Some(store) = &self.client_store else {
+                return unsupported();
+            };
+            let mut store = store.lock().unwrap();
+            let before = store.len();
+            store.retain(|c| c.client_id != client_id);
+            Ok(store.len() != before)
         }
         async fn upsert_cimd(
             &self,

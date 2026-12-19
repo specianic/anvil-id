@@ -323,6 +323,9 @@ impl RegistrationService {
             storage: self.storage.clone(),
             clock: self.clock.clone(),
             redirect_validator: self.redirect_validator,
+            // Dynamic registration never reaches the environment admin client (a static
+            // system-tenant client; DCR is disabled in the system tenant).
+            environment_client_id: None,
         }
     }
 

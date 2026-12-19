@@ -139,6 +139,8 @@ pub(crate) fn config_service(
             storage: Arc::clone(&storage),
             clock: Arc::clone(&clock),
             redirect_validator: validate_redirect_uri,
+            // A document never writes the environment admin client (ADM-13).
+            environment_client_id: cfg.admin_client.as_ref().map(|s| s.id().to_owned()),
         },
         connections: ConnectionService {
             storage: Arc::clone(&storage),

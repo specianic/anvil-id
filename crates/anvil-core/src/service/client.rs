@@ -48,6 +48,12 @@ pub type RedirectValidator = fn(&str, ApplicationType) -> Result<(), CoreError>;
 pub const CONSOLE_CLIENT_DELETE_REFUSED: &str =
     "The console client is built in and cannot be deleted";
 
+/// Why [`ClientService`] refuses to update, rotate, set the secret of or delete the
+/// environment-provisioned admin client (409, ADM-13).
+pub const ENVIRONMENT_CLIENT_REFUSED: &str = "this admin client is managed by the environment \
+     (ANVILID_ADMIN_CLIENT_ID): change its secret there and restart; unset the variables to manage \
+     it here";
+
 /// Length of generated `client_id`s (base64url characters, 132 bits).
 pub const CLIENT_ID_LEN: usize = 22;
 
@@ -708,9 +714,36 @@ pub struct ClientService {
     pub storage: Arc<dyn Storage>,
     pub clock: Arc<dyn Clock>,
     pub redirect_validator: RedirectValidator,
+    /// The `client_id` of the environment-provisioned admin client (`admin_client_id`,
+    /// reconciled at every start by `BootstrapService::ensure_automation_client`). Updates,
+    /// secret rotation, secret replacement and deletion of that client in the system tenant are
+    /// refused with `Conflict`([`ENVIRONMENT_CLIENT_REFUSED`]): the environment is its source of
+    /// truth. `None` when no such client is configured.
+    pub environment_client_id: Option<String>,
 }
 
 impl ClientService {
+    /// Refuses a write to the environment admin client ([`Self::environment_client_id`]) of the
+    /// system tenant. The system tenant is resolved through the tenant port and compared by id,
+    /// so a client with the same `client_id` in any other tenant is an ordinary client.
+    async fn refuse_environment_client(
+        &self,
+        tenant: TenantId,
+        client_id: &str,
+    ) -> Result<(), CoreError> {
+        if self.environment_client_id.as_deref() == Some(client_id)
+            && self
+                .storage
+                .tenants()
+                .get_by_slug(SYSTEM_TENANT_SLUG)
+                .await?
+                .is_some_and(|system| system.id == tenant)
+        {
+            return Err(CoreError::Conflict(ENVIRONMENT_CLIENT_REFUSED.to_owned()));
+        }
+        Ok(())
+    }
+
     fn audit(&self) -> AuditService {
         AuditService {
             storage: self.storage.clone(),
@@ -969,6 +1002,7 @@ impl ClientService {
         actor: AuditActor,
         ctx: &RequestContext,
     ) -> Result<Client, CoreError> {
+        self.refuse_environment_client(tenant.id, client_id).await?;
         self.apply_update(
             tenant,
             client_id,
@@ -1173,6 +1207,7 @@ impl ClientService {
         actor: AuditActor,
         ctx: &RequestContext,
     ) -> Result<SecretString, CoreError> {
+        self.refuse_environment_client(tenant, client_id).await?;
         let current = self.get(tenant, client_id).await?;
         if !uses_secret(current.auth_method) {
             return Err(invalid(
@@ -1197,6 +1232,7 @@ impl ClientService {
         actor: AuditActor,
         ctx: &RequestContext,
     ) -> Result<(), CoreError> {
+        self.refuse_environment_client(tenant, client_id).await?;
         let current = self.get(tenant, client_id).await?;
         if !uses_secret(current.auth_method) {
             return Err(invalid(
@@ -1263,6 +1299,7 @@ impl ClientService {
                 CONSOLE_CLIENT_DELETE_REFUSED.to_owned(),
             ));
         }
+        self.refuse_environment_client(tenant, client_id).await?;
         self.remove(tenant, client_id, AuditAction::ClientDeleted, actor, ctx)
             .await
     }
@@ -2063,5 +2100,224 @@ mod tests {
             "initiate_login_uri"
         );
         assert!(validate_client_home_uris(&ClientOptions::default(), false).is_ok());
+    }
+
+    // --- environment admin client (ADM-13) ---------------------------------------------------
+
+    mod environment_client {
+        use super::*;
+        use crate::model::{PublicUrl, RegistrationMode};
+        use crate::policy::PasswordPolicy;
+        use crate::service::bootstrap::race_fake::{NoHasher, RaceFake};
+        use crate::service::bootstrap::{AutomationOutcome, BootstrapService};
+        use anvil_jose::Kek;
+
+        const ENV_ID: &str = "ci-admin";
+
+        fn tenant(slug: &str) -> Tenant {
+            Tenant {
+                id: TenantId::new_v7(),
+                slug: slug.to_owned(),
+                display_name: slug.to_owned(),
+                host: None,
+                settings: TenantSettings {
+                    registration: RegistrationMode::Disabled,
+                    ..TenantSettings::default()
+                },
+                created_at: time::OffsetDateTime::UNIX_EPOCH,
+            }
+        }
+
+        fn secret(c: char) -> SecretString {
+            SecretString::from(c.to_string().repeat(40))
+        }
+
+        struct Fixture {
+            fake: Arc<RaceFake>,
+            system: Tenant,
+            bootstrap: BootstrapService,
+        }
+
+        /// A system tenant holding the environment client `ENV_ID`, created the way startup
+        /// creates it.
+        async fn fixture() -> Fixture {
+            let system = tenant(SYSTEM_TENANT_SLUG);
+            let fake = Arc::new(RaceFake::with_client_store(system.clone()));
+            let bootstrap = BootstrapService {
+                storage: fake.clone(),
+                clock: Arc::new(crate::clock::SystemClock),
+                kek: Arc::new(Kek::generate()),
+                hasher: Arc::new(NoHasher),
+                policy: PasswordPolicy::default(),
+                public_url: PublicUrl::parse("https://id.example/").unwrap(),
+            };
+            let outcome = bootstrap
+                .ensure_automation_client(ENV_ID, &secret('a'))
+                .await
+                .unwrap();
+            assert_eq!(outcome, AutomationOutcome::Created);
+            Fixture {
+                fake,
+                system,
+                bootstrap,
+            }
+        }
+
+        fn service(fake: &Arc<RaceFake>, env: Option<&str>) -> ClientService {
+            ClientService {
+                storage: fake.clone(),
+                clock: Arc::new(crate::clock::SystemClock),
+                redirect_validator: test_validator,
+                environment_client_id: env.map(str::to_owned),
+            }
+        }
+
+        fn rename() -> ClientPatch {
+            ClientPatch {
+                name: Some("Renamed".into()),
+                ..ClientPatch::default()
+            }
+        }
+
+        fn assert_refused<T: std::fmt::Debug>(r: Result<T, CoreError>) {
+            match r {
+                Err(CoreError::Conflict(m)) => assert_eq!(m, ENVIRONMENT_CLIENT_REFUSED),
+                other => panic!("expected the environment-client conflict, got {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn environment_client_writes_are_refused_in_the_system_tenant() {
+            let f = fixture().await;
+            let svc = service(&f.fake, Some(ENV_ID));
+            let before = f.fake.stored_client(ENV_ID).unwrap();
+            let audits = f.fake.audit_count();
+            let actor = AuditActor::admin("admin-1");
+            let ctx = RequestContext::system();
+
+            assert_refused(
+                svc.update(
+                    &f.system,
+                    ENV_ID,
+                    rename(),
+                    ClientOptionsPatch::default(),
+                    actor.clone(),
+                    &ctx,
+                )
+                .await,
+            );
+            assert_refused(
+                svc.rotate_secret(f.system.id, ENV_ID, actor.clone(), &ctx)
+                    .await,
+            );
+            assert_refused(
+                svc.set_secret(f.system.id, ENV_ID, secret('z'), actor.clone(), &ctx)
+                    .await,
+            );
+            assert_refused(svc.delete(f.system.id, ENV_ID, actor.clone(), &ctx).await);
+
+            assert_eq!(
+                f.fake.stored_client(ENV_ID).unwrap(),
+                before,
+                "nothing written"
+            );
+            assert_eq!(f.fake.audit_count(), audits, "no audit event");
+        }
+
+        #[tokio::test]
+        async fn environment_client_id_in_an_application_tenant_is_ordinary() {
+            let f = fixture().await;
+            let app = tenant("acme");
+            let svc = service(&f.fake, Some(ENV_ID));
+            let actor = AuditActor::admin("admin-1");
+            let ctx = RequestContext::system();
+            let updated = svc
+                .update(
+                    &app,
+                    ENV_ID,
+                    rename(),
+                    ClientOptionsPatch::default(),
+                    actor.clone(),
+                    &ctx,
+                )
+                .await
+                .unwrap();
+            assert_eq!(updated.name, "Renamed");
+            svc.rotate_secret(app.id, ENV_ID, actor.clone(), &ctx)
+                .await
+                .unwrap();
+            svc.set_secret(app.id, ENV_ID, secret('z'), actor.clone(), &ctx)
+                .await
+                .unwrap();
+            svc.delete(app.id, ENV_ID, actor.clone(), &ctx)
+                .await
+                .unwrap();
+            assert!(f.fake.stored_client(ENV_ID).is_none());
+        }
+
+        #[tokio::test]
+        async fn environment_client_unset_keeps_system_client_writes() {
+            let f = fixture().await;
+            let svc = service(&f.fake, None);
+            let actor = AuditActor::admin("admin-1");
+            let ctx = RequestContext::system();
+            svc.update(
+                &f.system,
+                ENV_ID,
+                rename(),
+                ClientOptionsPatch::default(),
+                actor.clone(),
+                &ctx,
+            )
+            .await
+            .unwrap();
+            svc.rotate_secret(f.system.id, ENV_ID, actor.clone(), &ctx)
+                .await
+                .unwrap();
+            svc.delete(f.system.id, ENV_ID, actor.clone(), &ctx)
+                .await
+                .unwrap();
+            assert!(f.fake.stored_client(ENV_ID).is_none());
+        }
+
+        #[tokio::test]
+        async fn environment_client_other_ids_are_not_refused() {
+            let f = fixture().await;
+            let svc = service(&f.fake, Some("another-id"));
+            svc.rotate_secret(
+                f.system.id,
+                ENV_ID,
+                AuditActor::admin("admin-1"),
+                &RequestContext::system(),
+            )
+            .await
+            .unwrap();
+        }
+
+        #[tokio::test]
+        async fn environment_client_startup_reconcile_still_rotates() {
+            let f = fixture().await;
+            let svc = service(&f.fake, Some(ENV_ID));
+            assert_refused(
+                svc.rotate_secret(
+                    f.system.id,
+                    ENV_ID,
+                    AuditActor::admin("admin-1"),
+                    &RequestContext::system(),
+                )
+                .await,
+            );
+            let new = secret('b');
+            let outcome = f
+                .bootstrap
+                .ensure_automation_client(ENV_ID, &new)
+                .await
+                .unwrap();
+            assert_eq!(outcome, AutomationOutcome::Rotated);
+            assert_eq!(
+                f.fake.stored_client(ENV_ID).unwrap().secret_hash,
+                Some(SecretHash(secret_hash(new.expose_secret())))
+            );
+        }
     }
 }

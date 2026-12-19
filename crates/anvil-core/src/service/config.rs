@@ -1411,6 +1411,10 @@ pub struct StoredConfig {
     /// connections are in `roles` and `connections`, `org_id = Some`). Empty for the system
     /// tenant.
     pub orgs: Vec<StoredOrg>,
+    /// The environment admin client's `client_id` (`ClientService::environment_client_id`):
+    /// in the system tenant it is owned by startup reconciliation, like the console client, so
+    /// it is never exported, created, updated or pruned by a document.
+    pub environment_client_id: Option<String>,
 }
 
 /// One stored organization as the export needs it.
@@ -1543,10 +1547,16 @@ fn role_section(r: &Role) -> RoleSection {
 }
 
 /// Whether a client belongs in the document: static clients only, and never the system tenant's
-/// console client (owned by bootstrap reconciliation).
-fn is_exported_client(tenant: &Tenant, c: &Client) -> bool {
+/// console client or environment admin client (both owned by bootstrap reconciliation).
+fn is_exported_client(tenant: &Tenant, environment_client_id: Option<&str>, c: &Client) -> bool {
     c.registration_source == ClientSource::Static
-        && !(is_system(tenant) && c.client_id == CONSOLE_CLIENT_ID)
+        && !(is_system(tenant) && is_installation_client(environment_client_id, &c.client_id))
+}
+
+/// Whether `client_id` is reconciled by the installation in the system tenant: the console
+/// client, or the environment admin client when one is configured.
+fn is_installation_client(environment_client_id: Option<&str>, client_id: &str) -> bool {
+    client_id == CONSOLE_CLIENT_ID || environment_client_id == Some(client_id)
 }
 
 /// The exported logo of a branding record: `{sha256, content_type}`, or absent when none.
@@ -1621,7 +1631,7 @@ impl StoredConfig {
         let mut clients: Vec<ClientSection> = self
             .clients
             .iter()
-            .filter(|c| is_exported_client(t, c))
+            .filter(|c| is_exported_client(t, self.environment_client_id.as_deref(), c))
             .map(client_section)
             .collect();
         clients.sort_by(|a, b| a.client_id.cmp(&b.client_id));
@@ -1707,13 +1717,15 @@ impl StoredConfig {
         Some(orgs)
     }
 
-    /// Whether `client_id` is a client the document never manages (dynamic, CIMD, console).
+    /// Whether `client_id` is a client the document never manages (dynamic, CIMD, console,
+    /// environment admin client).
     fn is_runtime_client(&self, client_id: &str) -> bool {
-        (is_system(&self.tenant) && client_id == CONSOLE_CLIENT_ID)
+        let env = self.environment_client_id.as_deref();
+        (is_system(&self.tenant) && is_installation_client(env, client_id))
             || self
                 .clients
                 .iter()
-                .any(|c| c.client_id == client_id && !is_exported_client(&self.tenant, c))
+                .any(|c| c.client_id == client_id && !is_exported_client(&self.tenant, env, c))
     }
 }
 
@@ -1765,7 +1777,17 @@ fn check_against_stored(
         let Some(stored) = cur.clients.iter().find(|s| s.client_id == c.client_id) else {
             continue;
         };
-        if !is_exported_client(&cur.tenant, stored) {
+        if is_system(&cur.tenant)
+            && cur.environment_client_id.as_deref() == Some(c.client_id.as_str())
+        {
+            issues.push(
+                format!("{p}.client_id"),
+                "the environment admin client (ANVILID_ADMIN_CLIENT_ID) is managed by the \
+                 installation and is not part of the document",
+            );
+            continue;
+        }
+        if !is_exported_client(&cur.tenant, cur.environment_client_id.as_deref(), stored) {
             issues.push(
                 format!("{p}.client_id"),
                 "belongs to a dynamically registered or metadata-document client",
@@ -2173,7 +2195,11 @@ impl ConfigService {
         if let Some(b) = self.branding.get(tenant.id, &BrandingScope::Tenant).await? {
             branding.push((None, b));
         }
-        for c in clients.iter().filter(|c| is_exported_client(&tenant, c)) {
+        let env = self.clients.environment_client_id.as_deref();
+        for c in clients
+            .iter()
+            .filter(|c| is_exported_client(&tenant, env, c))
+        {
             let scope = BrandingScope::Client(c.client_id.clone());
             if let Some(b) = self.branding.get(tenant.id, &scope).await? {
                 branding.push((Some(c.client_id.clone()), b));
@@ -2219,6 +2245,7 @@ impl ConfigService {
             clients,
             branding,
             tenant,
+            environment_client_id: self.clients.environment_client_id.clone(),
         })
     }
 
@@ -3998,6 +4025,7 @@ mod tests {
             }),
             webhooks: vec![hook],
             tenant: t,
+            environment_client_id: None,
             orgs: vec![],
         }
     }
@@ -4134,6 +4162,62 @@ mod tests {
         assert_eq!(d.tenant.settings.cimd.policy, CimdPolicy::Disabled);
         assert!(s.is_runtime_client(CONSOLE_CLIENT_ID));
         validate_document(&d, &validators()).unwrap();
+    }
+
+    #[test]
+    fn environment_client_is_not_exported_and_never_pruned() {
+        let t = stored_tenant(SYSTEM_TENANT_SLUG);
+        let clients = vec![
+            stored_client(&t, CONSOLE_CLIENT_ID, ClientSource::Static),
+            stored_client(&t, "ci-admin", ClientSource::Static),
+            stored_client(&t, "automation", ClientSource::Static),
+        ];
+        let mut s = stored(t, clients);
+        s.environment_client_id = Some("ci-admin".into());
+        let d = s.document();
+        let ids: Vec<&str> = d.clients.iter().map(|c| c.client_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["automation"],
+            "the environment client is not exported"
+        );
+        assert!(s.is_runtime_client("ci-admin"));
+
+        // A document without any client: prune deletes `automation`, never the env client.
+        let mut empty = d.clone();
+        empty.clients.clear();
+        let current = s.document();
+        let p = plan_excluding(&current, &empty, &never_equal, &|id| {
+            s.is_runtime_client(id)
+        });
+        let deleted: Vec<&str> = p.deletes.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(deleted, ["automation"]);
+
+        // A document naming the env client is refused, not planned as a create or update.
+        let mut named = d.clone();
+        let mut env = named.clients[0].clone();
+        env.client_id = "ci-admin".into();
+        named.clients.push(env);
+        let p = plan_excluding(&current, &named, &never_equal, &|id| {
+            s.is_runtime_client(id)
+        });
+        assert!(p.creates.iter().all(|c| c.key != "ci-admin"), "{p:?}");
+        let got: Vec<String> =
+            check_against_stored(Some(&s), &named, true, false, &Kek::generate())
+                .into_iter()
+                .map(|i| i.path)
+                .collect();
+        assert!(got.iter().any(|p| p == "clients[1].client_id"), "{got:?}");
+
+        // Without an environment client the same id is an ordinary exported client.
+        s.environment_client_id = None;
+        let ids: Vec<String> = s
+            .document()
+            .clients
+            .into_iter()
+            .map(|c| c.client_id)
+            .collect();
+        assert_eq!(ids, ["automation", "ci-admin"]);
     }
 
     #[test]

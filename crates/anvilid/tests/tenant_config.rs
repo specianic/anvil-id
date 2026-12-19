@@ -197,6 +197,7 @@ async fn configure(a: &Instance) -> String {
         storage: storage.clone(),
         clock: a.clock(),
         redirect_validator: anvil_core::oauth::redirect::validate_redirect_uri,
+        environment_client_id: None,
     };
     let web = clients
         .create(

@@ -116,6 +116,7 @@ fn clients(app: &TestApp) -> ClientService {
         storage: app.storage_arc(),
         clock: clock(app),
         redirect_validator: validate_redirect_uri,
+        environment_client_id: None,
     }
 }
 

@@ -286,6 +286,7 @@ async fn headless_native_refused_via_cimd() {
             app.clock(),
         ))),
         redirect_validator: anvil_core::oauth::redirect::validate_redirect_uri,
+        environment_client_id: None,
     };
     let err = clients
         .update(
@@ -436,6 +437,7 @@ async fn id_token_scope_claims_ignored_via_cimd() {
             app.clock(),
         ))),
         redirect_validator: anvil_core::oauth::redirect::validate_redirect_uri,
+        environment_client_id: None,
     };
     let err = clients
         .update(
