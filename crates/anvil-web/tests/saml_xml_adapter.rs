@@ -443,6 +443,7 @@ fn encode_redirect_round_trips_through_inflate() {
             issue_instant: now(),
             name_id_format: anvil_core::model::NameIdFormat::EmailAddress,
             force_authn: false,
+            subject_hint: None,
         });
     let encoded = SamlXmlAdapter.encode_redirect(&request).expect("encode");
     // Standard base64 (not URL-safe, not URL-encoded: the caller does that).

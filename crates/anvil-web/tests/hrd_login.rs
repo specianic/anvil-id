@@ -251,6 +251,11 @@ fn assert_password_step(resp: &TestResponse, email: &str) {
 
 /// An app with the SAML flag `flag`, the org with [`DOMAIN`] verified and a SAML connection.
 async fn saml_fixture(flag: bool) -> (TestApp, OrgDomain, Connection) {
+    saml_fixture_with(flag, false).await
+}
+
+/// [`saml_fixture`] with the connection's `send_login_hint` (ORG-07).
+async fn saml_fixture_with(flag: bool, send_login_hint: bool) -> (TestApp, OrgDomain, Connection) {
     let app = TestApp::with(|c| {
         c.outbound = OutboundPolicy::loopback_dev();
         c.rate_limits.auth = RateQuota::per_minute(6000, 1000);
@@ -280,6 +285,7 @@ async fn saml_fixture(flag: bool) -> (TestApp, OrgDomain, Connection) {
                         ..SamlAttributeMapping::default()
                     },
                     metadata_url: None,
+                    send_login_hint,
                 }),
                 secret_enc: None,
                 trust_email_verified: false,
@@ -320,6 +326,49 @@ async fn authorize_login(app: &TestApp, org: OrgClientPolicy, extra: &[(&str, &s
     let login = to_path(app, &location(&resp));
     assert!(login.starts_with("/ui/login?request="), "{login}");
     login
+}
+
+/// The inflated AuthnRequest of a 303 to the SAML IdP.
+fn saml_request_xml(resp: &TestResponse) -> String {
+    use std::io::Read as _;
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    let loc = url::Url::parse(&location(resp)).expect("IdP URL");
+    assert_eq!(loc.host_str(), Some("idp.example.test"), "{loc}");
+    let request = loc
+        .query_pairs()
+        .find(|(k, _)| k == "SAMLRequest")
+        .map(|(_, v)| v.into_owned())
+        .expect("SAMLRequest");
+    let raw = anvil_jose::encoding::b64std_decode(&request).expect("base64 SAMLRequest");
+    let mut xml = String::new();
+    flate2::read::DeflateDecoder::new(raw.as_slice())
+        .read_to_string(&mut xml)
+        .expect("raw DEFLATE");
+    xml
+}
+
+/// The NameID of the AuthnRequest `<saml:Subject>` (ORG-07 login hint), `None` without one.
+/// A present Subject must be the emailAddress shape between Issuer and NameIDPolicy.
+fn saml_subject(resp: &TestResponse) -> Option<String> {
+    let xml = saml_request_xml(resp);
+    assert!(!xml.contains("SubjectConfirmation"), "{xml}");
+    let open = r#"<saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">"#;
+    let Some(at) = xml.find(open) else {
+        assert!(!xml.contains("Subject"), "unexpected Subject shape: {xml}");
+        return None;
+    };
+    assert_eq!(xml.matches("<saml:Subject>").count(), 1, "{xml}");
+    assert!(xml.find("</saml:Issuer>").expect("issuer") < at, "{xml}");
+    assert!(
+        at < xml.find("<samlp:NameIDPolicy").expect("policy"),
+        "{xml}"
+    );
+    let start = at + open.len();
+    let end = xml[start..]
+        .find("</saml:NameID></saml:Subject>")
+        .expect("Subject end")
+        + start;
+    Some(xml[start..end].to_owned())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1193,4 +1242,120 @@ async fn captcha_page_in_routed_tenant_shows_email_first_form() {
     )
     .await;
     signed_in(&resp);
+}
+
+// ---------------------------------------------------------------------------------------------
+// SAML login hint (ORG-07)
+// ---------------------------------------------------------------------------------------------
+
+/// Another user on the routed domain.
+const CAROL: &str = "carol@acme-corp.com";
+
+#[tokio::test]
+async fn saml_login_hint_sent_on_email_first_direct_route() {
+    let (app, claim, conn) = saml_fixture_with(true, true).await;
+    route(&app, &claim, &conn, false).await;
+    // The entered address is routed and sent normalized.
+    let resp = identify(&app, " Alice@ACME-corp.com ").await;
+    assert_eq!(saml_subject(&resp).as_deref(), Some(ALICE));
+}
+
+#[tokio::test]
+async fn saml_login_hint_sent_from_sso_choice_page() {
+    let (app, claim, conn) = saml_fixture_with(true, true).await;
+    route(&app, &claim, &conn, true).await;
+    let choice = identify(&app, ALICE).await;
+    assert_eq!(choice.status, 200, "{}", choice.text());
+    let resp = post_form_id(&app, &choice, "login-sso-form", &[("choice", "sso")]).await;
+    assert_eq!(saml_subject(&resp).as_deref(), Some(ALICE));
+}
+
+#[tokio::test]
+async fn saml_login_hint_sent_for_routed_oidc_login_hint() {
+    let (app, claim, conn) = saml_fixture_with(true, true).await;
+    route(&app, &claim, &conn, false).await;
+    let login = authorize_login(
+        &app,
+        OrgClientPolicy::Off,
+        &[("login_hint", " Alice@Acme-Corp.com ")],
+    )
+    .await;
+    let resp = app.get(&login).await;
+    assert_eq!(saml_subject(&resp).as_deref(), Some(ALICE));
+}
+
+#[tokio::test]
+async fn saml_login_hint_follows_change_to_new_address() {
+    let (app, claim, conn) = saml_fixture_with(true, true).await;
+    route(&app, &claim, &conn, true).await;
+    let choice = identify(&app, ALICE).await;
+    assert_eq!(choice.status, 200, "{}", choice.text());
+    let back = post_form_id(
+        &app,
+        &choice,
+        "login-change-email-form",
+        &[("choice", "change")],
+    )
+    .await;
+    assert_eq!(form_id(&back.html()), "login-identify-form");
+    let choice = post_page(&app, &back, &[("identifier", CAROL)]).await;
+    assert_eq!(choice.status, 200, "{}", choice.text());
+    let resp = post_form_id(&app, &choice, "login-sso-form", &[("choice", "sso")]).await;
+    assert_eq!(
+        saml_subject(&resp).as_deref(),
+        Some(CAROL),
+        "never the stale address"
+    );
+}
+
+#[tokio::test]
+async fn saml_login_hint_not_sent_on_organization_or_button_route() {
+    let (app, _claim, conn) = saml_fixture_with(true, true).await;
+    // organization=<org> with its single connection: no address was entered.
+    let login = authorize_login(&app, OrgClientPolicy::Optional, &[("organization", "acme")]).await;
+    let resp = app.get(&login).await;
+    assert_eq!(saml_subject(&resp), None);
+
+    // The SAML button (start route by slug) from the combined form: no address either, even
+    // after one was typed into another flow.
+    app.clear_cookies();
+    let page = login_page(&app).await;
+    assert_eq!(form_id(&page.html()), "login", "{}", page.text());
+    let html = page.html();
+    let action = form_action(&app, &html);
+    let flow = url::Url::parse(&format!("https://op.test{action}"))
+        .expect("form action")
+        .query_pairs()
+        .find(|(k, _)| k == "flow")
+        .map(|(_, v)| v.into_owned())
+        .expect("flow");
+    let resp = app
+        .post_form(
+            &format!("/ui/login/saml/{}/start?flow={flow}", conn.slug),
+            &[("csrf_token", &csrf_from(&html))],
+        )
+        .await;
+    assert_eq!(saml_subject(&resp), None);
+}
+
+#[tokio::test]
+async fn saml_login_hint_off_sends_no_subject_anywhere() {
+    let (app, claim, conn) = saml_fixture(true).await;
+    route(&app, &claim, &conn, false).await;
+    assert_eq!(saml_subject(&identify(&app, ALICE).await), None);
+
+    app.clear_cookies();
+    let login = authorize_login(&app, OrgClientPolicy::Off, &[("login_hint", ALICE)]).await;
+    assert_eq!(saml_subject(&app.get(&login).await), None);
+
+    app.clear_cookies();
+    route(&app, &claim, &conn, true).await;
+    let choice = identify(&app, ALICE).await;
+    assert_eq!(choice.status, 200, "{}", choice.text());
+    let resp = post_form_id(&app, &choice, "login-sso-form", &[("choice", "sso")]).await;
+    assert_eq!(saml_subject(&resp), None);
+
+    app.clear_cookies();
+    let login = authorize_login(&app, OrgClientPolicy::Optional, &[("organization", "acme")]).await;
+    assert_eq!(saml_subject(&app.get(&login).await), None);
 }

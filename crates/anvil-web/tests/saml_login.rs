@@ -110,6 +110,17 @@ async fn add_saml_connection(
     slug: &str,
     key: &IdpKey,
 ) -> Connection {
+    add_saml_connection_with(app, org, slug, key, false).await
+}
+
+/// [`add_saml_connection`] with `send_login_hint`.
+async fn add_saml_connection_with(
+    app: &TestApp,
+    org: Option<OrgId>,
+    slug: &str,
+    key: &IdpKey,
+    send_login_hint: bool,
+) -> Connection {
     app.storage()
         .connections()
         .create(
@@ -131,6 +142,7 @@ async fn add_saml_connection(
                         name: None,
                     },
                     metadata_url: None,
+                    send_login_hint,
                 }),
                 secret_enc: None,
                 trust_email_verified: false,
@@ -407,6 +419,120 @@ async fn send_to(router: &Router, mut req: Request<Body>) -> TestResponse {
 // ---------------------------------------------------------------------------------------------
 // Happy paths
 // ---------------------------------------------------------------------------------------------
+
+/// ORG-07: the login hint is advisory. With `send_login_hint` on, the routed address goes into
+/// the AuthnRequest Subject; the IdP then asserts a different user, and the response is handled
+/// exactly as without a hint: the signed-in identity comes from the verified assertion only.
+#[tokio::test]
+async fn saml_login_hint_is_not_identity() {
+    // A routable domain (`*.example` is reserved and never routes).
+    const HRD_DOMAIN: &str = "acme-corp.com";
+    const ALICE: &str = "alice@acme-corp.com";
+    const BOB: &str = "bob@acme-corp.com";
+    const BOB_SUBJECT: &str = "00u-bob-91c2";
+    let app = app_with(true).await;
+    let key = IdpKey::rsa();
+    let org = create_org(&app, "acme", &[]).await;
+    let claim = verify_domain(&app, &org, HRD_DOMAIN).await;
+    let conn = add_saml_connection_with(&app, Some(org.id), SLUG, &key, true).await;
+    app.storage()
+        .organizations()
+        .update_domain(
+            tenant(&app).id,
+            claim.id,
+            &anvil_core::model::OrgDomainUpdate {
+                connection_id: Some(Some(conn.id)),
+                routing: Some(true),
+                allow_local_password: Some(false),
+            },
+            app.clock().now(),
+        )
+        .await
+        .expect("update domain")
+        .expect("domain exists");
+
+    // Email-first: the routed address goes straight to the IdP, carried as the Subject.
+    let page = app.get("/ui/login").await;
+    assert_eq!(page.status, 200, "{}", page.text());
+    let (flow, csrf) = page_flow(&app, &page.html());
+    let resp = app
+        .post_form(
+            &format!("/ui/login/identify?flow={flow}"),
+            &[("csrf_token", &csrf), ("identifier", ALICE)],
+        )
+        .await;
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    let location = url::Url::parse(&location(&resp)).expect("IdP URL");
+    let param = |n: &str| {
+        location
+            .query_pairs()
+            .find(|(k, _)| k == n)
+            .map(|(_, v)| v.into_owned())
+    };
+    let request_xml = inflate(&param("SAMLRequest").expect("SAMLRequest"));
+    assert!(
+        request_xml.contains(&format!(
+            "<saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\">{ALICE}</saml:NameID></saml:Subject>"
+        )),
+        "{request_xml}"
+    );
+    let id_start = request_xml.find(" ID=\"").expect("request ID") + 5;
+    let id_end = request_xml[id_start..].find('"').expect("quoted") + id_start;
+    let started = Started {
+        relay: param("RelayState").expect("RelayState"),
+        request_id: request_xml[id_start..id_end].to_owned(),
+        request_xml: request_xml.clone(),
+        location: location.clone(),
+    };
+    // The hint is not kept anywhere the response is checked against.
+    let pending = flow_state(&app, started.flow_id()).await;
+    let pending: serde_json::Value = serde_json::from_str(&pending).expect("flow state JSON");
+    let saml = find_key(&pending, "saml").expect("SamlPending in the flow");
+    assert!(
+        !saml.to_string().contains(ALICE),
+        "SamlPending holds no hint: {saml}"
+    );
+
+    // The IdP asserts bob, not the hinted alice.
+    let mut o = response_for(&app, &started, SLUG);
+    o.name_id = BOB_SUBJECT.into();
+    o.attributes = vec![
+        ("mail".into(), None, vec![BOB.into()]),
+        ("givenName".into(), None, vec!["Bob".into()]),
+        ("sn".into(), None, vec!["Builder".into()]),
+    ];
+    let resp = post_acs(&app, SLUG, Some(&encode(&key, &o)), Some(&started.relay)).await;
+    assert_eq!(resp.status, 303, "acs: {}", resp.text());
+    let resp = app.follow(&resp).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert!(
+        message_keys(&resp.html()).contains(&"login.signed_in".to_owned()),
+        "{}",
+        resp.text()
+    );
+    let bob = user(&app, BOB).await.expect("JIT user from the assertion");
+    assert_eq!(session(&app).await.expect("session").user_id, bob.id);
+    assert!(
+        user(&app, ALICE).await.is_none(),
+        "the hint creates no user"
+    );
+    let l = links(&app, &bob).await;
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].subject, BOB_SUBJECT);
+    assert!(saml_failures(&app).await.is_empty());
+}
+
+/// The first value under `key` anywhere in `v`.
+fn find_key(v: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
+    match v {
+        serde_json::Value::Object(m) => m
+            .get(key)
+            .cloned()
+            .or_else(|| m.values().find_map(|x| find_key(x, key))),
+        serde_json::Value::Array(a) => a.iter().find_map(|x| find_key(x, key)),
+        _ => None,
+    }
+}
 
 #[tokio::test]
 async fn saml_login_happy_path_jit_creates_user_link_membership() {
@@ -1182,7 +1308,7 @@ async fn saml_routes_404_when_flag_off() {
         cookie_token: None,
         csrf_token: &csrf,
     };
-    disabled(svc.start(&cx, &binding, SLUG).await.map(|_| ()));
+    disabled(svc.start(&cx, &binding, SLUG, None).await.map(|_| ()));
     disabled(
         svc.acs(&cx, SLUG, Some("PHgvPg=="), Some(&relay))
             .await

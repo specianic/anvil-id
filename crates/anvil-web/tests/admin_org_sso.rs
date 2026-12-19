@@ -129,6 +129,7 @@ async fn stored_saml(
                     name_id_format: NameIdFormat::Persistent,
                     attributes: SamlAttributeMapping::default(),
                     metadata_url: None,
+                    send_login_hint: false,
                 }),
                 secret_enc: None,
                 trust_email_verified: false,

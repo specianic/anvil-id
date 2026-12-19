@@ -545,6 +545,10 @@ pub struct IdpStart {
     pub slug: String,
     /// A SAML connection ([`SamlService::start`]); otherwise OIDC ([`UpstreamService::start`]).
     pub saml: bool,
+    /// The normalized email home-realm discovery routed (set only by `hrd_route`, never read
+    /// back from the stored flow state). SAML sends it as the AuthnRequest Subject when the
+    /// connection opted in; the OIDC start ignores it.
+    pub login_hint: Option<String>,
 }
 
 impl IdpStart {
@@ -552,6 +556,7 @@ impl IdpStart {
         Self {
             slug: conn.slug.clone(),
             saml: conn.kind() == ConnectionKind::Saml,
+            login_hint: None,
         }
     }
 }
@@ -588,7 +593,8 @@ pub async fn start_idp(
     current: Option<&BrowserSession>,
 ) -> Result<StartResult, CoreError> {
     if idp.saml {
-        saml.start(cx, binding, &idp.slug).await
+        saml.start(cx, binding, &idp.slug, idp.login_hint.as_deref())
+            .await
     } else {
         upstream.start(cx, binding, &idp.slug, current).await
     }
@@ -1064,7 +1070,10 @@ impl FlowService {
                     connection_id: conn.id,
                     allow_local_password: claim.allow_local_password,
                 },
-                Some(IdpStart::of(&conn)),
+                Some(IdpStart {
+                    login_hint: Some(email.to_owned()),
+                    ..IdpStart::of(&conn)
+                }),
             )),
             _ => Ok((HrdRoute::Local, None)),
         }

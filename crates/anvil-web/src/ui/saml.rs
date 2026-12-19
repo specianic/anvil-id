@@ -187,7 +187,8 @@ async fn start(
         rp: &rp,
         ctx: &ctx,
     };
-    let result = with_service!(state, |svc| svc.start(&cx, &binding, &slug).await);
+    // The SAML button names the connection, not an address: no login hint (Subject).
+    let result = with_service!(state, |svc| svc.start(&cx, &binding, &slug, None).await);
     match result {
         Ok(StartResult::Redirect(r)) => {
             let jar = CookieJar::new().add(

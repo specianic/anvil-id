@@ -328,11 +328,17 @@ impl SamlService<'_> {
     /// Starts a SAML sign-in with connection `slug` from the login flow `binding` names.
     /// Errors: `FeatureDisabled` (flag off), `Forbidden` (binding), `NotFound` (no enabled SAML
     /// connection `slug`), `InvalidRequest` (past the identify step, or changed concurrently).
+    /// `login_hint` is the email home-realm discovery routed ([`IdpStart::login_hint`]); it goes
+    /// into the AuthnRequest Subject only when the connection set `send_login_hint`, and is never
+    /// stored (the identity comes from the verified assertion alone).
+    ///
+    /// [`IdpStart::login_hint`]: crate::service::flow::IdpStart::login_hint
     pub async fn start(
         &self,
         cx: &FlowContext<'_>,
         binding: &SettingsBinding<'_>,
         slug: &str,
+        login_hint: Option<&str>,
     ) -> Result<StartResult, CoreError> {
         self.require_enabled()?;
         let tenant = cx.tenant.id;
@@ -403,7 +409,11 @@ impl SamlService<'_> {
             issue_instant: now,
             name_id_format: cfg.name_id_format,
             force_authn,
-            subject_hint: None,
+            subject_hint: if cfg.send_login_hint {
+                login_hint
+            } else {
+                None
+            },
         });
         let encoded = self
             .saml_xml
