@@ -457,7 +457,7 @@ Plans:
 - [x] 09.2-03-PLAN.md — API surfaces with the single OpenAPI regeneration: `ClientView.managed_by` (environment/built_in), `send_login_hint` in the admin DTO, tenant YAML JSON Schema + CONFIG-YAML, ORG-07 security-map rows (wave 2)
 - [x] 09.2-07-PLAN.md — Docs lead with the console path: OPERATIONS (Admin API clients, env lifecycle 409), CI and testing guides, CERTIFICATION/conformance, setup.sh secret from env (wave 2)
 - [x] 09.2-04-PLAN.md — Console "Admin API access" page (presets/granular scopes generated from OpenAPI, secret once + curl, rotate, delete, env read-only), e2e (wave 3)
-- [ ] 09.2-05-PLAN.md — Console SAML form toggle + mock-IdP e2e (Subject on/off) (wave 4)
+- [x] 09.2-05-PLAN.md — Console SAML form toggle + mock-IdP e2e (Subject on/off) (wave 4)
 - [ ] 09.2-06-PLAN.md — saml-interop hint on/off per IdP (Keycloak, SimpleSAMLphp, Shibboleth), docs/SAML.md records only observed behaviour (wave 5)
 - [ ] 09.2-08-PLAN.md — Gate: 1.2.0 bump, UPGRADING/CHANGELOG (env client 409 behaviour change), full gate, owner checkpoint for push + tag (wave 6)
 
