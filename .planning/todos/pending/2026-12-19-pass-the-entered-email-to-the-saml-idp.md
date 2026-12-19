@@ -10,9 +10,9 @@ files:
 
 During the Okta check (2026-12-19), the user typed their email on AnvilID's email-first page, was sent to
 Okta, and had to type the username again. AnvilID's AuthnRequest carries no hint about the user (only
-NameIDPolicy and, for prompt=login, ForceAuthn). The audit log of that run also shows four failed
-password logins before the SAML sign-in, on a domain routed to the connection with
-allow_local_password=true. Check whether the login page offered a password field before redirecting.
+NameIDPolicy and, for prompt=login, ForceAuthn).
+(The failed password logins in that run's audit log were not a routing bug: the tester typed the Okta
+profile email on another domain, which is not routed, so the password step was correct.)
 
 ## Solution
 
