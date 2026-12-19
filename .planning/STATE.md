@@ -4,8 +4,8 @@ milestone: v0.1
 milestone_name: milestone
 status: unknown
 stopped_at: 09.2-08 Task 2 checkpoint (owner push/tag decision)
-last_updated: "2026-12-19T07:25:54.084Z"
-last_activity: "2026-12-19 (Phase 8 prep: hosted conformance test run clean on 1.1.1, Okta SAML checklist done; roadmap ticks brought up to date)"
+last_updated: "2026-12-19T09:21:41.170Z"
+last_activity: 2026-12-19
 progress:
   total_phases: 12
   completed_phases: 7
@@ -36,7 +36,7 @@ published (docs run 46199310614, HTTP 200).
 **Parallel:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
 SAML real-IdP checklist (e.g. AWS IAM Identity Center / Okta) and experimental-flag removal.
 Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP server (owner-deferred).
-**Last Activity:** 2026-12-19 (Phase 8 prep: hosted conformance test run clean on 1.1.1, Okta SAML checklist done; roadmap ticks brought up to date)
+**Last Activity:** 2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)
 
 ## Performance Metrics
 
