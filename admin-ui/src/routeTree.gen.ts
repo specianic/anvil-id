@@ -15,6 +15,8 @@ import { Route as TTenantRouteImport } from './routes/t/$tenant'
 import { Route as TenantsIndexRouteImport } from './routes/tenants/index'
 import { Route as TenantsNewRouteImport } from './routes/tenants/new'
 import { Route as TTenantIndexRouteImport } from './routes/t/$tenant/index'
+import { Route as TTenantApiClientsIndexRouteImport } from './routes/t/$tenant/api-clients/index'
+import { Route as TTenantApiClientsNewRouteImport } from './routes/t/$tenant/api-clients/new'
 import { Route as TTenantAttributesIndexRouteImport } from './routes/t/$tenant/attributes/index'
 import { Route as TTenantAttributesAttributeNameRouteImport } from './routes/t/$tenant/attributes/$attributeName'
 import { Route as TTenantAttributesNewRouteImport } from './routes/t/$tenant/attributes/new'
@@ -84,6 +86,16 @@ const TenantsNewRoute = TenantsNewRouteImport.update({
 const TTenantIndexRoute = TTenantIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => TTenantRoute,
+} as any)
+const TTenantApiClientsIndexRoute = TTenantApiClientsIndexRouteImport.update({
+  id: '/api-clients/',
+  path: '/api-clients/',
+  getParentRoute: () => TTenantRoute,
+} as any)
+const TTenantApiClientsNewRoute = TTenantApiClientsNewRouteImport.update({
+  id: '/api-clients/new',
+  path: '/api-clients/new',
   getParentRoute: () => TTenantRoute,
 } as any)
 const TTenantAttributesIndexRoute = TTenantAttributesIndexRouteImport.update({
@@ -308,6 +320,7 @@ export interface FileRoutesByFullPath {
   '/tenants/new': typeof TenantsNewRoute
   '/tenants/': typeof TenantsIndexRoute
   '/t/$tenant/': typeof TTenantIndexRoute
+  '/t/$tenant/api-clients/new': typeof TTenantApiClientsNewRoute
   '/t/$tenant/attributes/$attributeName': typeof TTenantAttributesAttributeNameRoute
   '/t/$tenant/attributes/new': typeof TTenantAttributesNewRoute
   '/t/$tenant/branding/$clientId': typeof TTenantBrandingClientIdRoute
@@ -327,6 +340,7 @@ export interface FileRoutesByFullPath {
   '/t/$tenant/users/import': typeof TTenantUsersImportRoute
   '/t/$tenant/webhooks/$webhookId': typeof TTenantWebhooksWebhookIdRoute
   '/t/$tenant/webhooks/new': typeof TTenantWebhooksNewRoute
+  '/t/$tenant/api-clients/': typeof TTenantApiClientsIndexRoute
   '/t/$tenant/attributes/': typeof TTenantAttributesIndexRoute
   '/t/$tenant/audit/': typeof TTenantAuditIndexRoute
   '/t/$tenant/branding/': typeof TTenantBrandingIndexRoute
@@ -355,6 +369,7 @@ export interface FileRoutesByTo {
   '/tenants/new': typeof TenantsNewRoute
   '/tenants': typeof TenantsIndexRoute
   '/t/$tenant': typeof TTenantIndexRoute
+  '/t/$tenant/api-clients/new': typeof TTenantApiClientsNewRoute
   '/t/$tenant/attributes/$attributeName': typeof TTenantAttributesAttributeNameRoute
   '/t/$tenant/attributes/new': typeof TTenantAttributesNewRoute
   '/t/$tenant/branding/$clientId': typeof TTenantBrandingClientIdRoute
@@ -373,6 +388,7 @@ export interface FileRoutesByTo {
   '/t/$tenant/users/import': typeof TTenantUsersImportRoute
   '/t/$tenant/webhooks/$webhookId': typeof TTenantWebhooksWebhookIdRoute
   '/t/$tenant/webhooks/new': typeof TTenantWebhooksNewRoute
+  '/t/$tenant/api-clients': typeof TTenantApiClientsIndexRoute
   '/t/$tenant/attributes': typeof TTenantAttributesIndexRoute
   '/t/$tenant/audit': typeof TTenantAuditIndexRoute
   '/t/$tenant/branding': typeof TTenantBrandingIndexRoute
@@ -403,6 +419,7 @@ export interface FileRoutesById {
   '/tenants/new': typeof TenantsNewRoute
   '/tenants/': typeof TenantsIndexRoute
   '/t/$tenant/': typeof TTenantIndexRoute
+  '/t/$tenant/api-clients/new': typeof TTenantApiClientsNewRoute
   '/t/$tenant/attributes/$attributeName': typeof TTenantAttributesAttributeNameRoute
   '/t/$tenant/attributes/new': typeof TTenantAttributesNewRoute
   '/t/$tenant/branding/$clientId': typeof TTenantBrandingClientIdRoute
@@ -422,6 +439,7 @@ export interface FileRoutesById {
   '/t/$tenant/users/import': typeof TTenantUsersImportRoute
   '/t/$tenant/webhooks/$webhookId': typeof TTenantWebhooksWebhookIdRoute
   '/t/$tenant/webhooks/new': typeof TTenantWebhooksNewRoute
+  '/t/$tenant/api-clients/': typeof TTenantApiClientsIndexRoute
   '/t/$tenant/attributes/': typeof TTenantAttributesIndexRoute
   '/t/$tenant/audit/': typeof TTenantAuditIndexRoute
   '/t/$tenant/branding/': typeof TTenantBrandingIndexRoute
@@ -453,6 +471,7 @@ export interface FileRouteTypes {
     | '/tenants/new'
     | '/tenants/'
     | '/t/$tenant/'
+    | '/t/$tenant/api-clients/new'
     | '/t/$tenant/attributes/$attributeName'
     | '/t/$tenant/attributes/new'
     | '/t/$tenant/branding/$clientId'
@@ -472,6 +491,7 @@ export interface FileRouteTypes {
     | '/t/$tenant/users/import'
     | '/t/$tenant/webhooks/$webhookId'
     | '/t/$tenant/webhooks/new'
+    | '/t/$tenant/api-clients/'
     | '/t/$tenant/attributes/'
     | '/t/$tenant/audit/'
     | '/t/$tenant/branding/'
@@ -500,6 +520,7 @@ export interface FileRouteTypes {
     | '/tenants/new'
     | '/tenants'
     | '/t/$tenant'
+    | '/t/$tenant/api-clients/new'
     | '/t/$tenant/attributes/$attributeName'
     | '/t/$tenant/attributes/new'
     | '/t/$tenant/branding/$clientId'
@@ -518,6 +539,7 @@ export interface FileRouteTypes {
     | '/t/$tenant/users/import'
     | '/t/$tenant/webhooks/$webhookId'
     | '/t/$tenant/webhooks/new'
+    | '/t/$tenant/api-clients'
     | '/t/$tenant/attributes'
     | '/t/$tenant/audit'
     | '/t/$tenant/branding'
@@ -547,6 +569,7 @@ export interface FileRouteTypes {
     | '/tenants/new'
     | '/tenants/'
     | '/t/$tenant/'
+    | '/t/$tenant/api-clients/new'
     | '/t/$tenant/attributes/$attributeName'
     | '/t/$tenant/attributes/new'
     | '/t/$tenant/branding/$clientId'
@@ -566,6 +589,7 @@ export interface FileRouteTypes {
     | '/t/$tenant/users/import'
     | '/t/$tenant/webhooks/$webhookId'
     | '/t/$tenant/webhooks/new'
+    | '/t/$tenant/api-clients/'
     | '/t/$tenant/attributes/'
     | '/t/$tenant/audit/'
     | '/t/$tenant/branding/'
@@ -639,6 +663,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/t/$tenant/'
       preLoaderRoute: typeof TTenantIndexRouteImport
+      parentRoute: typeof TTenantRoute
+    }
+    '/t/$tenant/api-clients/': {
+      id: '/t/$tenant/api-clients/'
+      path: '/api-clients'
+      fullPath: '/t/$tenant/api-clients/'
+      preLoaderRoute: typeof TTenantApiClientsIndexRouteImport
+      parentRoute: typeof TTenantRoute
+    }
+    '/t/$tenant/api-clients/new': {
+      id: '/t/$tenant/api-clients/new'
+      path: '/api-clients/new'
+      fullPath: '/t/$tenant/api-clients/new'
+      preLoaderRoute: typeof TTenantApiClientsNewRouteImport
       parentRoute: typeof TTenantRoute
     }
     '/t/$tenant/attributes/': {
@@ -957,6 +995,7 @@ const TTenantOrganizationsOrgIdRouteWithChildren =
 
 interface TTenantRouteChildren {
   TTenantIndexRoute: typeof TTenantIndexRoute
+  TTenantApiClientsNewRoute: typeof TTenantApiClientsNewRoute
   TTenantAttributesAttributeNameRoute: typeof TTenantAttributesAttributeNameRoute
   TTenantAttributesNewRoute: typeof TTenantAttributesNewRoute
   TTenantBrandingClientIdRoute: typeof TTenantBrandingClientIdRoute
@@ -976,6 +1015,7 @@ interface TTenantRouteChildren {
   TTenantUsersImportRoute: typeof TTenantUsersImportRoute
   TTenantWebhooksWebhookIdRoute: typeof TTenantWebhooksWebhookIdRoute
   TTenantWebhooksNewRoute: typeof TTenantWebhooksNewRoute
+  TTenantApiClientsIndexRoute: typeof TTenantApiClientsIndexRoute
   TTenantAttributesIndexRoute: typeof TTenantAttributesIndexRoute
   TTenantAuditIndexRoute: typeof TTenantAuditIndexRoute
   TTenantBrandingIndexRoute: typeof TTenantBrandingIndexRoute
@@ -994,6 +1034,7 @@ interface TTenantRouteChildren {
 
 const TTenantRouteChildren: TTenantRouteChildren = {
   TTenantIndexRoute: TTenantIndexRoute,
+  TTenantApiClientsNewRoute: TTenantApiClientsNewRoute,
   TTenantAttributesAttributeNameRoute: TTenantAttributesAttributeNameRoute,
   TTenantAttributesNewRoute: TTenantAttributesNewRoute,
   TTenantBrandingClientIdRoute: TTenantBrandingClientIdRoute,
@@ -1013,6 +1054,7 @@ const TTenantRouteChildren: TTenantRouteChildren = {
   TTenantUsersImportRoute: TTenantUsersImportRoute,
   TTenantWebhooksWebhookIdRoute: TTenantWebhooksWebhookIdRoute,
   TTenantWebhooksNewRoute: TTenantWebhooksNewRoute,
+  TTenantApiClientsIndexRoute: TTenantApiClientsIndexRoute,
   TTenantAttributesIndexRoute: TTenantAttributesIndexRoute,
   TTenantAuditIndexRoute: TTenantAuditIndexRoute,
   TTenantBrandingIndexRoute: TTenantBrandingIndexRoute,

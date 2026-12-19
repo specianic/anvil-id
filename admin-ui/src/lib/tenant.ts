@@ -148,6 +148,7 @@ export const TENANT_PAGES = [
   { to: "/t/$tenant/email", label: "Email", group: "Branding and email", scope: "all" },
   { to: "/t/$tenant/keys", label: "Signing keys", group: "Security", scope: "all" },
   { to: "/t/$tenant/password-profiles", label: "Password hash profiles", group: "Security", scope: "all" },
+  { to: "/t/$tenant/api-clients", label: "Admin API access", group: "Security", scope: "system" },
   { to: "/t/$tenant/audit", label: "Audit log", group: "Security", scope: "all" },
   { to: "/t/$tenant/settings", label: "Login settings", group: "Advanced", scope: "all" },
   { to: "/t/$tenant/webhooks", label: "Webhooks", group: "Advanced", scope: "all" },
