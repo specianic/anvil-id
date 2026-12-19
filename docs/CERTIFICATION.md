@@ -243,4 +243,7 @@ once published. No personal data, contact names, payment details or fees.
 - CI conformance: the five plans above run in CI on every push to `main` and on every release tag,
   with the committed expected skips and no failures. 1.0.0 is released from a commit on which they
   pass.
+- Hosted-suite test run (not a submission): on 2026-12-19, AnvilID 1.1.1 ran the five plans on the hosted
+  suite, against a public deployment behind a TLS reverse proxy. All 84 modules finished with no failures
+  and no warnings. 16 need a screenshot review, and 2 are the expected request-object skip.
 - Certification: planned for the 1.x line; not yet submitted.
