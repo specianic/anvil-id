@@ -31,3 +31,7 @@ TBD. Ideas:
   button.
 - No documented operator step should require saving a secret to the filesystem, except for the
   `_FILE` variants for containers.
+
+## Resolved
+
+Done in Phase 09.2, released as 1.2.0 (2026-12-19). See .planning/phases/09.2-*/09.2-08-SUMMARY.md.
