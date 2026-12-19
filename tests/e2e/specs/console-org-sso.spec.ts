@@ -6,7 +6,10 @@
 // allowed (allowed for a connection without sign-ins), sees that turning passwords off is refused
 // with the API's explanation (nobody has signed in through the connection yet), creates an org OIDC
 // connection against the mock OIDC IdP (write-only secret), brands the organization and finds both
-// connections read-only in the tenant's connection list. axe runs on every tab and dialog.
+// connections read-only in the tenant's connection list. axe runs on every tab and dialog. The SAML
+// connection's "Send the email entered at sign-in to the IdP" setting (ORG-07) starts off, and turning
+// it on and off in the console persists across a reload (its effect on the AuthnRequest is the saml
+// spec's).
 //
 // Runs in a fresh tenant of its own, deleted afterwards, signed in as a console administrator
 // created with createConsoleAdmin. The default tenant never gets a routed domain (its sign-in page
@@ -128,6 +131,8 @@ test('console: org SAML/OIDC connections, verified domain with routing, org bran
     const enabled = form.getByLabel('Enabled', { exact: true });
     await expect(enabled).not.toBeChecked();
     await enabled.check();
+    // ORG-07: the login hint is off for a new connection.
+    await expect(form.getByTestId('saml-send-login-hint')).not.toBeChecked();
     await page.getByTestId('saml-submit').click();
 
     const panel = page.getByRole('dialog', { name: 'Connection Acme SAML' });
@@ -148,6 +153,41 @@ test('console: org SAML/OIDC connections, verified domain with routing, org bran
     await panel.getByTestId('close-org-connection').click();
     await expect(panel).toBeHidden();
     await expect(page.getByTestId('org-connection-acme-saml')).toBeVisible();
+  });
+
+  await test.step('the login hint setting persists when turned on and off', async () => {
+    const storedHint = async (): Promise<unknown> =>
+      (await orgConnections(token, slug, org.id)).find((c) => c.id === samlId)?.config.send_login_hint;
+    expect(await storedHint()).toBe(false);
+    const panel = page.getByRole('dialog', { name: 'Connection Acme SAML' });
+    const openPanel = async (): Promise<void> => {
+      await page.getByTestId('org-connection-acme-saml').getByRole('button', { name: 'Open Acme SAML' }).click();
+      await expect(panel).toBeVisible();
+    };
+    const toggle = panel.getByLabel('Send the email entered at sign-in to the IdP');
+
+    await openPanel();
+    await expect(toggle).not.toBeChecked();
+    await expect(panel.getByTestId('saml-connection-form')).toContainText('Off by default.');
+    await toggle.check();
+    await panel.getByTestId('saml-submit').click();
+    await expect(panel).toContainText('Connection saved.');
+    expect(await storedHint()).toBe(true);
+    await expectNoA11yViolations(page);
+
+    await page.reload();
+    await openPanel();
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await panel.getByTestId('saml-submit').click();
+    await expect(panel).toContainText('Connection saved.');
+    expect(await storedHint()).toBe(false);
+
+    await page.reload();
+    await openPanel();
+    await expect(toggle).not.toBeChecked();
+    await panel.getByTestId('close-org-connection').click();
+    await expect(panel).toBeHidden();
   });
 
   const domain = randomOrgDomain();

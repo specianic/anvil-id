@@ -51,6 +51,10 @@ export interface SamlRequestLog {
   id: string;
   acsUrl: string;
   issuer: string;
+  /** NameID text of the request's saml:Subject (ORG-07 login hint), null without a Subject. */
+  subjectNameId: string | null;
+  /** Format attribute of that NameID, null without a Subject or Format. */
+  subjectFormat: string | null;
   relayState: string | null;
   variant: SamlVariant;
 }
@@ -206,6 +210,8 @@ interface ParsedAuthnRequest {
   id: string;
   acsUrl: string;
   issuer: string;
+  subjectNameId: string | null;
+  subjectFormat: string | null;
 }
 
 /** Minimal string parsing of an AuthnRequest: the root element's ID / AssertionConsumerServiceURL and the Issuer text. */
@@ -223,7 +229,19 @@ export function parseAuthnRequest(xml: string): ParsedAuthnRequest | { error: st
   const issuerMatch = /<(?:[A-Za-z_][\w.-]*:)?Issuer\b[^>]*>([^<]*)<\/(?:[A-Za-z_][\w.-]*:)?Issuer>/.exec(xml);
   const issuer = issuerMatch ? unescapeXml(issuerMatch[1]).trim() : '';
   if (!issuer) return { error: 'AuthnRequest without Issuer' };
-  return { id, acsUrl, issuer };
+  // Optional Subject (the login hint): <saml:Subject><saml:NameID Format="...">value</saml:NameID></saml:Subject>.
+  let subjectNameId: string | null = null;
+  let subjectFormat: string | null = null;
+  const subject = /<(?:[A-Za-z_][\w.-]*:)?Subject\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?Subject>/.exec(xml);
+  if (subject) {
+    const nameId = /<(?:[A-Za-z_][\w.-]*:)?NameID\b([^>]*)>([^<]*)<\/(?:[A-Za-z_][\w.-]*:)?NameID>/.exec(subject[1]);
+    if (nameId) {
+      subjectNameId = unescapeXml(nameId[2]);
+      const fmt = /\sFormat\s*=\s*("([^"]*)"|'([^']*)')/.exec(nameId[1]);
+      subjectFormat = fmt ? unescapeXml(fmt[2] ?? fmt[3]) : null;
+    }
+  }
+  return { id, acsUrl, issuer, subjectNameId, subjectFormat };
 }
 
 function isoNoMillis(ms: number): string {

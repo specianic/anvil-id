@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { X509Certificate } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { SignedXml } from 'xml-crypto';
-import { encodeRedirectSamlRequest, startMockSamlIdp, type MockSamlIdp } from '../lib/mock-saml-idp';
+import { encodeRedirectSamlRequest, parseAuthnRequest, startMockSamlIdp, type MockSamlIdp } from '../lib/mock-saml-idp';
 
 const SP_ENTITY_ID = 'http://localhost:8080/saml/acme';
 const ACS_URL = 'http://localhost:8080/ui/login/saml/acme/acs';
@@ -149,7 +149,7 @@ test.describe('mock SAML IdP', () => {
     expect(tampered).not.toBe(xml);
     expect(verifySignature(tampered, idp.certPem).valid).toBe(false);
 
-    expect(idp.requests).toEqual([{ id: '_req123', acsUrl: ACS_URL, issuer: SP_ENTITY_ID, relayState: 'relay-abc', variant: 'ok' }]);
+    expect(idp.requests).toEqual([{ id: '_req123', acsUrl: ACS_URL, issuer: SP_ENTITY_ID, subjectNameId: null, subjectFormat: null, relayState: 'relay-abc', variant: 'ok' }]);
   });
 
   test('a signature does not verify under a different IdP certificate', async () => {
@@ -190,6 +190,24 @@ test.describe('mock SAML IdP', () => {
 
     expect(idp.requests.map((r) => r.variant)).toEqual(['wrong-audience', 'wrong-recipient', 'expired', 'unsigned']);
     expect(() => idp.setVariant('nope' as never)).toThrow();
+  });
+
+  test('parses an optional Subject NameID (the login hint) from an AuthnRequest', async () => {
+    const plain = parseAuthnRequest(authnRequest('_plain'));
+    expect(plain).toMatchObject({ id: '_plain', subjectNameId: null, subjectFormat: null });
+    const withSubject = authnRequest('_hint').replace(
+      '</saml:Issuer>',
+      '</saml:Issuer><saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">' +
+        'a&amp;b@example.test</saml:NameID></saml:Subject>',
+    );
+    expect(parseAuthnRequest(withSubject)).toMatchObject({
+      id: '_hint',
+      subjectNameId: 'a&b@example.test',
+      subjectFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
+    });
+    const res = await fetch(redirectUrl(idp, withSubject));
+    expect(res.status).toBe(200);
+    expect(idp.requests.map((r) => r.subjectNameId)).toEqual(['a&b@example.test']);
   });
 
   test('rejects malformed requests with 400', async () => {

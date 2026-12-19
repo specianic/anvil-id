@@ -10,7 +10,9 @@
 //      with an AuthnRequest, and comes back signed in: the user is created just in time with the
 //      asserted profile, is a member of the org, and the token carries the org;
 //   2. the mock's wrong-audience variant ends on the generic SAML error page (axe-clean), and no
-//      account is created.
+//      account is created;
+//   3. ORG-07: with the connection's send_login_hint on (set through the admin API), the AuthnRequest
+//      carries the entered email as its Subject NameID (emailAddress format); with it off, no Subject.
 //
 // The default tenant never gets a routed domain. Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE,
 // E2E_DNS_CONTROL_URL (see tests/e2e/run.sh).
@@ -18,6 +20,7 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from '../fixtures/axe';
+import { adminCall, tenantPath } from '../lib/admin-api';
 import { adminToken, sharedManagementCredential } from '../lib/anvil';
 import { authorizationCodeFlow, jwtClaims } from '../lib/code-flow';
 import { removeTxt } from '../lib/mock-dns';
@@ -25,6 +28,7 @@ import { startMockSamlIdp, type MockSamlIdp } from '../lib/mock-saml-idp';
 import {
   addVerifiedDomain,
   createOrg,
+  orgConnections,
   createOrgClient,
   createOrgSamlConnection,
   createOrgTenant,
@@ -47,6 +51,7 @@ let recordName: string | undefined;
 let token = '';
 let org: OrgView;
 let domain = '';
+let connectionId = '';
 let client: { client_id: string; client_secret: string; redirect_uri: string };
 
 test.beforeAll(async ({ browser }) => {
@@ -61,6 +66,7 @@ test.beforeAll(async ({ browser }) => {
     slug: 'acme-saml',
     display_name: 'Acme SAML',
   });
+  connectionId = connection.id;
   domain = randomOrgDomain('acme-saml');
   const claim = await addVerifiedDomain(token, slug, org.id, domain);
   recordName = claim.record_name;
@@ -77,6 +83,20 @@ test.afterAll(async () => {
   await idp?.close();
   await tenant?.cleanup();
 });
+
+/** PATCHes the connection's full SAML config with `send_login_hint` set (the API takes the config whole). */
+async function setSendLoginHint(on: boolean): Promise<void> {
+  if (!tenant) throw new Error('set-up failed');
+  const current = (await orgConnections(token, tenant.slug, org.id)).find((c) => c.id === connectionId);
+  if (!current) throw new Error('SAML connection not found');
+  const updated = await adminCall<{ config: Record<string, unknown> }>(
+    token,
+    'PATCH',
+    tenantPath(tenant.slug, `/organizations/${encodeURIComponent(org.id)}/connections/${encodeURIComponent(connectionId)}`),
+    { config: { ...current.config, send_login_hint: on } },
+  );
+  expect(updated.config.send_login_hint).toBe(on);
+}
 
 /** On the email page: the routed address, then "Continue with single sign-on" (to the IdP). */
 async function chooseSso(page: Page, email: string): Promise<void> {
@@ -144,5 +164,55 @@ test('a response for the wrong audience ends on the generic SAML error page', as
     expect((await tenantUsers(token, slug)).find((u) => u.email === email)).toBeUndefined();
   } finally {
     idp.setVariant('ok');
+  }
+});
+
+test('send_login_hint puts the entered email into the AuthnRequest Subject only while it is on', async ({ page }) => {
+  test.setTimeout(120_000);
+  if (!tenant || !idp) throw new Error('set-up failed');
+  const { issuer } = tenant;
+  const mock = idp;
+  // Lowercase: the hint is the normalized, routed address.
+  const email = `hint-${randomBytes(4).toString('hex')}@${domain}`.toLowerCase();
+  mock.setUser({ id: `saml-${randomBytes(6).toString('hex')}`, email });
+  mock.setVariant('ok');
+
+  /** Email-first through the SSO choice; returns the one AuthnRequest the mock received. */
+  const signIn = async () => {
+    const before = mock.requests.length;
+    // The mock's page posts to the ACS, which answers 303 to the continue step; that page (the
+    // signed-in result) ends the attempt.
+    const done = page.waitForResponse(
+      (r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/ui/login/saml/acme-saml/continue'),
+    );
+    await page.goto(`${issuer}/ui/login`);
+    await chooseSso(page, email);
+    expect((await done).status()).toBe(200);
+    await page.waitForLoadState('load');
+    const requests = mock.requests.slice(before);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].issuer).toBe(`${issuer}/saml/acme-saml`);
+    return requests[0];
+  };
+
+  try {
+    // Off (the default): no Subject.
+    const off = await signIn();
+    expect(off.subjectNameId).toBeNull();
+    expect(off.subjectFormat).toBeNull();
+
+    await setSendLoginHint(true);
+    await page.context().clearCookies();
+    const on = await signIn();
+    expect(on.subjectNameId).toBe(email);
+    expect(on.subjectFormat).toBe('urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress');
+
+    await setSendLoginHint(false);
+    await page.context().clearCookies();
+    const offAgain = await signIn();
+    expect(offAgain.subjectNameId).toBeNull();
+    expect(offAgain.subjectFormat).toBeNull();
+  } finally {
+    await setSendLoginHint(false);
   }
 });
