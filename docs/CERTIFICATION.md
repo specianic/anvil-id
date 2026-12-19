@@ -87,12 +87,12 @@ Prerequisites on the deployment:
   addresses. Restore the default afterwards.
 
 Prerequisites on the hosted suite: sign in at <https://www.certification.openid.net/> and create an API
-token. Store it in a file that only you can read.
+token.
 
 ```sh
 ANVILID_ADMIN_CLIENT_ID=<automation client id> \
 ANVILID_ADMIN_CLIENT_SECRET_FILE=<file with its secret> \
-CONFORMANCE_TOKEN_FILE=<file with the API token> \
+CONFORMANCE_TOKEN=<API token> \
 SUITE_ALIAS=<unique-alias> \
   tests/conformance/hosted.sh https://<public-host> all
 ```

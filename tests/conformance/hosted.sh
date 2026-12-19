@@ -14,7 +14,8 @@
 # Required environment:
 #   ANVILID_ADMIN_CLIENT_ID, ANVILID_ADMIN_CLIENT_SECRET_FILE
 #                          the deployment's automation admin client (docs/OPERATIONS.md)
-#   CONFORMANCE_TOKEN_FILE file holding an API token from your account on the hosted suite
+#   CONFORMANCE_TOKEN      an API token from your account on the hosted suite (or CONFORMANCE_TOKEN_FILE,
+#                          a file holding it)
 #   SUITE_ALIAS            an alias nobody else on the hosted suite uses (letters, digits, '.', '_', '-')
 # Optional:
 #   CONFORMANCE_TENANT     tenant slug to create (default conformance; must not exist yet)
@@ -40,8 +41,11 @@ BASE_URL="${1%/}"
 SELECTION="${2:-all}"
 [[ "$BASE_URL" == https://* ]] || die "<base-url> must be https"
 [[ -n "${SUITE_ALIAS:-}" ]] || die "set SUITE_ALIAS to an alias nobody else on the hosted suite uses"
-[[ -n "${CONFORMANCE_TOKEN_FILE:-}" && -r "$CONFORMANCE_TOKEN_FILE" ]] \
-  || die "set CONFORMANCE_TOKEN_FILE to a readable file holding your hosted-suite API token"
+if [[ -z "${CONFORMANCE_TOKEN:-}" ]]; then
+  [[ -n "${CONFORMANCE_TOKEN_FILE:-}" && -r "$CONFORMANCE_TOKEN_FILE" ]] \
+    || die "set CONFORMANCE_TOKEN (or CONFORMANCE_TOKEN_FILE) to your hosted-suite API token"
+  CONFORMANCE_TOKEN=$(head -n 1 "$CONFORMANCE_TOKEN_FILE")
+fi
 CONFORMANCE_SERVER="${CONFORMANCE_SERVER:-https://www.certification.openid.net/}"
 RESULTS_DIR="${RESULTS_DIR:-conformance-results-hosted}"
 KEEP_TENANT="${KEEP_TENANT:-0}"
@@ -96,7 +100,7 @@ done
 
 log "running ${PLAN_NAMES[*]} on $CONFORMANCE_SERVER"
 set +e
-CONFORMANCE_SERVER="$CONFORMANCE_SERVER" CONFORMANCE_TOKEN="$(head -n 1 "$CONFORMANCE_TOKEN_FILE")" \
+CONFORMANCE_SERVER="$CONFORMANCE_SERVER" CONFORMANCE_TOKEN="$CONFORMANCE_TOKEN" \
   "$SUITE_DIR/.venv/bin/python3" "$SUITE_DIR/scripts/run-test-plan.py" --verbose \
     --expected-skips-file "$SKIPS_FILE" \
     --expected-failures-file "$EXPECTED_FAILURES" \
