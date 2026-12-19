@@ -9,6 +9,9 @@
 #      its HTTP control channel, E2E_DNS_CONTROL_URL, with publishTxt/removeTxt from lib/mock-dns.ts);
 #      then `anvilid serve` in a temp data dir with ANVILID_SMTP_URL=smtp://127.0.0.1:1025,
 #      ANVILID_SAML_EXPERIMENTAL=true (SAML organization connections),
+#      ANVILID_ADMIN_CLIENT_ID=e2e-env-admin with a random secret (an environment admin client, so the
+#      console's "Admin API access" page shows one read-only row; specs get its id as
+#      E2E_ENV_ADMIN_CLIENT_ID, never the secret),
 #      ANVILID_DOMAIN_VERIFICATION_RESOLVERS=127.0.0.1:$E2E_DNS_PORT (domain verification asks only
 #      the mock DNS, so no test domain is looked up on the internet) and --breach-check off (Postgres
 #      variant: a throwaway postgres:18-alpine container and a random KEK passed through the environment)
@@ -147,12 +150,16 @@ export E2E_DNS_CONTROL_URL="http://127.0.0.1:$E2E_DNS_CONTROL_PORT"
 # security_bruteforce suites); only the per-IP auth budget is raised for this run.
 # SAML organization connections are experimental and off by default; the suite turns them on.
 # Domain verification asks only the suite's mock DNS.
+# An environment admin client (09.2-04): its secret is random per run and never printed or exported.
 env_args=(
     ANVILID_SMTP_URL=smtp://127.0.0.1:1025
     ANVILID_RATE_LIMIT_AUTH_PER_MINUTE=1200
     ANVILID_SAML_EXPERIMENTAL=true
     "ANVILID_DOMAIN_VERIFICATION_RESOLVERS=127.0.0.1:$E2E_DNS_PORT"
+    ANVILID_ADMIN_CLIENT_ID=e2e-env-admin
+    "ANVILID_ADMIN_CLIENT_SECRET=$(openssl rand -hex 32)"
 )
+export E2E_ENV_ADMIN_CLIENT_ID=e2e-env-admin
 if [[ "$BACKEND" == postgres ]]; then
     # Throwaway local-only credentials; the container is removed on exit.
     PG_CID=$(docker run -d -p 127.0.0.1::5432 \
