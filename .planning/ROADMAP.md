@@ -459,7 +459,7 @@ Plans:
 - [x] 09.2-04-PLAN.md — Console "Admin API access" page (presets/granular scopes generated from OpenAPI, secret once + curl, rotate, delete, env read-only), e2e (wave 3)
 - [x] 09.2-05-PLAN.md — Console SAML form toggle + mock-IdP e2e (Subject on/off) (wave 4)
 - [x] 09.2-06-PLAN.md — saml-interop hint on/off per IdP (Keycloak, SimpleSAMLphp, Shibboleth), docs/SAML.md records only observed behaviour (wave 5)
-- [ ] 09.2-08-PLAN.md — Gate: 1.2.0 bump, UPGRADING/CHANGELOG (env client 409 behaviour change), full gate, owner checkpoint for push + tag (wave 6)
+- [x] 09.2-08-PLAN.md — Gate: 1.2.0 bump, UPGRADING/CHANGELOG (env client 409 behaviour change), full gate, owner checkpoint for push + tag (wave 6)
 
 ## Progress
 
@@ -479,7 +479,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 9. Release 1.1 "Developer experience" | 20/20 | Complete    | 2026-12-11 |
 | 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
 | 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
-| 9.2 Operator UX (1.2.0) | 7/8 | Gate green locally; push and v1.2.0 tag await owner |  |
+| 9.2 Operator UX (1.2.0) | 8/8 | Complete (v1.2.0) | 2026-12-19 |
 
 ---
 *Roadmap created: 2026-11-25*
