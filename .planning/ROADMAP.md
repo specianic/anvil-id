@@ -452,7 +452,7 @@ Plans:
 **Plans**: 8 plans in 6 waves (waves 3-5 hold one e2e plan each: tests/e2e/run.sh uses fixed ports)
 
 Plans:
-- [ ] 09.2-01-PLAN.md — Env admin client read-only: core 409 refusal (update/rotate/set_secret/delete), AppConfig wiring, YAML export/prune exclusion, negative tests (wave 1)
+- [x] 09.2-01-PLAN.md — Env admin client read-only: core 409 refusal (update/rotate/set_secret/delete), AppConfig wiring, YAML export/prune exclusion, negative tests (wave 1)
 - [x] 09.2-02-PLAN.md — SAML login hint core: `SamlConfig.send_login_hint`, Subject in the AuthnRequest template (emailAddress, escaped, schema order), `IdpStart.login_hint` from `hrd_route`, hint-not-identity test, upgrade tests on both backends (wave 1)
 - [ ] 09.2-03-PLAN.md — API surfaces with the single OpenAPI regeneration: `ClientView.managed_by` (environment/built_in), `send_login_hint` in the admin DTO, tenant YAML JSON Schema + CONFIG-YAML, ORG-07 security-map rows (wave 2)
 - [ ] 09.2-07-PLAN.md — Docs lead with the console path: OPERATIONS (Admin API clients, env lifecycle 409), CI and testing guides, CERTIFICATION/conformance, setup.sh secret from env (wave 2)
