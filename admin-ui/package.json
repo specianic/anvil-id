@@ -11,8 +11,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build && node scripts/compress.mjs",
     "typecheck": "tsc --noEmit",
-    "gen:api": "openapi-typescript ../docs/openapi/admin-v1.json -o src/api/schema.d.ts",
-    "check:api": "openapi-typescript ../docs/openapi/admin-v1.json -o node_modules/.schema-check.d.ts && diff -u src/api/schema.d.ts node_modules/.schema-check.d.ts && echo 'src/api/schema.d.ts is up to date'",
+    "gen:api": "openapi-typescript ../docs/openapi/admin-v1.json -o src/api/schema.d.ts && node scripts/gen-admin-scopes.mjs",
+    "check:api": "openapi-typescript ../docs/openapi/admin-v1.json -o node_modules/.schema-check.d.ts && diff -u src/api/schema.d.ts node_modules/.schema-check.d.ts && node scripts/gen-admin-scopes.mjs node_modules/.admin-scopes-check.ts && diff -u src/api/admin-scopes.gen.ts node_modules/.admin-scopes-check.ts && echo 'src/api/schema.d.ts and src/api/admin-scopes.gen.ts are up to date'",
     "preview": "vite preview"
   },
   "dependencies": {

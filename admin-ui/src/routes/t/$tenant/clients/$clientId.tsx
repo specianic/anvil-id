@@ -1,14 +1,14 @@
 // One client: its integration values (issuer, discovery URL, client id, redirect URIs) with copy
-// buttons, the edit form (one Save), secret rotation and, in a danger zone, deletion. The built-in
-// console client of the system tenant cannot be deleted (the server refuses with 409), so the page
-// offers no Delete for it.
+// buttons, the edit form (one Save), secret rotation and, in a danger zone, deletion. The server
+// marks two system-tenant clients with `managed_by`: the built-in console client cannot be deleted
+// (409), so the page offers no Delete for it; the environment admin client (ANVILID_ADMIN_CLIENT_ID)
+// refuses every change (409), so the page shows it read-only.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import { Info, KeyRound, ShieldCheck } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { type ClientView, api, unwrap } from "@/api/client";
-import { CONSOLE_CLIENT_ID } from "@/auth/oidc";
-import { SYSTEM_TENANT, useTenant, useTenantView } from "@/lib/tenant";
+import { useTenant, useTenantView } from "@/lib/tenant";
 import {
   AUTH_METHOD_LABELS,
   CLIENT_TYPE_LABELS,
@@ -31,10 +31,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime } from "@/lib/format";
 
-/** The anvil-console client of the system tenant: built in, not deletable. */
-function isBuiltInConsoleClient(tenant: string, client: ClientView): boolean {
-  return tenant === SYSTEM_TENANT && client.client_id === CONSOLE_CLIENT_ID;
-}
+/** Shown instead of the settings, rotation and deletion of the environment admin client. */
+export const ENVIRONMENT_CLIENT_NOTICE =
+  "Managed by the environment (ANVILID_ADMIN_CLIENT_ID). Change its secret there and restart; unset the variables to manage it here.";
 
 function Meta({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -232,7 +231,9 @@ function ClientPage() {
       ),
   });
   const client = query.data;
-  const builtIn = client ? isBuiltInConsoleClient(tenant, client) : false;
+  // The server sets managed_by (system tenant only); the console does not guess from the id.
+  const builtIn = client?.managed_by === "built_in";
+  const environment = client?.managed_by === "environment";
   const hasSecret = client?.auth_method === "client_secret_basic" || client?.auth_method === "client_secret_post";
 
   return (
@@ -253,6 +254,12 @@ function ClientPage() {
             <Badge variant="outline" data-testid="built-in-client">
               <ShieldCheck aria-hidden="true" />
               Built-in client
+            </Badge>
+          ) : null}
+          {environment ? (
+            <Badge variant="outline" data-testid="environment-client">
+              <ShieldCheck aria-hidden="true" />
+              Managed by the environment
             </Badge>
           ) : null}
         </div>
@@ -281,10 +288,24 @@ function ClientPage() {
               The console signs in with this client. It is part of AnvilID and cannot be deleted.
             </p>
           ) : null}
+          {environment ? (
+            <p
+              role="note"
+              className="flex items-start gap-2 rounded-md border p-3 text-sm"
+              data-testid="environment-client-note"
+            >
+              <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              {ENVIRONMENT_CLIENT_NOTICE}
+            </p>
+          ) : null}
           <Integration client={query.data} />
-          <EditClient client={query.data} />
-          {hasSecret ? <ClientSecret client={query.data} /> : null}
-          {builtIn ? null : <DeleteClient client={query.data} />}
+          {environment ? null : (
+            <>
+              <EditClient client={query.data} />
+              {hasSecret ? <ClientSecret client={query.data} /> : null}
+              {builtIn ? null : <DeleteClient client={query.data} />}
+            </>
+          )}
         </>
       )}
     </section>

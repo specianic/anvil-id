@@ -123,40 +123,57 @@ export const NAV_GROUPS = [
 export type NavGroup = (typeof NAV_GROUPS)[number];
 
 /**
+ * Where a console section exists: in every tenant, only in application tenants, or only in the
+ * system tenant.
+ */
+export type PageScope = "all" | "application" | "system";
+
+/**
  * The tenant-scoped console sections: the single source of the main navigation (grouped by `group`)
- * and of the tenant switcher's "keep the section" logic. `systemTenant: false` hides a section in
+ * and of the tenant switcher's "keep the section" logic. `scope: "application"` hides a section in
  * the system tenant; only sections the API refuses there are hidden (organizations do not exist in
- * the system tenant), working features stay visible.
+ * the system tenant), working features stay visible. `scope: "system"` shows a section only in the
+ * system tenant (admin API clients are system-tenant clients).
  */
 export const TENANT_PAGES = [
-  { to: "/t/$tenant", label: "Overview", group: "Applications", systemTenant: true },
-  { to: "/t/$tenant/clients", label: "Clients", group: "Applications", systemTenant: true },
-  { to: "/t/$tenant/connections", label: "Connections", group: "Applications", systemTenant: true },
-  { to: "/t/$tenant/users", label: "Users", group: "Users and access", systemTenant: true },
-  { to: "/t/$tenant/organizations", label: "Organizations", group: "Users and access", systemTenant: false },
-  { to: "/t/$tenant/roles", label: "Roles", group: "Users and access", systemTenant: true },
-  { to: "/t/$tenant/attributes", label: "Attributes", group: "Users and access", systemTenant: true },
-  { to: "/t/$tenant/sessions", label: "Sessions", group: "Users and access", systemTenant: true },
-  { to: "/t/$tenant/branding", label: "Branding", group: "Branding and email", systemTenant: true },
-  { to: "/t/$tenant/email", label: "Email", group: "Branding and email", systemTenant: true },
-  { to: "/t/$tenant/keys", label: "Signing keys", group: "Security", systemTenant: true },
-  { to: "/t/$tenant/password-profiles", label: "Password hash profiles", group: "Security", systemTenant: true },
-  { to: "/t/$tenant/audit", label: "Audit log", group: "Security", systemTenant: true },
-  { to: "/t/$tenant/settings", label: "Login settings", group: "Advanced", systemTenant: true },
-  { to: "/t/$tenant/webhooks", label: "Webhooks", group: "Advanced", systemTenant: true },
-] as const satisfies readonly { to: string; label: string; group: NavGroup; systemTenant: boolean }[];
+  { to: "/t/$tenant", label: "Overview", group: "Applications", scope: "all" },
+  { to: "/t/$tenant/clients", label: "Clients", group: "Applications", scope: "all" },
+  { to: "/t/$tenant/connections", label: "Connections", group: "Applications", scope: "all" },
+  { to: "/t/$tenant/users", label: "Users", group: "Users and access", scope: "all" },
+  { to: "/t/$tenant/organizations", label: "Organizations", group: "Users and access", scope: "application" },
+  { to: "/t/$tenant/roles", label: "Roles", group: "Users and access", scope: "all" },
+  { to: "/t/$tenant/attributes", label: "Attributes", group: "Users and access", scope: "all" },
+  { to: "/t/$tenant/sessions", label: "Sessions", group: "Users and access", scope: "all" },
+  { to: "/t/$tenant/branding", label: "Branding", group: "Branding and email", scope: "all" },
+  { to: "/t/$tenant/email", label: "Email", group: "Branding and email", scope: "all" },
+  { to: "/t/$tenant/keys", label: "Signing keys", group: "Security", scope: "all" },
+  { to: "/t/$tenant/password-profiles", label: "Password hash profiles", group: "Security", scope: "all" },
+  { to: "/t/$tenant/audit", label: "Audit log", group: "Security", scope: "all" },
+  { to: "/t/$tenant/settings", label: "Login settings", group: "Advanced", scope: "all" },
+  { to: "/t/$tenant/webhooks", label: "Webhooks", group: "Advanced", scope: "all" },
+] as const satisfies readonly { to: string; label: string; group: NavGroup; scope: PageScope }[];
 
 export type TenantPage = (typeof TENANT_PAGES)[number]["to"];
 
 /** The sections shown for `tenant`, grouped under NAV_GROUPS (empty groups are dropped). */
 export function navGroupsFor(tenant: string) {
-  const visible = TENANT_PAGES.filter((p) => tenant !== SYSTEM_TENANT || p.systemTenant);
+  const visible = TENANT_PAGES.filter((p) => scopeIncludes(p.scope, tenant));
   return NAV_GROUPS.map((group) => ({ group, pages: visible.filter((p) => p.group === group) })).filter(
     (g) => g.pages.length > 0,
   );
 }
 
-/** Whether a section exists in `tenant` (sections refused by the API in the system tenant do not). */
+/** Whether a section with `scope` exists in `tenant`. */
+function scopeIncludes(scope: PageScope, tenant: string): boolean {
+  if (scope === "all") return true;
+  return (tenant === SYSTEM_TENANT) === (scope === "system");
+}
+
+/**
+ * Whether a section exists in `tenant` (sections refused by the API in the system tenant and
+ * system-only sections in application tenants do not). Pages not in TENANT_PAGES exist everywhere.
+ */
 export function pageAvailableIn(page: TenantPage, tenant: string): boolean {
-  return tenant !== SYSTEM_TENANT || TENANT_PAGES.some((p) => p.to === page && p.systemTenant);
+  const entry = TENANT_PAGES.find((p) => p.to === page);
+  return entry ? scopeIncludes(entry.scope, tenant) : true;
 }
