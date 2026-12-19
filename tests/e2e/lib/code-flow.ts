@@ -108,6 +108,9 @@ export async function authorizationCodeFlow(
   );
   try {
     const callback = page.waitForRequest((r) => r.url().startsWith(client.redirect_uri));
+    // When signIn throws (a refusal the caller expects), the callback is never awaited: keep its
+    // rejection at test end from surfacing as an unhandled error. Awaiting it below still throws.
+    callback.catch(() => undefined);
     try {
       await page.goto(authorize.href);
     } catch (e) {

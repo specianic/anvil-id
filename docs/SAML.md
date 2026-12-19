@@ -94,6 +94,17 @@ curl -sX POST "$ANVIL/api/admin/v1/tenants/acme/organizations/globex/connections
   loopback or link-local destinations unless allow-listed by the operator).
 - A SAML connection has no secret (`PUT …/secret` answers `422`). SAML connections exist only
   in organizations; the tenant-level connection API refuses them.
+- `send_login_hint` (console: "Send the email entered at sign-in to the IdP"; the same key in
+  the admin API and tenant YAML) is off by default. When it is on, the AuthnRequest carries a
+  `<saml:Subject>` whose `<saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">`
+  is the email address the user typed on the email-first page, or the OIDC `login_hint` that
+  domain discovery routed to this connection (normalized to lowercase). A sign-in that did not
+  come through domain discovery (`organization=…`, or the connection's own sign-in button) sends
+  no Subject. The `NameIDPolicy` is unchanged. The hint is
+  advisory: an IdP may use it to prefill its login form, may ignore it, or, per SAML Profiles
+  §4.1.4.1, may answer with an error status when the person who signs in is someone else. The
+  identity always comes from the verified assertion, never from the hint. What the tested IdPs
+  do with it is in [Automated interop (CI)](#automated-interop-ci).
 
 Then configure the application at the IdP with the SP entity ID and ACS URL from the response,
 verify a domain and route it to the connection (ORGANIZATIONS.md). Users on that domain are sent
@@ -237,6 +248,23 @@ also prove certificate rollover in the order above and the refusal of a connecti
 the retired key (row 12), the organization's MFA policy after a SAML sign-in (row 15), and that an
 asserted address outside the organization's verified domains gets no account in a tenant with
 closed registration.
+
+**Login hint (`send_login_hint`).** Scenario 1 proves that the default AuthnRequest has no
+Subject. A further scenario turns the setting on for the main connection, starts from the
+email-first page with the user's address, and checks that the AuthnRequest carries that address as
+`<saml:NameID Format="…:emailAddress">` (with the `persistent` NameID policy unchanged). It then
+records what the IdP did, and turns the setting off again. Observed results:
+
+| IdP | Image | Observed behaviour | AnvilID | Date |
+|---|---|---|---|---|
+| Keycloak | `keycloak:26.8.2` | **Prefilled**: the login form's user name field held the address. After signing in (the test realm allows user names only, so the test replaced it with the user name), the response was `Success` and the user was the same as without the hint. | 1.2.0 pre-release (`main` at b51a127), local run | 2026-12-19 |
+| SimpleSAMLphp | `simplesamlphp:v2.5.3.1.20261023T014150` | **Ignored**: the login form was empty, and the sign-in completed as without the hint. | 1.2.0 pre-release (`main` at b51a127), local run | 2026-12-19 |
+| Shibboleth IdP | `shib-idp:5.2.3_20261117_rocky9_multiarch` | **Refused**: the IdP showed no login form and answered with status `Requester` / `UnknownPrincipal`. Its log reports that subject canonicalization of the requested `emailAddress` NameID failed. AnvilID showed its generic SAML error (audit `saml_login_failed`, reason `structure`). | 1.2.0 pre-release (`main` at b51a127), local run | 2026-12-19 |
+
+Images are the pinned ones from the table above. With the configuration in `tests/saml-interop/`,
+**leave `send_login_hint` off for Shibboleth IdP**: with it on, nobody can sign in through that
+connection. A Shibboleth deployment configured to canonicalize an `emailAddress` subject might
+behave differently, but this was not tested. No other IdP has been tested with the hint.
 
 **IdP settings the tests use** (what each IdP needed to work with AnvilID's profile):
 

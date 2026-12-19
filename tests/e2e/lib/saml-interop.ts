@@ -147,7 +147,7 @@ function keycloak(): InteropIdp {
       await expect(page.locator(form.password)).toBeVisible({ timeout: 30_000 });
     },
     usernameField: form.username,
-    expectedHintBehaviour: null,
+    expectedHintBehaviour: 'prefilled',
   };
   return idp;
 }
@@ -185,7 +185,7 @@ function simplesamlphp(): InteropIdp {
       await expect(page.locator(form.password)).toBeVisible({ timeout: 30_000 });
     },
     usernameField: form.username,
-    expectedHintBehaviour: null,
+    expectedHintBehaviour: 'ignored',
   };
   return idp;
 }
@@ -227,7 +227,7 @@ function shibboleth(): InteropIdp {
       await expect(page.locator(form.password)).toBeVisible({ timeout: 30_000 });
     },
     usernameField: form.username,
-    expectedHintBehaviour: null,
+    expectedHintBehaviour: 'refused',
   };
   return idp;
 }

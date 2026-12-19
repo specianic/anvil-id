@@ -589,6 +589,7 @@ for (const idp of IDPS) {
           const t0 = since();
           const capture = captureSaml(page, new URL(idp.baseUrl).origin);
           let prefilled = false;
+          let atLoginForm = false;
           let anvilError = false;
           let sub: string | null = null;
           try {
@@ -606,16 +607,28 @@ for (const idp of IDPS) {
                     anvilError = true;
                     throw new Error('AnvilID error page before the IdP login form');
                   }
+                  atLoginForm = true;
                   // Pitfall 8: read the user name field before the harness fills it.
                   const field = p.locator(idp.usernameField);
                   prefilled = (await field.count()) > 0 && (await field.inputValue()) === email;
+                  // The redirect to the client may never finish loading (Playwright routes only the
+                  // first request of a redirect chain), so the callback request itself is the signal.
+                  const callback = p
+                    .waitForRequest((r) => r.url().startsWith(client.redirect_uri), { timeout: 30_000 })
+                    .then(() => 'callback' as const)
+                    .catch(() => 'timeout' as const);
+                  const refused = error
+                    .waitFor({ state: 'visible', timeout: 30_000 })
+                    .then(() => 'error' as const)
+                    .catch(() => 'timeout' as const);
                   // Keycloak's interop realm signs in by user name only: login() replaces the hint.
                   await idp.login(p, idp.alice);
-                  await expect(error.or(p.getByText('callback captured'))).toBeVisible({ timeout: 30_000 });
-                  if (await error.isVisible()) {
+                  const outcome = await Promise.race([callback, refused]);
+                  if (outcome === 'error') {
                     anvilError = true;
                     throw new Error('AnvilID refused the response');
                   }
+                  if (outcome === 'timeout') throw new Error('neither the client callback nor an error page after the IdP');
                 },
                 issuer,
               );
@@ -659,6 +672,7 @@ for (const idp of IDPS) {
             subject_format: req.subjectFormat,
             name_id_policy_format: req.nameIdPolicyFormat,
             idp_behaviour: behaviour,
+            login_form_shown: atLoginForm,
             username_prefilled: prefilled,
             response_status: statusName(response?.statusCode ?? null),
             signed_in: sub !== null,
