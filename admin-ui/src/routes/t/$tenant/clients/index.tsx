@@ -71,23 +71,23 @@ function ClientsPage() {
     <section aria-labelledby="clients-heading" className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 id="clients-heading" className="text-xl font-semibold">
-          Clients
+          Applications
         </h1>
         <Button asChild size="sm">
           <Link to="/t/$tenant/clients/new" params={{ tenant }}>
-            New client
+            Create application
           </Link>
         </Button>
       </div>
       <DataTable
-        caption="Clients"
+        caption="Applications"
         columns={columns}
         data={query.data?.items}
         getRowId={(c) => c.client_id}
         isPending={query.isPending}
         isFetching={query.isFetching}
         error={query.error}
-        emptyMessage="No clients registered yet."
+        emptyMessage="No applications yet."
         pager={pager}
         nextCursor={query.data?.next_cursor}
       />

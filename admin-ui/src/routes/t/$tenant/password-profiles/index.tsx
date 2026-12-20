@@ -210,7 +210,7 @@ function PasswordProfilesPage() {
     <section aria-labelledby="profiles-heading" className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 id="profiles-heading" className="text-xl font-semibold">
-          Password hash profiles
+          Password import
         </h1>
         <Button
           size="sm"

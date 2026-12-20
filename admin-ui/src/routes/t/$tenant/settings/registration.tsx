@@ -26,7 +26,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
-import { SYSTEM_TENANT, tenantQueryKey, useTenant, useTenantView } from "@/lib/tenant";
+import { SYSTEM_TENANT, labelFor, tenantQueryKey, useTenant, useTenantView } from "@/lib/tenant";
 
 type TenantView = components["schemas"]["TenantView"];
 type DcrPolicy = components["schemas"]["DcrPolicy"];
@@ -509,10 +509,10 @@ function RegistrationPage() {
         params={{ tenant }}
         className="text-muted-foreground text-sm underline-offset-4 hover:underline"
       >
-        ← Login settings
+        ← {labelFor("/t/$tenant/settings", tenant)}
       </Link>
       <h1 id="registration-heading" className="text-xl font-semibold">
-        Dynamic client registration
+        App registration
       </h1>
       <p className="text-muted-foreground text-sm" data-testid="registration-explainer">
         Lets apps register themselves with this tenant (RFC 7591 dynamic registration and Client ID Metadata
@@ -521,7 +521,7 @@ function RegistrationPage() {
         <Link to="/t/$tenant/settings" hash="sign-up" params={{ tenant }} className="underline underline-offset-4">
           Sign-up
         </Link>{" "}
-        setting in Login settings.
+        setting in {labelFor("/t/$tenant/settings", tenant)}.
       </p>
       {query.isPending ? (
         <div role="status" aria-label="Loading registration settings" className="space-y-2">

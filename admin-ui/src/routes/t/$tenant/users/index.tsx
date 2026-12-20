@@ -6,7 +6,7 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { Search, UserPlus, X } from "lucide-react";
 import { type FormEvent, useId, useMemo, useState } from "react";
 import { type UserView, api, unwrap } from "@/api/client";
-import { SYSTEM_TENANT, useTenant } from "@/lib/tenant";
+import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
 import { AddAdministrator } from "@/components/AddAdministrator";
 import { Modal } from "@/components/ConfirmDialog";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
@@ -252,7 +252,7 @@ function UsersPage() {
     <section aria-labelledby="users-heading" className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h1 id="users-heading" className="text-xl font-semibold">
-          Users
+          {labelFor("/t/$tenant/users", tenant)}
         </h1>
         <div className="flex flex-wrap items-start gap-2">
           <CreateUser tenant={tenant} onCreated={setCreated} />

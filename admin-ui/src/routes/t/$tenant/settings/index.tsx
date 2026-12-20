@@ -1,4 +1,4 @@
-// Tenant login settings: who may sign up (registration mode, first), MFA policy, passwordless email
+// Tenant sign-in & sign-up settings ("Admin sign-in" in the system tenant): who may sign up (registration mode, first), MFA policy, passwordless email
 // sign-in, automatic account linking, registration through upstream connections, the default page
 // language, the token claim mapping of roles and permissions, the tenant PAR policy and the
 // headless flow API's allowed browser origins. One form with one Save (C-M12): a field-wise PATCH
@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
-import { tenantQueryKey, useDiscovery, useTenant, useTenantView } from "@/lib/tenant";
+import { labelFor, tenantQueryKey, useDiscovery, useTenant, useTenantView } from "@/lib/tenant";
 import type { components } from "@/api/schema";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { TOKEN_TARGETS } from "@/components/AttributeForm";
@@ -366,7 +366,7 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
           <p className="text-muted-foreground text-xs">
             This is about people creating accounts. Apps registering themselves are configured under{" "}
             <Link to="/t/$tenant/settings/registration" params={{ tenant: slug }} className="underline underline-offset-4">
-              Dynamic client registration
+              App registration
             </Link>
             .
           </p>
@@ -605,7 +605,7 @@ function MoreSettings() {
         <ul className="space-y-2 text-sm">
           <li>
             <Link to="/t/$tenant/settings/registration" params={{ tenant }} className={link} data-testid="registration-settings-link">
-              Dynamic client registration
+              App registration
             </Link>{" "}
             <span className="text-muted-foreground">
               Lets apps register themselves (RFC 7591, Client ID Metadata Documents, initial access tokens). Not about
@@ -620,7 +620,7 @@ function MoreSettings() {
           </li>
           <li>
             <Link to="/t/$tenant/password-profiles" params={{ tenant }} className={link} data-testid="password-profiles-link">
-              Password hash profiles
+              Password import
             </Link>{" "}
             <span className="text-muted-foreground">Firebase scrypt parameters for imported password hashes.</span>
           </li>
@@ -636,17 +636,17 @@ function MoreSettings() {
   );
 }
 
-function LoginSettingsPage() {
+function SignInSettingsPage() {
   const tenant = useTenant();
   const query = useTenantView(tenant);
 
   return (
     <section aria-labelledby="settings-heading" className="space-y-4">
       <h1 id="settings-heading" className="text-xl font-semibold">
-        Login settings
+        {labelFor("/t/$tenant/settings", tenant)}
       </h1>
       {query.isPending ? (
-        <div role="status" aria-label="Loading login settings" className="space-y-2">
+        <div role="status" aria-label="Loading sign-in settings" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />
           <Skeleton className="h-6 w-2/3" />
         </div>
@@ -663,4 +663,4 @@ function LoginSettingsPage() {
   );
 }
 
-export const Route = createFileRoute("/t/$tenant/settings/")({ component: LoginSettingsPage });
+export const Route = createFileRoute("/t/$tenant/settings/")({ component: SignInSettingsPage });

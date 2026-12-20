@@ -428,7 +428,7 @@ export function ClientForm({
 
   return (
     <>
-      <form onSubmit={submit} aria-label={create ? "New client" : "Edit client"} className="space-y-6" noValidate>
+      <form onSubmit={submit} aria-label={create ? "Create application" : "Edit application"} className="space-y-6" noValidate>
         {error instanceof ApiError && error.status === 422 && (
           <p role="alert" className="text-destructive text-sm">
             The client was not saved. Fix the errors below.

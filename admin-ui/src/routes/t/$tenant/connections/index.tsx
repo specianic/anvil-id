@@ -128,7 +128,7 @@ function ConnectionsPage() {
     <section aria-labelledby="connections-heading" className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 id="connections-heading" className="text-xl font-semibold">
-          Connections
+          Social &amp; enterprise login
         </h1>
         <Button asChild size="sm">
           <Link to="/t/$tenant/connections/new" params={{ tenant }} data-testid="new-connection">

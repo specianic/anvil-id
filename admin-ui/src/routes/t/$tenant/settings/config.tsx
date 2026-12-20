@@ -15,7 +15,7 @@ import { OneTimeSecret } from "@/components/WebhookForm";
 import { CheckboxField, StatusMessage } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useTenant } from "@/lib/tenant";
+import { labelFor, useTenant } from "@/lib/tenant";
 
 type ConfigPlan = components["schemas"]["ConfigPlanDto"];
 type ConfigChange = components["schemas"]["ConfigChangeDto"];
@@ -314,7 +314,7 @@ function ConfigPage() {
         params={{ tenant }}
         className="text-muted-foreground text-sm underline-offset-4 hover:underline"
       >
-        ← Login settings
+        ← {labelFor("/t/$tenant/settings", tenant)}
       </Link>
       <h1 id="config-heading" className="text-xl font-semibold">
         Configuration

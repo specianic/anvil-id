@@ -92,7 +92,7 @@ function EditClient({ client }: { client: ClientView }) {
     onMutate: () => setStatus(null),
     onSuccess: async (saved) => {
       queryClient.setQueryData(["client", tenant, client.client_id], saved);
-      setStatus("Client saved.");
+      setStatus("Application saved.");
       await queryClient.invalidateQueries({ queryKey: ["clients"] });
     },
   });
@@ -206,10 +206,10 @@ function DeleteClient({ client }: { client: ClientView }) {
   });
   return (
     <DangerZone
-      title="Delete this client"
-      description="The client is removed and every token issued to it is revoked. Apps using it can no longer sign users in. This cannot be undone."
+      title="Delete this application"
+      description="The application is removed and every token issued to it is revoked. Apps using it can no longer sign users in. This cannot be undone."
       confirmText={client.name}
-      actionLabel="Delete client"
+      actionLabel="Delete application"
       onConfirm={() => remove.mutate()}
       pending={remove.isPending}
       error={remove.error}
@@ -243,17 +243,17 @@ function ClientPage() {
         params={{ tenant }}
         className="text-muted-foreground text-sm underline-offset-4 hover:underline"
       >
-        ← Clients
+        Back to applications
       </Link>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h1 id="client-heading" className="text-xl font-semibold break-all">
-            {client?.name ?? "Client"}
+            {client?.name ?? "Application"}
           </h1>
           {builtIn ? (
             <Badge variant="outline" data-testid="built-in-client">
               <ShieldCheck aria-hidden="true" />
-              Built-in client
+              Built-in application
             </Badge>
           ) : null}
           {environment ? (
@@ -273,7 +273,7 @@ function ClientPage() {
         </Link>
       </div>
       {query.isPending ? (
-        <div role="status" aria-label="Loading client" className="space-y-2">
+        <div role="status" aria-label="Loading application" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />
           <Skeleton className="h-6 w-2/3" />
           <Skeleton className="h-6 w-1/3" />
@@ -285,7 +285,7 @@ function ClientPage() {
           <ClientFacts client={query.data} />
           {builtIn ? (
             <p className="text-muted-foreground text-sm" data-testid="built-in-client-note">
-              The console signs in with this client. It is part of AnvilID and cannot be deleted.
+              The console signs in with this application. It is part of AnvilID and cannot be deleted.
             </p>
           ) : null}
           {environment ? (
