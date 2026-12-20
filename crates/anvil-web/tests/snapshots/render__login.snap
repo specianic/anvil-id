@@ -14,7 +14,7 @@ expression: html
 <body>
 
 <main id="main" aria-labelledby="page-heading">
-<p class="anvil-tenant">Acme</p>
+<div class="anvil-brand-row"><p class="anvil-tenant">Acme</p></div>
 <h1 id="page-heading">Sign in</h1>
 
 

@@ -14,7 +14,7 @@ expression: "render_form(\"recovery_reset.html\", \"Choose a new password\", &f)
 <body>
 
 <main id="main" aria-labelledby="page-heading">
-<p class="anvil-tenant">Acme</p>
+<div class="anvil-brand-row"><p class="anvil-tenant">Acme</p></div>
 <h1 id="page-heading">Choose a new password</h1>
 <form id="recovery-reset" method="post" action="&#x2f;t&#x2f;acme&#x2f;ui&#x2f;recovery-reset?flow=f1" novalidate>
 <input type="hidden" name="csrf_token" value="csrf-sample-token">

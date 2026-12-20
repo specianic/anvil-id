@@ -33,8 +33,8 @@
 <tr id="session-{{ s.id }}"{% if s.current %} data-current{% endif %}>
 <td class="anvil-session-device" data-label="{{ t("sessions.col_device") }}"><bdi>{{ s.device }}</bdi>{% if s.current %} <span class="anvil-badge" id="session-current-marker">{{ t("account_content.this_device") }}</span>{% endif %}</td>
 <td class="anvil-session-ip" data-label="{{ t("sessions.col_ip") }}">{% if s.ip %}{{ s.ip }}{% else %}{{ t("sessions.unknown_ip") }}{% endif %}</td>
-<td data-label="{{ t("sessions.col_signed_in") }}"><time datetime="{{ s.created_iso }}">{{ s.created_ago }}</time><br><span class="anvil-time-secondary">{{ s.created }}</span></td>
-<td data-label="{{ t("sessions.col_last_active") }}"><time datetime="{{ s.last_seen_iso }}">{{ s.last_seen_ago }}</time><br><span class="anvil-time-secondary">{{ s.last_seen }}</span></td>
+<td data-label="{{ t("sessions.col_signed_in") }}"><time datetime="{{ s.created_iso }}">{{ s.created_ago }}</time><span class="anvil-time-secondary">{{ s.created }}</span></td>
+<td data-label="{{ t("sessions.col_last_active") }}"><time datetime="{{ s.last_seen_iso }}">{{ s.last_seen_ago }}</time><span class="anvil-time-secondary">{{ s.last_seen }}</span></td>
 <td>
 <form id="session-revoke-{{ s.id }}" method="post" action="{{ s.revoke_url }}">
 {{ csrf() }}

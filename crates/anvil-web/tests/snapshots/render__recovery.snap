@@ -14,7 +14,7 @@ expression: "render_form(\"recovery.html\", \"Reset your password\", &f)"
 <body>
 
 <main id="main" aria-labelledby="page-heading">
-<p class="anvil-tenant">Acme</p>
+<div class="anvil-brand-row"><p class="anvil-tenant">Acme</p></div>
 <h1 id="page-heading">Reset your password</h1>
 
 <p class="anvil-lead">Enter the email address for your account. If it is registered, we will send you a link to reset your password.</p>

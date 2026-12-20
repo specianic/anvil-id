@@ -12,8 +12,9 @@
     (the page frame; default: the sign-in card below), footer (below the frame: the language
     switcher of the pages before sign-in, else empty). A base.html override without these blocks
     keeps the card layout everywhere.
-    The card shows the tenant monogram (`brand-monogram`, page.monogram) before the tenant name;
-    the tenant theme stylesheet hides it when the tenant has a logo. The language switcher
+    The card shows the tenant monogram (`brand-monogram`, page.monogram) and the tenant name in
+    one row (`anvil-brand-row`); the tenant theme stylesheet hides the monogram when the tenant has
+    a logo. The language switcher
     (`language-switcher`, one link `language-{tag}` per catalog, page.languages) is a list of GET
     links carrying `ui_locales`: no JavaScript. -#}
 <body{% block body_attrs %}{% endblock %}>
@@ -22,9 +23,8 @@
 {% endif %}
 {% block frame %}<main id="main" aria-labelledby="page-heading">
 {% if page.theme_css %}<span class="anvil-logo" role="img" aria-label="{{ page.tenant_name | default(page.title) }}"></span>
-{% endif %}{% if page.monogram %}<span class="anvil-monogram" id="brand-monogram" aria-hidden="true">{{ page.monogram }}</span>
-{% endif %}{% if page.tenant_name %}<p class="anvil-tenant">{{ page.tenant_name }}</p>{% endif %}
-<h1 id="page-heading">{% block heading %}{{ page.title }}{% endblock %}</h1>
+{% endif %}{% if page.monogram or page.tenant_name %}<div class="anvil-brand-row">{% if page.monogram %}<span class="anvil-monogram" id="brand-monogram" aria-hidden="true">{{ page.monogram }}</span>{% endif %}{% if page.tenant_name %}<p class="anvil-tenant">{{ page.tenant_name }}</p>{% endif %}</div>
+{% endif %}<h1 id="page-heading">{% block heading %}{{ page.title }}{% endblock %}</h1>
 {% block content %}{% endblock %}
 </main>
 {% endblock %}{% block footer %}{% if page.languages %}<footer class="anvil-footer" id="page-footer">

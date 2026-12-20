@@ -14,7 +14,7 @@ expression: "render_form(\"setup.html\", \"Set up AnvilID\", &f)"
 <body>
 
 <main id="main" aria-labelledby="page-heading">
-<p class="anvil-tenant">Acme</p>
+<div class="anvil-brand-row"><p class="anvil-tenant">Acme</p></div>
 <h1 id="page-heading">Set up AnvilID</h1>
 
 <p class="anvil-lead">Create the first administrator account. You will use it to sign in to the admin console.</p>

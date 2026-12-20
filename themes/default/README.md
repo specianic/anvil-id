@@ -286,6 +286,13 @@ Release 0.2 pages:
   `sessions-revoke-others` / `sessions-revoke-others-submit`.
 - Connected apps: `app-list`, `app-{n}` (`data-client-id`), `app-{n}-name`, `app-revoke-{n}` /
   `app-revoke-{n}-submit`, `apps-empty`.
+  Since 1.3: `session-current-marker` is an `anvil-badge` ("This device"); each `<time>` holds the
+  relative time ("5 minutes ago", computed on the server) with the ISO instant in `datetime`, and
+  the absolute UTC time follows in `anvil-time-secondary`; the form `sessions-revoke-others` comes
+  before the table.
+- Connected apps (1.3): intro `apps-intro` (what the list is, what removing access does); the empty
+  state `apps-empty-state` holds `apps-empty` and its explanation `apps-empty-hint`.
+- Profile (1.3): intro `profile-intro` above `profile-form`.
 
 Release 0.3 pages:
 
@@ -436,6 +443,29 @@ Release 1.0 rc.4 pages and ids:
   ("Start signing in again here", keeps `request=`).
 - The first field of a sign-in form has `autofocus`.
 
+Release 1.3 sign-in pages:
+
+- Brand: `brand-monogram` (`anvil-monogram`, the tenant initials, `aria-hidden`) and the tenant
+  name (`anvil-tenant`) in one row (`anvil-brand-row`) above the heading; the tenant theme
+  stylesheet hides the monogram when the tenant has a logo. End-user pages of the system tenant
+  read "AnvilID console" where other tenants show their display name.
+- `continue-to` (`anvil-continue-to`): "to continue to {app}" under the heading of the sign-in
+  and identify pages, when an application asked.
+- `login-passkey-or`: the "or" divider before the passkey button (`anvil-passkey-companion`:
+  hidden, like the button, until `webauthn.js` runs).
+- Footer: `page-footer` (`anvil-footer`) with the language switcher `language-switcher`
+  (`anvil-language-switcher`, a list of GET links carrying `ui_locales`, one `language-{tag}` per
+  catalog, the current one with `aria-current="true"`) on the pages before sign-in. Each catalog
+  names itself with the message id `language-name` (`signin_ux.ftl`).
+- Form-level messages sit above the fields; the container gets `anvil-form-error` when one of them
+  is an error. The registration and recovery-reset password fields carry the info message
+  `password.min_length` (argument `min`). The error page's `error-label` reads "Error {status}".
+- Signed-in page (`message.html` when signed in): `message-body` says who is signed in and where;
+  `link-account` ("Manage your account", `anvil-button-primary`) is the main action, Sign out is
+  secondary.
+- Way-forward links of the error page, `link-account` on the signed-in page and `logout-cancel` are
+  links styled as buttons (`a.anvil-button-primary`, `a.anvil-button-secondary`).
+
 Contract sentences of the logout pages (`locales/en/logout.ftl`). The conformance browser
 configuration (`tests/conformance/config.template.json`) waits for these exact English texts:
 
@@ -529,8 +559,8 @@ sign-out buttons are danger.
 
 | Class | Used for |
 |---|---|
-| `anvil-button-primary` | The primary action (same as a bare `button`: `--anvil-primary` fill, `--anvil-primary-text` text) |
-| `anvil-button-secondary` | Outlined in `--anvil-link` (`anvil-secondary` stays as an alias): Sign out, Deny, connect, regenerate |
+| `anvil-button-primary` | The primary action (same as a bare `button`: `--anvil-primary` fill, `--anvil-primary-text` text). On an `<a>` it makes the link look like the primary button |
+| `anvil-button-secondary` | Outlined in `--anvil-link` (`anvil-secondary` stays as an alias): Sign out, Deny, connect, regenerate. Also styles an `<a>` |
 | `anvil-button-ghost` | Text-only button in `--anvil-link` with a hover background |
 | `anvil-button-danger` | Remove, revoke, unlink: `--anvil-danger` text and border on `--anvil-danger-bg` |
 | `anvil-button-link` | A button that looks like a link (`--anvil-link`, underlined, no padding) |
@@ -562,11 +592,13 @@ Rows, status and brand (defined in `anvil.css`, used by the account and sign-in 
 | `anvil-method-row` | A row with title, description, status and an action at the end (stacks below 30rem) |
 | `anvil-status-ok`, `anvil-status-off`, `anvil-status-warn` | Status line with a mark that is not colour alone. The bare `anvil-status` (status code on the error page) has no box style |
 | `anvil-badge` | Small label next to a name ("This device", "Verified") |
-| `anvil-time-secondary` | Absolute UTC time next to a relative time |
+| `anvil-time-secondary` | Absolute UTC time on its own line below a relative time |
 | `anvil-overview-grid`, `anvil-overview-card` | Account overview cards |
 | `anvil-links-list` | The overview's list of every account section (wrapping row of links) |
 | `anvil-status-line` | The security page's "2-step verification: On/Off" line |
 | `anvil-passkey-name` | The passkey name field; hidden while the Add passkey button is hidden (no JavaScript) |
+| `anvil-passkey-companion` | Text that belongs to the passkey button (the sign-in page's "or" divider); hidden with the button |
+| `anvil-brand-row` | Monogram and tenant name in one row above the sign-in heading (the logo sits above it) |
 | `anvil-monogram` | Tenant initials when there is no logo |
 | `anvil-continue-to` | "to continue to {app}" below the sign-in heading |
 | `anvil-footer` | Footer slot below the card or the account column |

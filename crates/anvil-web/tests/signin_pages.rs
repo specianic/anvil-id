@@ -185,8 +185,14 @@ async fn tenant_without_a_logo_shows_its_monogram_and_a_logo_hides_it() {
         "<span class=\"anvil-monogram\" id=\"brand-monogram\" aria-hidden=\"true\">"
     );
     assert_eq!(text_of(&html, "brand-monogram"), "D");
-    // The monogram comes before the tenant name, inside the card.
+    // The monogram comes before the tenant name, in one brand row inside the card (09.3-16).
     assert!(html.find("brand-monogram") < html.find("anvil-tenant"));
+    assert!(
+        html.contains("<div class=\"anvil-brand-row\"><span class=\"anvil-monogram\" id=\"brand-monogram\""),
+        "{html}"
+    );
+    let base_css = app.get("/assets/anvil.css").await.text();
+    assert!(base_css.contains(".anvil-brand-row {"), "the brand row is styled");
     let css = app.get("/theme/theme.css").await.text();
     assert!(!css.contains("anvil-monogram"), "{css}");
 
@@ -451,4 +457,31 @@ async fn error_page_has_one_heading_a_status_label_and_button_links() {
             && first_tag.contains("class=\"anvil-button-primary\""),
         "{html}"
     );
+}
+
+#[tokio::test]
+async fn passkey_or_divider_uses_the_companion_class_hidden_with_its_button() {
+    // 09.3-16: the "or" before the passkey button is hidden like the button until webauthn.js runs,
+    // through a class of its own (not the account page's passkey name field class).
+    let app = TestApp::new().await;
+    let html = app.get("/ui/login").await.html();
+    assert_eq!(
+        tag(&html, "login-passkey-or"),
+        "<p class=\"anvil-muted anvil-passkey-companion\" id=\"login-passkey-or\">"
+    );
+    let css = app.get("/assets/anvil.css").await.text();
+    assert!(
+        css.contains("form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-companion"),
+        "the divider is hidden while the passkey button is"
+    );
+}
+
+#[tokio::test]
+async fn links_styled_as_buttons_have_button_rules() {
+    // 09.3-16: the error page's ways forward, "Manage your account" and "Stay signed in" are links
+    // with the button classes; the stylesheet styles them (not only `button.*`).
+    let app = TestApp::new().await;
+    let css = app.get("/assets/anvil.css").await.text();
+    assert!(css.contains("a.anvil-button-primary {"), "primary link rule");
+    assert!(css.contains("a.anvil-button-secondary {"), "secondary link rule");
 }

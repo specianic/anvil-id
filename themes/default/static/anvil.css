@@ -493,7 +493,52 @@ button.anvil-button-link:hover {
   text-decoration-thickness: 2px;
 }
 
-/* Form-level error above the fields ("The email or password is wrong."). */
+/* Links styled as buttons (the error page's ways forward, "Manage your account" on the signed-in
+   page, "Stay signed in" on the sign-out confirmation): the same box as the buttons above. */
+a.anvil-button-primary,
+a.anvil-button-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 2.75rem;
+  padding: 0.625rem var(--anvil-space-4);
+  font-weight: 600;
+  line-height: 1.5rem;
+  text-align: center;
+  text-decoration: none;
+  border-radius: var(--anvil-radius);
+}
+
+a.anvil-button-primary {
+  color: var(--anvil-primary-text);
+  background: var(--anvil-primary);
+  border: 0;
+}
+
+a.anvil-button-secondary {
+  color: var(--anvil-link);
+  background: transparent;
+  border: 1px solid var(--anvil-link);
+}
+
+a.anvil-button-primary:hover {
+  filter: brightness(1.08);
+}
+
+a.anvil-button-secondary:hover {
+  background: var(--anvil-code-bg);
+}
+
+/* Form-level error above the fields ("The email or password is wrong."): the container is the one
+   box, so the error paragraphs inside it do not draw a second one. */
+.anvil-form-error .anvil-message-error {
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
 .anvil-form-error {
   margin: 0;
   padding: var(--anvil-space-2) var(--anvil-space-3);
@@ -1267,8 +1312,9 @@ main.anvil-account-main {
   white-space: nowrap;
 }
 
-/* Absolute UTC time shown next to a relative one ("2 hours ago · 2026-12-20 10:00 UTC"). */
+/* Absolute UTC time on its own line below a relative one ("2 hours ago", then "2026-12-20 10:00 UTC"). */
 .anvil-time-secondary {
+  display: block;
   color: var(--anvil-muted);
   font-size: var(--anvil-text-small);
 }
@@ -1328,8 +1374,24 @@ main.anvil-account-main {
 
 /* The passkey name field shows only once webauthn.js revealed the Add button: without
    JavaScript (or WebAuthn) there is no field without its button. */
-form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-name {
+form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-name,
+form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-companion {
   display: none;
+}
+
+/* Brand row above the sign-in heading: the monogram and the tenant name side by side (the logo,
+   when there is one, sits above the row and the theme stylesheet hides the monogram). */
+.anvil-brand-row {
+  display: flex;
+  align-items: center;
+  gap: var(--anvil-space-3);
+  margin: 0 0 var(--anvil-space-2);
+}
+
+.anvil-brand-row .anvil-tenant {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Brand: initials when the tenant has no logo. */

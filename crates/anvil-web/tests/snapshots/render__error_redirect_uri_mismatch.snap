@@ -14,7 +14,7 @@ expression: html
 <body>
 
 <main id="main" aria-labelledby="page-heading">
-<p class="anvil-tenant">Acme</p>
+<div class="anvil-brand-row"><p class="anvil-tenant">Acme</p></div>
 <h1 id="page-heading">This app&#x27;s sign-in link is set up wrongly</h1>
 
 <p class="anvil-error-label" id="error-label"><svg class="anvil-icon" aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="7" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg> <span>Error 400</span></p>
