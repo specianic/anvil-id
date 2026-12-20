@@ -68,6 +68,8 @@ interface DataTableProps<TData extends RowData> {
   rowLink?: (row: TData) => RowLink;
   /** Plural noun of the "N items" count shown instead of the pager when there is one page. */
   itemNoun?: string;
+  /** data-* attributes of a row's <tr> (stable hooks for specs, e.g. { "data-kind": row.kind }). */
+  rowAttributes?: (row: TData) => Record<`data-${string}`, string>;
 }
 
 /** Clicks on these (or inside them) are the element's own, not a row navigation. */
@@ -98,6 +100,7 @@ export function DataTable<TData extends RowData>({
   nextCursor,
   rowLink,
   itemNoun,
+  rowAttributes,
 }: DataTableProps<TData>) {
   const navigate = useNavigate();
   const table = useTable({
@@ -169,6 +172,7 @@ export function DataTable<TData extends RowData>({
                 return (
                   <TableRow
                     key={row.id}
+                    {...rowAttributes?.(row.original)}
                     onClick={link ? onRowClick(link) : undefined}
                     className={cn(
                       "max-md:relative max-md:block max-md:rounded-md max-md:border max-md:p-2 max-md:last:border!",

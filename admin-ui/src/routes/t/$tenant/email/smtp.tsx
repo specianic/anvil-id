@@ -1,20 +1,30 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute } from "@tanstack/react-router";
+// SMTP settings of a tenant. The delivery status and the stored settings come from GET
+// email-delivery (one 200 answer, never a 404 probe of GET /smtp). Saving makes the tenant use its
+// own server; "Use installation SMTP server" deletes the tenant settings (DELETE /smtp). The test
+// send uses the stored settings, so it is offered once the tenant has its own server.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
-import { type SmtpState, fetchTenantSmtp, smtpQueryKey, smtpState, useSystemInfo } from "@/lib/smtp";
+import { emailDeliveryQueryKey, useEmailDelivery, useSystemInfo } from "@/lib/smtp";
 import { useTenant } from "@/lib/tenant";
 import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { TestEmailForm } from "@/components/EmailPreview";
+import { FormActions } from "@/components/FormActions";
+import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
-import { SelectField, StatusMessage, TextField, fieldErrors } from "@/components/form";
+import { StatusBadge } from "@/components/StatusBadge";
+import { SelectField, TextField, fieldErrors } from "@/components/form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DELIVERY_SOURCES, type EmailDeliverySource } from "@/lib/email";
 
 type SmtpSettingsView = components["schemas"]["SmtpSettingsView"];
 type SmtpTls = components["schemas"]["SmtpTls"];
+type EmailDeliveryView = components["schemas"]["EmailDeliveryView"];
 
 const TLS_OPTIONS: readonly { value: SmtpTls; label: string }[] = [
   { value: "starttls", label: "STARTTLS (port 587)" },
@@ -22,41 +32,28 @@ const TLS_OPTIONS: readonly { value: SmtpTls; label: string }[] = [
   { value: "none", label: "None (plain text, local relays only)" },
 ];
 
-const smtpKey = smtpQueryKey;
-
-/**
- * Where this tenant's mail goes right now (C-M14), from the tenant settings and the installation's
- * `smtp_configured`; never assumed.
- */
-function SmtpSource({ state }: { state: SmtpState }) {
-  if (state === "none") {
+/** Where this tenant's mail goes right now (C-M14), from GET email-delivery; never assumed. */
+function SmtpSource({ source }: { source: EmailDeliverySource }) {
+  const shown = DELIVERY_SOURCES[source];
+  if (source === "none") {
     return (
-      <Alert variant="destructive" data-testid="smtp-source" data-state={state}>
+      <Alert variant="destructive" data-testid="smtp-source" data-state={source}>
         <AlertTitle>No SMTP server configured</AlertTitle>
         <AlertDescription>
-          <p>
-            No SMTP server configured — verification, recovery and invitation emails can't be sent. Enter a server
-            below, or ask the operator to configure the installation's SMTP server.
-          </p>
+          <p>{shown.description}</p>
         </AlertDescription>
       </Alert>
     );
   }
-  const text: Record<Exclude<SmtpState, "none">, string> = {
-    tenant: "This tenant sends email through its own SMTP server (below).",
-    installation:
-      "This tenant uses the installation's SMTP server, configured by the operator. Save settings here to use a different server.",
-    unknown:
-      "This tenant has no SMTP settings of its own. Whether the installation has an SMTP server could not be read.",
-  };
   return (
-    <p className="text-muted-foreground text-sm" data-testid="smtp-source" data-state={state}>
-      {text[state]}
-    </p>
+    <div className="space-y-1 text-sm" data-testid="smtp-source" data-state={source}>
+      <StatusBadge tone={shown.tone}>{shown.label}</StatusBadge>
+      <p className="text-muted-foreground">{shown.description}</p>
+    </div>
   );
 }
 
-function SmtpForm({ current, state }: { current: SmtpSettingsView | null; state: SmtpState }) {
+function SmtpForm({ current, source }: { current: SmtpSettingsView | null; source: EmailDeliverySource }) {
   const tenant = useTenant();
   const queryClient = useQueryClient();
   const [host, setHost] = useState(current?.host ?? "");
@@ -88,9 +85,9 @@ function SmtpForm({ current, state }: { current: SmtpSettingsView | null; state:
     onMutate: () => setStatus(null),
     onSuccess: async (saved) => {
       setPassword("");
-      queryClient.setQueryData(smtpKey(tenant), saved);
+      queryClient.setQueryData<EmailDeliveryView>(emailDeliveryQueryKey(tenant), { source: "tenant", smtp: saved });
       setStatus("SMTP settings saved.");
-      await queryClient.invalidateQueries({ queryKey: smtpKey(tenant) });
+      await queryClient.invalidateQueries({ queryKey: emailDeliveryQueryKey(tenant) });
     },
   });
 
@@ -100,13 +97,12 @@ function SmtpForm({ current, state }: { current: SmtpSettingsView | null; state:
     },
     onSuccess: async () => {
       setConfirmRemove(false);
-      queryClient.setQueryData(smtpKey(tenant), null);
       setStatus(
         installationConfigured === false
           ? "Tenant SMTP settings removed. No SMTP server is configured now: emails can't be sent."
           : "Tenant SMTP settings removed; the installation's SMTP server is used.",
       );
-      await queryClient.invalidateQueries({ queryKey: smtpKey(tenant) });
+      await queryClient.invalidateQueries({ queryKey: emailDeliveryQueryKey(tenant) });
     },
   });
 
@@ -130,7 +126,7 @@ function SmtpForm({ current, state }: { current: SmtpSettingsView | null; state:
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <SmtpSource state={state} />
+        <SmtpSource source={source} />
         <form onSubmit={submit} aria-label="SMTP settings" className="grid gap-4 sm:grid-cols-2" noValidate>
           {otherError ? (
             <div className="sm:col-span-2">
@@ -199,20 +195,22 @@ function SmtpForm({ current, state }: { current: SmtpSettingsView | null; state:
             onChange={(e) => setPassword(e.target.value)}
             errors={errors.password}
           />
-          <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <Button type="submit" disabled={save.isPending}>
-              {save.isPending ? "Saving…" : "Save SMTP settings"}
-            </Button>
-            {current !== null && (
-              <Button type="button" variant="outline" onClick={() => setConfirmRemove(true)}>
-                {installationConfigured === false ? "Remove tenant SMTP settings" : "Use installation SMTP"}
-              </Button>
-            )}
-          </div>
           <div className="sm:col-span-2">
-            <StatusMessage message={status} />
+            <FormActions submitLabel="Save SMTP settings" pending={save.isPending} status={{ message: status }} />
           </div>
         </form>
+        {source === "tenant" && (
+          <div className="space-y-2 border-t pt-4">
+            <p className="text-muted-foreground text-sm">
+              {installationConfigured === false
+                ? "Remove the tenant's settings to stop using this server. The installation has no SMTP server, so email can't be sent afterwards."
+                : "Remove the tenant's settings to send through the installation's SMTP server again."}
+            </p>
+            <Button type="button" variant="outline" onClick={() => setConfirmRemove(true)}>
+              {installationConfigured === false ? "Remove tenant SMTP settings" : "Use installation SMTP server"}
+            </Button>
+          </div>
+        )}
         <ConfirmDialog
           open={confirmRemove}
           title="Remove tenant SMTP settings?"
@@ -237,26 +235,8 @@ function SmtpForm({ current, state }: { current: SmtpSettingsView | null; state:
   );
 }
 
-function TestSend() {
+function TestSend({ source }: { source: EmailDeliverySource }) {
   const tenant = useTenant();
-  const [to, setTo] = useState("");
-  const send = useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/api/admin/v1/tenants/{slug}/smtp/test", {
-          params: { path: { slug: tenant } },
-          body: { to: to.trim() },
-        }),
-      ),
-  });
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    send.mutate();
-  };
-
-  const errors = fieldErrors(send.error);
-  const result = send.data;
   return (
     <Card>
       <CardHeader>
@@ -265,32 +245,13 @@ function TestSend() {
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <form onSubmit={submit} aria-label="Send a test email" className="space-y-4" noValidate>
-          <TextField
-            label="Recipient"
-            name="to"
-            type="email"
-            autoComplete="email"
-            required
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            errors={errors.to}
-          />
-          <Button type="submit" disabled={send.isPending}>
-            {send.isPending ? "Sending…" : "Send test email"}
-          </Button>
-          <div aria-live="polite" role="status" data-testid="smtp-test-result">
-            {send.isSuccess && result?.delivered && (
-              <p className="rounded-md border px-3 py-2 text-sm">Test email delivered to the SMTP server.</p>
-            )}
-            {send.isSuccess && result && !result.delivered && (
-              <p className="border-destructive text-destructive rounded-md border px-3 py-2 text-sm">
-                Delivery failed: {result.error ?? "unknown error"}
-              </p>
-            )}
-          </div>
-          {send.isError && !errors.to ? <ProblemAlert error={send.error} /> : null}
-        </form>
+        {source === "tenant" ? (
+          <TestEmailForm tenant={tenant} variant="outline" />
+        ) : (
+          <p className="text-muted-foreground text-sm" data-testid="email-test-unavailable">
+            The test send uses the tenant's saved SMTP settings. Save a server above to send a test email.
+          </p>
+        )}
       </CardContent>
     </Card>
   );
@@ -298,40 +259,28 @@ function TestSend() {
 
 function SmtpPage() {
   const tenant = useTenant();
-  const query = useQuery({
-    queryKey: smtpKey(tenant),
-    // Edits live in local state; a background refetch must not overwrite them.
-    staleTime: Number.POSITIVE_INFINITY,
-    queryFn: ({ signal }) => fetchTenantSmtp(tenant, signal),
-  });
-  const info = useSystemInfo();
+  const delivery = useEmailDelivery(tenant);
 
   return (
-    <section aria-labelledby="smtp-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/email"
-        params={{ tenant }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        ← Email
-      </Link>
-      <h1 id="smtp-heading" className="text-xl font-semibold">
-        SMTP settings
-      </h1>
-      {query.isPending || info.isPending ? (
+    <section className="space-y-4">
+      <PageHeader
+        title="SMTP settings"
+        tenant={tenant}
+        crumbs={[{ label: "Email", to: "/t/$tenant/email", params: { tenant } }, { label: "SMTP settings" }]}
+        description="The mail server this tenant sends verification, recovery and invitation emails through."
+      />
+      {delivery.isPending ? (
         <div role="status" aria-label="Loading SMTP settings" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />
           <Skeleton className="h-6 w-2/3" />
         </div>
-      ) : query.isError ? (
-        <ProblemAlert error={query.error} />
+      ) : delivery.isError ? (
+        <ProblemAlert error={delivery.error} />
       ) : (
         <>
-          <SmtpForm
-            current={query.data}
-            state={smtpState(query.data, info.data?.smtp_configured)}
-          />
-          <TestSend />
+          {/* Initial values from the first load only: later refetches must not overwrite edits. */}
+          <SmtpForm current={delivery.data.smtp ?? null} source={delivery.data.source} />
+          <TestSend source={delivery.data.source} />
         </>
       )}
     </section>
