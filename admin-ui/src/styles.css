@@ -131,6 +131,21 @@
   background-size: 1rem 1rem;
 }
 
+/* The console's one text-link style: link colour, underline on hover, the shared focus ring. Call
+   sites add only layout or type modifiers ("link font-mono text-sm"); no local link class copies. */
+@utility link {
+  color: var(--link);
+  border-radius: var(--radius);
+  text-underline-offset: 4px;
+  &:hover {
+    text-decoration-line: underline;
+  }
+  &:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

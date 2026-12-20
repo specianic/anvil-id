@@ -33,7 +33,7 @@ interface PageHeaderProps {
   crumbs?: Crumb[];
   /** One line under the h1. */
   description?: ReactNode;
-  /** Primary action (and optional overflow), right-aligned; wraps on a phone. */
+  /** Primary action (and optional overflow), right-aligned on the h1's row; wraps under the title on a phone. */
   actions?: ReactNode;
 }
 
@@ -103,12 +103,17 @@ export function PageHeader({ title, tenant, crumbs, description, actions }: Page
     <header className="space-y-2">
       {tenant ? <TenantDocumentTitle title={title} tenant={tenant} /> : <DocumentTitle title={title} />}
       {crumbs && crumbs.length > 0 && <Breadcrumb crumbs={crumbs} />}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-xl font-semibold break-words">{title}</h1>
-          {description && <p className="text-muted-foreground text-sm">{description}</p>}
-        </div>
-        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {/* From md up: the h1 and the actions share row 1 (actions top-aligned, never pushed down by a
+          long description), the description spans row 2 under the title column. Below md the
+          actions wrap under the title block. */}
+      <div className="grid grid-cols-1 items-start gap-x-3 gap-y-1 md:grid-cols-[minmax(0,1fr)_auto]">
+        <h1 className="min-w-0 text-xl font-semibold break-words">{title}</h1>
+        {description && <p className="text-muted-foreground text-sm md:col-start-1 md:row-start-2">{description}</p>}
+        {actions && (
+          <div className="flex flex-wrap gap-2 max-md:mt-2 md:col-start-2 md:row-start-1 md:flex-nowrap md:justify-end" data-testid="page-header-actions">
+            {actions}
+          </div>
+        )}
       </div>
     </header>
   );

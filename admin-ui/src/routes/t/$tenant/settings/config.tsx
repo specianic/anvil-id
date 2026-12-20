@@ -14,11 +14,10 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { OneTimeSecret } from "@/components/WebhookForm";
-import { CheckboxField, StatusMessage, controlClass } from "@/components/form";
+import { CheckboxField, StatusMessage, fileInputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { labelFor, useTenant } from "@/lib/tenant";
-import { cn } from "@/lib/utils";
 
 type ConfigPlan = components["schemas"]["ConfigPlanDto"];
 type ConfigChange = components["schemas"]["ConfigChangeDto"];
@@ -235,10 +234,7 @@ function PlanAndApply() {
             accept="application/json,.json"
             onChange={(e) => void choose(e.target.files?.[0])}
             aria-describedby="config-file-hint"
-            className={cn(
-              controlClass,
-              "file:bg-muted file:text-foreground cursor-pointer file:mr-3 file:cursor-pointer file:rounded file:border-0 file:px-2 file:py-0.5 file:text-sm file:font-medium",
-            )}
+            className={fileInputClass}
             data-testid="config-file"
           />
           <p id="config-file-hint" className="text-muted-foreground text-xs">

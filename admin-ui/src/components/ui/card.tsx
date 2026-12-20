@@ -2,6 +2,8 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 
 // Specianic: cards are square and structured by a hairline border, never a shadow.
+// The header has no row gap: the space above a description is the description's own margin, so a
+// card with a title only has no empty band under it (the second grid row collapses to 0).
 
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
@@ -21,7 +23,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card-header"
       className={cn(
-        "@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-6",
+        "@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-x-2 px-6 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-6",
         className
       )}
       {...props}
@@ -43,7 +45,7 @@ function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn("mt-2 text-sm text-muted-foreground", className)}
       {...props}
     />
   )

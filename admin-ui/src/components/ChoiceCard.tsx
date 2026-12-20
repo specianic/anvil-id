@@ -66,6 +66,8 @@ export function ChoiceCardGroup<T extends string>({
                 !checked && !choice.disabled && "hover:bg-muted/50",
               )}
             >
+              {/* Visually hidden: the card is the control (border, check mark, focus ring), so the
+                  radio carries no visible style of its own (form.tsx Radio is for visible radios). */}
               <input
                 type="radio"
                 name={name}

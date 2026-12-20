@@ -15,7 +15,7 @@ import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
-import { CheckboxField, TextField, controlClass } from "@/components/form";
+import { CheckboxField, TextField, fileInputClass } from "@/components/form";
 import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -369,7 +369,7 @@ function ImportUsersPage() {
                   id={fileId}
                   type="file"
                   accept=".csv,.ndjson,.jsonl,text/csv,application/x-ndjson,text/plain"
-                  className={controlClass}
+                  className={fileInputClass}
                   aria-describedby={fileError ? `${fileHintId} ${fileErrorId}` : fileHintId}
                   aria-invalid={fileError ? true : undefined}
                   onChange={(e) => void chooseFile(e.target.files?.[0])}

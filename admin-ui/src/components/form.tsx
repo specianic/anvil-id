@@ -22,6 +22,32 @@ export const radioClass =
  */
 export const selectClass = `${controlClass} bg-select-chevron appearance-none pr-8`;
 
+/**
+ * The select look with extra classes (size, width). The extras go through tailwind-merge with the
+ * control classes only; the chevron classes are appended afterwards (see selectClass).
+ */
+export function selectClassWith(className?: string): string {
+  return className ? `${cn(controlClass, className)} bg-select-chevron appearance-none pr-8` : selectClass;
+}
+
+/** Native file input: the control look with a muted "Choose file" button inside it. */
+export const fileInputClass = cn(
+  controlClass,
+  "cursor-pointer file:bg-muted file:text-foreground file:mr-3 file:cursor-pointer file:rounded-sm file:border-0 file:px-2 file:py-0.5 file:text-sm file:font-medium",
+);
+
+/**
+ * A row of tabs or section links that scrolls sideways instead of wrapping (the user page's tabs,
+ * the organization sections). Its items are focusable, so the strip scrolls by keyboard; the page
+ * scrolls the current item into view on mount (scrollCurrentIntoView).
+ */
+export const tabStripClass = "flex gap-1 overflow-x-auto overflow-y-hidden border-b whitespace-nowrap";
+
+/** Brings the current tab of a tab strip into view (no vertical page scroll beyond "nearest"). */
+export function scrollCurrentIntoView(el: Element | null | undefined): void {
+  el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 /** A styled native checkbox without a label (the caller labels it). */
 export function Checkbox({ className, ...props }: Omit<ComponentProps<"input">, "type">) {
   return <input type="checkbox" className={cn(checkboxClass, className)} {...props} />;
@@ -34,7 +60,7 @@ export function Radio({ className, ...props }: Omit<ComponentProps<"input">, "ty
 
 /** A styled native select without a label (the caller labels it). */
 export function Select({ className, ...props }: ComponentProps<"select">) {
-  return <select className={className ? `${selectClass} ${className}` : selectClass} {...props} />;
+  return <select className={selectClassWith(className)} {...props} />;
 }
 
 /** One field error as shown below a control (template errors carry a line number). */
@@ -163,19 +189,13 @@ export function SelectField({ label, hint, errors, optional, id, options, classN
   return (
     <FieldShell id={fieldId} label={label} hint={hint} errors={errors} optional={optional}>
       {(describedBy, invalid) => (
-        <select
-          id={fieldId}
-          aria-describedby={describedBy}
-          aria-invalid={invalid || undefined}
-          className={cn(controlClass, className)}
-          {...props}
-        >
+        <Select id={fieldId} aria-describedby={describedBy} aria-invalid={invalid || undefined} className={className} {...props}>
           {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
-        </select>
+        </Select>
       )}
     </FieldShell>
   );
@@ -197,14 +217,7 @@ export function CheckboxField({ label, hint, errors, id, ...props }: CheckboxPro
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2">
-        <input
-          id={fieldId}
-          type="checkbox"
-          aria-describedby={describedBy}
-          aria-invalid={errorId ? true : undefined}
-          className="size-4 rounded border focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-          {...props}
-        />
+        <Checkbox id={fieldId} aria-describedby={describedBy} aria-invalid={errorId ? true : undefined} {...props} />
         <label htmlFor={fieldId} className="text-sm font-medium">
           {label}
         </label>
@@ -249,9 +262,7 @@ export function CheckboxGroup<T extends string>({
       <div className="flex flex-wrap gap-4">
         {options.map((o) => (
           <label key={o.value} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="size-4 rounded border focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            <Checkbox
               checked={value.includes(o.value)}
               disabled={disabled}
               onChange={(e) =>

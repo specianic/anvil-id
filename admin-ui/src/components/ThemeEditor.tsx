@@ -28,7 +28,7 @@ import {
   postPublish,
   useBrandingPreview,
 } from "@/components/ThemePreview";
-import { CheckboxField, type FieldErrors, type FieldMessage, StatusMessage, controlClass, fieldErrors } from "@/components/form";
+import { CheckboxField, type FieldErrors, type FieldMessage, StatusMessage, controlClass, fieldErrors, fileInputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -608,7 +608,7 @@ function LogoSection({
           onChange={(e) => void onFile(e)}
           aria-describedby={[hintId, errors.length ? errorId : null].filter(Boolean).join(" ")}
           aria-invalid={errors.length ? true : undefined}
-          className="text-sm file:mr-3 file:rounded-md file:border file:bg-transparent file:px-3 file:py-1 file:text-sm"
+          className={fileInputClass}
           data-testid="logo-file"
         />
         <p id={hintId} className="text-muted-foreground text-xs">
@@ -883,7 +883,7 @@ export function ThemeEditor({ scope, view: initialView }: ThemeEditorProps) {
         >
           <summary className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-md border px-4 py-3 font-semibold focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
             <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open:rotate-90" />
-            Fine-tune
+            <span className="whitespace-nowrap">Fine-tune</span>
             <span className="text-muted-foreground text-sm font-normal">
               Other colours, dark mode, font, corners and custom CSS
             </span>

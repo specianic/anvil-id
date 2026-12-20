@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { Ban, CircleCheck, KeyRound, MailCheck, Pencil, ShieldOff } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError, type UserView, api, unwrap } from "@/api/client";
 import { useAuth } from "@/auth/AuthProvider";
 import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
@@ -26,7 +26,7 @@ import {
 import { ConfirmDialog, Modal } from "@/components/ConfirmDialog";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { type RoleDto, RoleProblem } from "@/components/RoleForm";
-import { type FieldErrors, SelectField, StatusMessage } from "@/components/form";
+import { type FieldErrors, SelectField, StatusMessage, scrollCurrentIntoView, tabStripClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -1057,8 +1057,11 @@ function Tabs({ active, onSelect }: { active: TabId; onSelect: (tab: TabId) => v
     onSelect(tab);
     refs.current[tab]?.focus();
   };
+  // On a narrow screen the strip scrolls sideways; the current tab starts in view.
+  // Only on mount: a tab chosen later was clicked or reached by arrow keys, so it is in view.
+  useEffect(() => scrollCurrentIntoView(refs.current[active]), []);
   return (
-    <div role="tablist" aria-label="User sections" className="flex gap-1 overflow-x-auto border-b">
+    <div role="tablist" aria-label="User sections" className={tabStripClass}>
       {TABS.map((t) => (
         <button
           key={t.id}

@@ -6,7 +6,7 @@ import { type FormEvent, useId } from "react";
 import { ApiError, type UserView } from "@/api/client";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
-import { CheckboxField, TextField, fieldErrors } from "@/components/form";
+import { CheckboxField, Radio, TextField, fieldErrors } from "@/components/form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useFormState } from "@/lib/formState";
@@ -130,11 +130,9 @@ export function UserForm({ mode, initial, pending, error, onSubmit, smtpAvailabl
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Password</legend>
               <div className="flex items-center gap-2">
-                <input
-                  type="radio"
+                <Radio
                   id={`${methodName}-password`}
                   name={methodName}
-                  className="size-4"
                   checked={values.method === "password"}
                   onChange={() => set("method", "password")}
                   data-testid="user-form-method-password"
@@ -144,11 +142,9 @@ export function UserForm({ mode, initial, pending, error, onSubmit, smtpAvailabl
                 </label>
               </div>
               <div className="flex items-center gap-2">
-                <input
-                  type="radio"
+                <Radio
                   id={`${methodName}-invite`}
                   name={methodName}
-                  className="size-4"
                   checked={values.method === "invite"}
                   onChange={() => set("method", "invite")}
                   data-testid="user-form-method-invite"

@@ -27,8 +27,8 @@ import {
   StatusMessage,
   TextField,
   TextareaField,
-  controlClass,
   fieldErrors,
+  fileInputClass,
   lines,
   tokens,
 } from "@/components/form";
@@ -543,7 +543,7 @@ function AppleKeyInput({
         type="file"
         name="secret"
         accept=".p8,.pem,application/x-pem-file,text/plain"
-        className={controlClass}
+        className={fileInputClass}
         aria-describedby={[hintId, errorId].filter(Boolean).join(" ")}
         aria-invalid={errorId ? true : undefined}
         data-testid="connection-secret-file"

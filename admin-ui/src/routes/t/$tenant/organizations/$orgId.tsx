@@ -7,10 +7,12 @@
 // organization's name on the overview, "<Section> · <organization>" elsewhere (unique document
 // titles per section).
 import { Link, Outlet, createFileRoute, useMatchRoute } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { ApiError } from "@/api/client";
 import { useOrganization } from "@/components/OrgForm";
 import { type Crumb, PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
+import { scrollCurrentIntoView, tabStripClass } from "@/components/form";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTenant } from "@/lib/tenant";
 
@@ -144,28 +146,38 @@ function OrganizationLayout() {
           )
         }
       />
-      <nav aria-label="Organization sections" className="border-b">
-        <ul className="flex flex-wrap gap-1">
-          {ORG_SECTIONS.map((s) => (
-            <li key={s.to}>
-              <Link
-                to={s.to}
-                params={{ tenant, orgId }}
-                activeOptions={{ exact: s.exact }}
-                className={`text-muted-foreground -mb-px inline-block border-b-2 border-transparent px-3 py-2 text-sm ${focusRing}`}
-                activeProps={{
-                  className: "border-foreground! text-foreground! font-medium",
-                  "aria-current": "page",
-                }}
-              >
-                {s.label}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <OrgSectionNav tenant={tenant} orgId={orgId} />
       <Outlet />
     </div>
+  );
+}
+
+/** The section links: one tab strip (form.tsx tabStripClass) like the user page's tabs. */
+function OrgSectionNav({ tenant, orgId }: { tenant: string; orgId: string }) {
+  const nav = useRef<HTMLElement>(null);
+  // On a narrow screen the strip scrolls sideways; the current section starts in view.
+  useEffect(() => scrollCurrentIntoView(nav.current?.querySelector("[aria-current=page]")), []);
+  return (
+    <nav ref={nav} aria-label="Organization sections">
+      <ul className={tabStripClass}>
+        {ORG_SECTIONS.map((s) => (
+          <li key={s.to} className="shrink-0">
+            <Link
+              to={s.to}
+              params={{ tenant, orgId }}
+              activeOptions={{ exact: s.exact }}
+              className={`text-muted-foreground -mb-px inline-block border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap ${focusRing}`}
+              activeProps={{
+                className: "border-foreground! text-foreground! font-medium",
+                "aria-current": "page",
+              }}
+            >
+              {s.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 

@@ -15,6 +15,10 @@
 //   - console routes (/console/...): the document title is "<Page> · <Tenant> · AnvilID" or
 //     "<Page> · AnvilID", and a page deeper than one level below its tenant (or the console root)
 //     shows a breadcrumb
+//   - console stops, `controls` (09.3-19, N8): every visible checkbox and radio in <main> has a
+//     non-auto accent-color and every visible select has appearance: none (form.tsx Checkbox, Radio,
+//     Select). Visually hidden controls (1x1 px, the ChoiceCard radios whose card is the control)
+//     show no native look and are not measured.
 // After a walk, `titleClashes` lists console titles shared by different route patterns.
 //
 // Failures are collected (not thrown) so one run reports every failing stop; the spec asserts the
@@ -42,6 +46,34 @@ const COLLECTIONS = new Set([
   'api-clients',
   'tenants',
 ]);
+
+/**
+ * `controls`: the native-styled checkboxes, radios and selects in <main> (a non-empty list fails).
+ * Each is named by its id, name or label.
+ */
+export async function unstyledControls(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    const name = (el: HTMLInputElement | HTMLSelectElement): string => {
+      const label = el.labels?.[0]?.textContent?.trim() || el.getAttribute('aria-label') || '';
+      return [el.id && `#${el.id}`, el.name && `name=${el.name}`, label && `"${label.slice(0, 60)}"`].filter(Boolean).join(' ') || el.outerHTML.slice(0, 120);
+    };
+    const shown = (el: Element): boolean => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
+    };
+    for (const el of Array.from(document.querySelectorAll<HTMLInputElement>('main input[type=checkbox], main input[type=radio]'))) {
+      if (!shown(el)) continue;
+      if (getComputedStyle(el).accentColor === 'auto') out.push(`native ${el.type} ${name(el)} (no accent-color; use form.tsx ${el.type === 'radio' ? 'Radio' : 'Checkbox'})`);
+    }
+    for (const el of Array.from(document.querySelectorAll<HTMLSelectElement>('main select'))) {
+      if (!shown(el)) continue;
+      if (getComputedStyle(el).appearance !== 'none') out.push(`native select ${name(el)} (use form.tsx Select / selectClass)`);
+    }
+    return out;
+  });
+}
 
 /** The route pattern of a console path: the tenant slug and item ids replaced, no trailing slash. */
 export function routePattern(pathname: string): string {
@@ -130,6 +162,7 @@ export function gate(page: Page, opts: { width: number; overflow: boolean; axe: 
       if (depth(pattern) >= 2 && (await p.locator('nav[aria-label="Breadcrumb"]').count()) === 0) {
         failures.push(`${where}: a page below a top-level page has no breadcrumb`);
       }
+      for (const c of await unstyledControls(p)) failures.push(`${where}: controls: ${c}`);
     }
     if (stop.account) await check(where, () => expectWayBack(p));
     if (opts.overflow) await check(where, () => expectNoHorizontalOverflow(p, opts.width));

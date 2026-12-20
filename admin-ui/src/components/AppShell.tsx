@@ -8,7 +8,7 @@ import { ACCOUNT_LINKS, AccountMenu, accountLinkClass } from "@/components/Accou
 import { Modal } from "@/components/ConfirmDialog";
 import { TenantSwitcher } from "@/components/TenantSwitcher";
 import { Button } from "@/components/ui/button";
-import { INSTALLATION_PAGES, lastTenant, navGroupsFor, useOptionalTenant } from "@/lib/tenant";
+import { INSTALLATION_PAGES, lastTenant, navGroupsFor, useOptionalTenant, useTenantView } from "@/lib/tenant";
 
 // The console shell. The main navigation is rendered from TENANT_PAGES (lib/tenant.ts), grouped
 // under eyebrow headings, for the tenant of the route; on the tenant list and create pages it is the
@@ -171,6 +171,26 @@ function InstallationNav({ id, className }: { id: string; className: string }) {
   );
 }
 
+/**
+ * The phone bar's tenant name (N13): the display name of the route's tenant (the slug until the
+ * view loads or if it fails), truncated with the full name in its title. Outside a tenant (the
+ * tenant list and create pages) nothing is shown.
+ */
+function PhoneBarTenant() {
+  const slug = useOptionalTenant();
+  return slug ? <PhoneBarTenantName slug={slug} /> : null;
+}
+
+function PhoneBarTenantName({ slug }: { slug: string }) {
+  const view = useTenantView(slug);
+  const name = view.data?.display_name || slug;
+  return (
+    <span className="text-muted-foreground min-w-0 flex-1 truncate text-sm" title={name} data-testid="phone-bar-tenant">
+      {name}
+    </span>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, signOut } = useAuth();
   const who = adminLabel(user.profile);
@@ -209,7 +229,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen">
+    // A flex column so the sidebar row fills the rest of the viewport height (its border and
+    // background reach the bottom of the screen on short pages).
+    <div className="flex min-h-screen flex-col">
       <a
         href="#main"
         className={`bg-background sr-only rounded-md border px-3 py-2 focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 ${focusRing}`}
@@ -228,9 +250,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
       ) : (
-        <header className="bg-background sticky top-0 z-40 flex h-14 items-center justify-between border-b px-4">
-          <span className="font-semibold tracking-[0.14em] uppercase">AnvilID</span>
+        <header className="bg-background sticky top-0 z-40 flex h-14 items-center gap-3 border-b px-4">
+          <span className="shrink-0 font-semibold tracking-[0.14em] uppercase">AnvilID</span>
+          <PhoneBarTenant />
           <Button
+            className="ml-auto shrink-0"
             ref={menuButton}
             variant="outline"
             size="sm"
@@ -292,7 +316,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </Modal>
       )}
-      <div className="mx-auto flex max-w-7xl flex-col md:flex-row">
+      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col md:flex-row">
         {desktop && (
           <aside className="flex w-60 shrink-0 flex-col justify-between gap-6 border-r px-1 py-4">
             {nav("")}

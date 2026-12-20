@@ -4,6 +4,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { type TenantView, api, unwrap } from "@/api/client";
+import { selectClassWith } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import {
   DEFAULT_TENANT,
@@ -92,7 +93,7 @@ export function TenantSwitcher({ layout = "inline" }: { layout?: "inline" | "sta
       </label>
       <select
         id="tenant-switcher-select"
-        className={`border-input bg-background h-8 max-w-full rounded-md border px-2 text-sm ${stacked ? "w-full" : "w-52 sm:w-72"} ${focusRing}`}
+        className={selectClassWith(`h-8 max-w-full py-0 pl-2 ${stacked ? "w-full" : "w-52 sm:w-72"}`)}
         value={current ?? ""}
         aria-busy={query.isPending}
         onChange={(e) => {
