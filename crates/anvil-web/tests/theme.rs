@@ -345,14 +345,20 @@ async fn button_variants_follow_the_branded_primary_and_danger_colours() {
             "button.anvil-button-danger {",
             &["var(--anvil-danger)", "var(--anvil-danger-bg)"][..],
         ),
-        ("button.anvil-button-secondary {", &["var(--anvil-link)"][..]),
+        (
+            "button.anvil-button-secondary {",
+            &["var(--anvil-link)"][..],
+        ),
     ] {
         let start = css.find(selector).unwrap_or_else(|| panic!("{selector}"));
         let rule = &css[start..start + css[start..].find('}').expect("rule ends")];
         for var in vars {
             assert!(rule.contains(var), "{selector} uses {var}: {rule}");
         }
-        assert!(!rule.contains('#'), "{selector} has no literal colour: {rule}");
+        assert!(
+            !rule.contains('#'),
+            "{selector} has no literal colour: {rule}"
+        );
     }
     // Checkboxes and radios are excluded from the 44 px input sizing rule (B3).
     assert!(

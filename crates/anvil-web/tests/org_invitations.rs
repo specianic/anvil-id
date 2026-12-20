@@ -1419,10 +1419,7 @@ async fn invitation_registration_signs_in() {
     assert!(sets_session(&resp), "the registration signs in");
     assert_eq!(resp.header("cache-control"), Some("no-store"));
     let html = resp.html();
-    assert_eq!(
-        href_of(&app, &html, "invitation-continue"),
-        "/ui/account/"
-    );
+    assert_eq!(href_of(&app, &html, "invitation-continue"), "/ui/account/");
     assert!(!html.contains("id=\"invitation-sign-in\""));
 
     let created = app

@@ -188,11 +188,16 @@ async fn tenant_without_a_logo_shows_its_monogram_and_a_logo_hides_it() {
     // The monogram comes before the tenant name, in one brand row inside the card (09.3-16).
     assert!(html.find("brand-monogram") < html.find("anvil-tenant"));
     assert!(
-        html.contains("<div class=\"anvil-brand-row\"><span class=\"anvil-monogram\" id=\"brand-monogram\""),
+        html.contains(
+            "<div class=\"anvil-brand-row\"><span class=\"anvil-monogram\" id=\"brand-monogram\""
+        ),
         "{html}"
     );
     let base_css = app.get("/assets/anvil.css").await.text();
-    assert!(base_css.contains(".anvil-brand-row {"), "the brand row is styled");
+    assert!(
+        base_css.contains(".anvil-brand-row {"),
+        "the brand row is styled"
+    );
     let css = app.get("/theme/theme.css").await.text();
     assert!(!css.contains("anvil-monogram"), "{css}");
 
@@ -471,7 +476,9 @@ async fn passkey_or_divider_uses_the_companion_class_hidden_with_its_button() {
     );
     let css = app.get("/assets/anvil.css").await.text();
     assert!(
-        css.contains("form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-companion"),
+        css.contains(
+            "form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-companion"
+        ),
         "the divider is hidden while the passkey button is"
     );
 }
@@ -482,6 +489,12 @@ async fn links_styled_as_buttons_have_button_rules() {
     // with the button classes; the stylesheet styles them (not only `button.*`).
     let app = TestApp::new().await;
     let css = app.get("/assets/anvil.css").await.text();
-    assert!(css.contains("a.anvil-button-primary {"), "primary link rule");
-    assert!(css.contains("a.anvil-button-secondary {"), "secondary link rule");
+    assert!(
+        css.contains("a.anvil-button-primary {"),
+        "primary link rule"
+    );
+    assert!(
+        css.contains("a.anvil-button-secondary {"),
+        "secondary link rule"
+    );
 }
