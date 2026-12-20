@@ -6,23 +6,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { KeyRound, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { KeyRound, Plus, Trash2 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { type ClientView, api, unwrap } from "@/api/client";
 import {
   ADMIN_WRITE_HINT,
   ENVIRONMENT_CLIENT_DOCS_URL,
   TokenRequest,
+  apiClientsCrumbs,
   isAdminApiClient,
   useCanWriteAdminClients,
 } from "@/components/AdminApiClient";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyField } from "@/components/CopyField";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge } from "@/components/StatusBadge";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { StatusMessage } from "@/components/form";
 import { OneTimeSecret } from "@/components/WebhookForm";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { SYSTEM_TENANT, useTenant } from "@/lib/tenant";
@@ -68,10 +71,11 @@ function columnsFor(canWrite: boolean, hintId: string, onAction: (a: Action) => 
           </Link>
           {info.row.original.managed_by === "environment" ? (
             <div>
-              <Badge variant="outline" data-testid={`api-client-environment-${info.row.original.client_id}`}>
-                <ShieldCheck aria-hidden="true" />
-                Managed by the environment
-              </Badge>
+              <span data-testid={`api-client-environment-${info.row.original.client_id}`}>
+                <StatusBadge tone="info" title="ANVILID_ADMIN_CLIENT_ID">
+                  Managed by the environment
+                </StatusBadge>
+              </span>
             </div>
           ) : null}
         </div>
@@ -137,11 +141,10 @@ function columnsFor(canWrite: boolean, hintId: string, onAction: (a: Action) => 
 }
 
 function NotAvailable() {
+  const tenant = useTenant();
   return (
-    <section aria-labelledby="api-clients-heading" className="space-y-4">
-      <h1 id="api-clients-heading" className="text-xl font-semibold">
-        Admin API access
-      </h1>
+    <section className="space-y-4">
+      <PageHeader title="Admin API access" tenant={tenant} />
       <p className="text-sm" data-testid="api-clients-not-available">
         Admin API clients live in the system tenant.{" "}
         <Link to="/t/$tenant/api-clients" params={{ tenant: SYSTEM_TENANT }} className="underline underline-offset-4">
@@ -214,13 +217,14 @@ function ApiClientsList() {
   };
 
   return (
-    <section aria-labelledby="api-clients-heading" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 id="api-clients-heading" className="text-xl font-semibold">
-          Admin API access
-        </h1>
-        <div className="flex flex-col items-end gap-1">
-          {canWrite ? (
+    <section className="space-y-4">
+      <PageHeader
+        title="Admin API access"
+        tenant={SYSTEM_TENANT}
+        crumbs={apiClientsCrumbs()}
+        description="Clients that scripts, CI jobs and test suites use to call the admin API."
+        actions={
+          canWrite ? (
             <Button asChild size="sm">
               <Link to="/t/$tenant/api-clients/new" params={{ tenant: SYSTEM_TENANT }} data-testid="api-client-create">
                 <Plus aria-hidden="true" />
@@ -232,9 +236,9 @@ function ApiClientsList() {
               <Plus aria-hidden="true" />
               Create admin API client
             </Button>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
       {!canWrite && (
         <p id={hintId} className="text-muted-foreground text-xs" data-testid="api-client-scope-missing">
           {ADMIN_WRITE_HINT}
@@ -276,7 +280,12 @@ function ApiClientsList() {
         isPending={query.isPending}
         isFetching={query.isFetching}
         error={query.error}
-        emptyMessage="No admin API clients yet."
+        empty={
+          <EmptyState title="No admin API clients yet" testId="api-clients-empty">
+            Create one for each script or CI job that calls the admin API, with only the scopes it needs.
+          </EmptyState>
+        }
+        itemNoun="admin API clients"
         pager={pager}
         nextCursor={null}
       />

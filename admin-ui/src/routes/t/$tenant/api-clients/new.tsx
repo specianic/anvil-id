@@ -8,12 +8,14 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { type FormEvent, useId, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { ADMIN_SCOPES } from "@/api/admin-scopes.gen";
-import { ADMIN_WRITE_HINT, TokenRequest, useCanWriteAdminClients } from "@/components/AdminApiClient";
+import { ADMIN_WRITE_HINT, TokenRequest, apiClientsCrumbs, useCanWriteAdminClients } from "@/components/AdminApiClient";
+import { ChoiceCardGroup } from "@/components/ChoiceCard";
 import { CopyField } from "@/components/CopyField";
+import { FormActions } from "@/components/FormActions";
+import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
-import { TextField, fieldErrors } from "@/components/form";
+import { Checkbox, TextField, fieldErrors } from "@/components/form";
 import { OneTimeSecret } from "@/components/WebhookForm";
-import { Button } from "@/components/ui/button";
 import { SYSTEM_TENANT, useTenant } from "@/lib/tenant";
 
 const linkClass =
@@ -50,10 +52,9 @@ function ScopeChecklist({ value, onChange }: { value: readonly string[]; onChang
         const id = `scope-${scope.name.replace(/:/g, "-")}`;
         return (
           <div key={scope.name} className="flex items-start gap-2">
-            <input
+            <Checkbox
               id={id}
-              type="checkbox"
-              className="mt-0.5 size-4 rounded border focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="mt-0.5"
               checked={value.includes(scope.name)}
               onChange={(e) =>
                 onChange(e.target.checked ? [...value, scope.name] : value.filter((s) => s !== scope.name))
@@ -77,10 +78,8 @@ function NewApiClientPage() {
   const tenant = useTenant();
   if (tenant !== SYSTEM_TENANT) {
     return (
-      <section aria-labelledby="new-api-client-heading" className="space-y-4">
-        <h1 id="new-api-client-heading" className="text-xl font-semibold">
-          New admin API client
-        </h1>
+      <section className="space-y-4">
+        <PageHeader title="New admin API client" tenant={tenant} />
         <p className="text-sm" data-testid="api-clients-not-available">
           Admin API clients live in the system tenant.{" "}
           <Link to="/t/$tenant/api-clients" params={{ tenant: SYSTEM_TENANT }} className="underline underline-offset-4">
@@ -142,13 +141,12 @@ function CreateApiClient() {
   const created = create.data;
 
   return (
-    <section aria-labelledby="new-api-client-heading" className="space-y-4">
-      <Link to="/t/$tenant/api-clients" params={{ tenant: SYSTEM_TENANT }} className={`text-muted-foreground ${linkClass}`}>
-        ← Admin API access
-      </Link>
-      <h1 id="new-api-client-heading" className="text-xl font-semibold">
-        {created ? "Admin API client created" : "New admin API client"}
-      </h1>
+    <section className="space-y-4">
+      <PageHeader
+        title={created ? "Admin API client created" : "New admin API client"}
+        tenant={SYSTEM_TENANT}
+        crumbs={apiClientsCrumbs(created ? "Admin API client created" : "New admin API client")}
+      />
       {created ? (
         <div className="max-w-3xl space-y-4">
           <p className="text-sm">
@@ -194,29 +192,18 @@ function CreateApiClient() {
             required
             data-testid="api-client-name"
           />
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Access</legend>
-            {PRESETS.map((p) => (
-              <label
-                key={p.id}
-                className="has-[:checked]:border-primary has-[:focus-visible]:ring-ring/50 flex cursor-pointer gap-3 rounded-md border p-3 text-sm has-[:focus-visible]:ring-[3px]"
-              >
-                <input
-                  type="radio"
-                  name="preset"
-                  value={p.id}
-                  checked={preset === p.id}
-                  onChange={() => setPreset(p.id)}
-                  className="mt-0.5 size-4 focus-visible:outline-none"
-                  data-testid={`api-client-preset-${p.id}`}
-                />
-                <span className="space-y-1">
-                  <span className="block font-medium">{p.title}</span>
-                  <span className="text-muted-foreground block">{p.description}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          <ChoiceCardGroup
+            legend="Access"
+            name="preset"
+            value={preset}
+            onChange={setPreset}
+            choices={PRESETS.map((p) => ({
+              value: p.id,
+              title: p.title,
+              description: p.description,
+              testId: `api-client-preset-${p.id}`,
+            }))}
+          />
           {preset === "custom" ? <ScopeChecklist value={custom} onChange={setCustom} /> : null}
           {errors.scopes?.length ? (
             <ul className="text-destructive space-y-0.5 text-sm" data-field-error>
@@ -227,14 +214,13 @@ function CreateApiClient() {
           ) : null}
           {create.error ? <ProblemAlert error={create.error} /> : null}
           <div className="space-y-1">
-            <Button
-              type="submit"
-              disabled={create.isPending || noScopes || !canWrite}
-              aria-describedby={!canWrite || noScopes ? hintId : undefined}
-              data-testid="api-client-submit"
-            >
-              {create.isPending ? "Creating…" : "Create admin API client"}
-            </Button>
+            <FormActions
+              submitLabel="Create admin API client"
+              pending={create.isPending}
+              disabled={noScopes || !canWrite}
+              cancel={{ to: "/t/$tenant/api-clients", params: { tenant: SYSTEM_TENANT } }}
+              testId="api-client-submit"
+            />
             {!canWrite || noScopes ? (
               <p id={hintId} className="text-muted-foreground text-xs" data-testid="api-client-submit-hint">
                 {!canWrite ? ADMIN_WRITE_HINT : "Choose at least one scope."}

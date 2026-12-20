@@ -5,12 +5,19 @@
 import type { ClientView } from "@/api/client";
 import { useTenantView, SYSTEM_TENANT } from "@/lib/tenant";
 import { useGrantedScopes } from "@/lib/export";
-import { CopyField } from "@/components/CopyField";
+import { CodeBlock } from "@/components/CodeBlock";
+import type { Crumb } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /** Where the environment client (unattended CI) is documented. */
 export const ENVIRONMENT_CLIENT_DOCS_URL = "https://specianic.github.io/anvil-id/OPERATIONS.html#automation-admin-client";
+
+/** The breadcrumb of the Admin API access pages ("Security" has no page of its own). */
+export function apiClientsCrumbs(current?: string): Crumb[] {
+  const list: Crumb = { label: "Admin API access", to: "/t/$tenant/api-clients", params: { tenant: SYSTEM_TENANT } };
+  return current ? [{ label: "Security" }, list, { label: current }] : [{ label: "Security" }, { label: list.label }];
+}
 
 /** Shown next to disabled create, rotate and delete controls. */
 export const ADMIN_WRITE_HINT = "Needs the admin:write scope";
@@ -37,13 +44,17 @@ export function isAdminApiClient(client: ClientView): boolean {
   );
 }
 
-/** The curl token request for a client; the secret is always the `$CLIENT_SECRET` placeholder. */
+/**
+ * The curl token request (client credentials) for a client; the secret is always the
+ * `$CLIENT_SECRET` placeholder. Also the machine-to-machine next step of an application
+ * (components/NextSteps.tsx), against that tenant's token endpoint.
+ */
 export function tokenRequest(tokenUrl: string, clientId: string, scopes: readonly string[]): string {
-  return [
-    `curl -u "${clientId}:$CLIENT_SECRET" \\`,
-    `  -d grant_type=client_credentials -d "scope=${scopes.join(" ")}" \\`,
-    `  ${tokenUrl}`,
-  ].join("\n");
+  // A client without scopes sends no scope parameter.
+  const scope = scopes.length > 0 ? ` -d "scope=${scopes.join(" ")}"` : "";
+  return [`curl -u "${clientId}:$CLIENT_SECRET" \\`, `  -d grant_type=client_credentials${scope} \\`, `  ${tokenUrl}`].join(
+    "\n",
+  );
 }
 
 /** The ready token request against the system tenant's token endpoint. */
@@ -57,10 +68,7 @@ export function TokenRequest({ clientId, scopes }: { clientId: string; scopes: r
       <p className="text-sm">
         Get an access token with the secret in <code>$CLIENT_SECRET</code>:
       </p>
-      <pre className="bg-muted overflow-x-auto rounded-md border p-3 font-mono text-xs" data-testid="token-request-text">
-        {value}
-      </pre>
-      <CopyField label="Token request" value={value} mono />
+      <CodeBlock label="Token request" code={value} testId="token-request-text" />
     </div>
   );
 }
