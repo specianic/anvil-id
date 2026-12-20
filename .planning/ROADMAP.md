@@ -489,7 +489,7 @@ Plans:
 - [ ] 09.3-10-PLAN.md — Sign-in & sign-up anchored sections, overview Getting started, tenants, keys, audit (wave 2)
 - [x] 09.3-11-PLAN.md — Email (status, test send, preview) and webhooks (grouped events, test after create) (wave 2)
 - [x] 09.3-12-PLAN.md — Branding (contrast, preview error), connections (guided, ChoiceCard), password import (wave 2)
-- [ ] 09.3-13-PLAN.md — Account overview at /ui/account/ (B2), return_to allowlist, Back to console, security rows (wave 2)
+- [x] 09.3-13-PLAN.md — Account overview at /ui/account/ (B2), return_to allowlist, Back to console, security rows (wave 2)
 - [ ] 09.3-14-PLAN.md — Sessions relative times, connected apps, profile layout, invitation landing (wave 3)
 - [ ] 09.3-15-PLAN.md — Signed-in page (B4), failed sign-in, error/logout pages, registration order, monogram, system label, language switcher (wave 3)
 - [ ] 09.3-16-PLAN.md — ux-gate.spec.ts in the default suite, cross-plan leftovers, full suite green (wave 4)

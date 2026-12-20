@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 09.3-08-PLAN.md
-last_updated: "2026-12-20T14:41:28.442Z"
+stopped_at: Completed 09.3-13-PLAN.md
+last_updated: "2026-12-20T14:47:26.739Z"
 last_activity: "2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)"
 progress:
   total_phases: 13
@@ -279,6 +279,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.3 P09 | 74min | 2 tasks | 15 files |
 | Phase 09.3 P12 | 95min | 2 tasks | 12 files |
 | Phase 09.3 P08 | 97min | 3 tasks | 19 files |
+| Phase 09.3 P13 | 95min | 3 tasks | 21 files |
 
 ## Accumulated Context
 
@@ -676,6 +677,9 @@ Recent decisions affecting current work:
 - [Phase 09.3]: 09.3-08: Import enables Import only after a Check (dry run) of the same file and options
 - [Phase 09.3]: 09.3-08: typeOf maps a schema to a picker type only on exact round trip; else Custom (JSON Schema)
 - [Phase 09.3]: 09.3-08: DataTable rowLink labels must not contain a cell link's text (Playwright substring match)
+- [Phase 09.3]: Account overview /ui/account/ is the account landing; #link-account and way-forward point there; /ui/account answers 303
+- [Phase 09.3]: #link-console shows on every system-tenant account page (also next to back-to-app); NavContext::console is the one console URL formatter for end-user pages
+- [Phase 09.3]: Linked accounts nav entry only when the tenant has any connection (ConnectionService::list), or on the Linked page itself
 
 ### Roadmap Evolution
 
@@ -698,6 +702,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-20T14:41:28.437Z
-Stopped at: Completed 09.3-08-PLAN.md
+Last session: 2026-12-20T14:47:26.735Z
+Stopped at: Completed 09.3-13-PLAN.md
 Resume file: None
