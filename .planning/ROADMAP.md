@@ -496,7 +496,7 @@ Plans:
 - [ ] 09.3-17-PLAN.md — Phase gate: docs labels, 1.3.0, CHANGELOG/UPGRADING, tour re-run + AFTER review, owner push/tag checkpoint (wave 5)
 - [ ] 09.3-18-PLAN.md — Gap closure, end-user: one action row (N1), phone account nav keeps the current section visible without JS (N2), plain error page (N3), one security method row (N4), console-admin 2-step warning (N5), end-user minors (wave 1)
 - [ ] 09.3-19-PLAN.md — Gap closure, console primitives: shared controls (N8), one empty-state rule (N9), table truncation + clip gate check (N10), mobile column roles (N11), tenant in phone bar (N13), header actions (N14), link/create-wording/list minors (wave 1)
-- [ ] 09.3-20-PLAN.md — Gap closure, console pages: email preview sizing (N6), attribute label (N7), Getting started count (N12), plain labels, webhook DangerZone, client header and ID (wave 1)
+- [x] 09.3-20-PLAN.md — Gap closure, console pages: email preview sizing (N6), attribute label (N7), Getting started count (N12), plain labels, webhook DangerZone, client header and ID (wave 1)
 - [ ] 09.3-21-PLAN.md — Gap closure gate: account nav gate check, handoffs, `just ci` + full e2e, tour re-run (sticky-bar gap), CHANGELOG/UPGRADING, stop for re-review and owner checkpoint (wave 2)
 
 ## Progress

@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 09.3-16-PLAN.md
-last_updated: "2026-12-20T18:19:49.750Z"
+stopped_at: Completed 09.3-20-PLAN.md
+last_updated: "2026-12-20T21:37:30.760Z"
 last_activity: "2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)"
 progress:
   total_phases: 13
   completed_phases: 7
-  total_plans: 267
-  completed_plans: 258
+  total_plans: 271
+  completed_plans: 260
 ---
 
 # Project State
@@ -286,6 +286,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.3 P15 | 40min | 3 tasks | 45 files |
 | Phase 09.3 P06 | 95min | 2 tasks | 14 files |
 | Phase 09.3 P16 | ~3h 20m | 2 tasks | 60 files |
+| Phase 09.3 P20 | 70min | 3 tasks | 27 files |
 
 ## Accumulated Context
 
@@ -700,6 +701,9 @@ Recent decisions affecting current work:
 - [Phase 09.3]: No-JavaScript gate runs overflow, console errors and way back only (Playwright gets no page timers with JS off, so axe cannot run there)
 - [Phase 09.3]: DataTable is the only console table; its empty prop is required (EmptyState on every list)
 - [Phase 09.3]: Kind labels keep plain Badge; states use StatusBadge
+- [Phase 09.3]: 09.3-20: the sign-in connection step is optional (not counted) like the sign-up choice
+- [Phase 09.3]: 09.3-20: CopyField mono values are a wrapping read-only textarea
+- [Phase 09.3]: 09.3-20: webhook delete uses DangerZone; delete-webhook test id dropped
 
 ### Roadmap Evolution
 
@@ -722,6 +726,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-20T18:19:49.735Z
-Stopped at: Completed 09.3-16-PLAN.md
+Last session: 2026-12-20T21:37:30.756Z
+Stopped at: Completed 09.3-20-PLAN.md
 Resume file: None
