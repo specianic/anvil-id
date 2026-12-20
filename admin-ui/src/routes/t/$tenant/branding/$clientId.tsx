@@ -8,6 +8,7 @@ import { useTenant } from "@/lib/tenant";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { ThemeEditor } from "@/components/ThemeEditor";
 import { type BrandingScope, brandingQueryKey } from "@/components/ThemePreview";
+import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function ClientBrandingPage() {
@@ -39,24 +40,25 @@ function ClientBrandingPage() {
   });
 
   return (
-    <section aria-labelledby="client-branding-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/clients/$clientId"
-        params={{ tenant, clientId }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        ← {client.data?.name ?? "Client"}
-      </Link>
-      <h1 id="client-branding-heading" className="text-xl font-semibold break-all">
-        Branding of {client.data?.name ?? clientId}
-      </h1>
-      <p className="text-muted-foreground text-sm">
-        Overrides the{" "}
-        <Link to="/t/$tenant/branding" params={{ tenant }} className="underline underline-offset-4">
-          tenant branding
-        </Link>{" "}
-        on the sign-in and consent pages of this client.
-      </p>
+    <section className="space-y-4">
+      <PageHeader
+        title={`Branding of ${client.data?.name ?? clientId}`}
+        tenant={tenant}
+        crumbs={[
+          { label: "Applications", to: "/t/$tenant/clients", params: { tenant } },
+          { label: client.data?.name ?? "Application", to: "/t/$tenant/clients/$clientId", params: { tenant, clientId } },
+          { label: "Branding" },
+        ]}
+        description={
+          <>
+            Overrides the{" "}
+            <Link to="/t/$tenant/branding" params={{ tenant }} className="text-link underline underline-offset-4">
+              tenant branding
+            </Link>{" "}
+            on the sign-in and consent pages of this application.
+          </>
+        }
+      />
       {branding.isPending ? (
         <div role="status" aria-label="Loading branding" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />

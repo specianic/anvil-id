@@ -2,10 +2,15 @@
 // dark set, font family, corner radius, custom CSS and the logo. Every change is previewed live
 // (ThemePreview); "Publish" makes the previewed draft live and "Reset" deletes the scope's branding.
 //
+// Order of importance: the brand colour (with its button text and a WCAG AA contrast check) and the
+// logo come first; every other token sits under the "Fine-tune" disclosure, which opens by itself
+// when the stored branding customises one of them or the draft has an error there.
+//
 // Console CSP (style-src 'self'): no inline styles. Colour swatches are native <input type="color">
 // elements (value attribute only) next to a hex text field; both edit the same token.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ChangeEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { type ChangeEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -26,6 +31,7 @@ import {
 import { CheckboxField, type FieldErrors, type FieldMessage, StatusMessage, controlClass, fieldErrors } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatusBadge } from "@/components/StatusBadge";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +49,11 @@ const COLOR_FIELDS: readonly { key: ColorKey; label: string; hint?: string }[] =
   { key: "focus", label: "Focus ring" },
   { key: "danger", label: "Danger", hint: "Errors." },
 ];
+
+/** The brand pair shown first; every other colour is under "Fine-tune". */
+const BRAND_KEYS: readonly ColorKey[] = ["primary", "primary_text"];
+const FINE_TUNE_FIELDS = COLOR_FIELDS.filter((f) => !BRAND_KEYS.includes(f.key));
+const BRAND_FIELDS = COLOR_FIELDS.filter((f) => BRAND_KEYS.includes(f.key));
 
 // The built-in palette of the default theme (themes/default/static/anvil.css; the server mirrors it
 // in LIGHT_DEFAULTS/DARK_DEFAULTS of crates/anvil-core/src/policy/branding.rs), shown for empty fields.
@@ -148,6 +159,90 @@ function toPickerHex(value: string): string | null {
   return null;
 }
 
+/**
+ * The button pair of the default theme before 1.0 (crates/anvil-core/src/policy/branding.rs
+ * LEGACY_BUTTON_LIGHT): a tenant theme that customises only one side of the pair gets the other
+ * side from here, both in the stylesheet and in the server's contrast check.
+ */
+const LEGACY_BUTTON_LIGHT = { primary: "#2f5bd3", primary_text: "#ffffff" } as const;
+
+/** WCAG AA for normal text. */
+export const AA_CONTRAST = 4.5;
+
+/** WCAG 2.x relative luminance of `#rgb`, `#rrggbb` or `#rrggbbaa` (alpha ignored); null otherwise. */
+export function relativeLuminance(hex: string): number | null {
+  const v = toPickerHex(hex);
+  if (!v) return null;
+  const lin = (i: number) => {
+    const c = Number.parseInt(v.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
+}
+
+/** WCAG contrast ratio of two colours (1 to 21), or null when one is not a hex colour. */
+export function contrastRatio(a: string, b: string): number | null {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  if (la === null || lb === null) return null;
+  const [hi, lo] = la >= lb ? [la, lb] : [lb, la];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * The (primary, text on primary) pair the light sign-in pages will show for this draft, or null
+ * when it cannot be known here: an organization or client that sets only one side inherits the
+ * other from the tenant, whose value the editor does not load.
+ */
+export function effectiveButtonPair(
+  kind: BrandingScope["kind"],
+  colors: Pick<ColorValues, "primary" | "primary_text">,
+): { primary: string; text: string } | null {
+  const primary = colors.primary.trim();
+  const text = colors.primary_text.trim();
+  if (primary !== "" && text !== "") return { primary, text };
+  if (primary === "" && text === "") return kind === "tenant" ? { primary: LIGHT_DEFAULTS.primary, text: LIGHT_DEFAULTS.primary_text } : null;
+  if (kind !== "tenant") return null;
+  return primary !== ""
+    ? { primary, text: LEGACY_BUTTON_LIGHT.primary_text }
+    : { primary: LEGACY_BUTTON_LIGHT.primary, text };
+}
+
+/** Client-side contrast check of the button text on the brand colour (immediate, no preview round trip). */
+function BrandContrast({ kind, colors }: { kind: BrandingScope["kind"]; colors: ColorValues }) {
+  const pair = effectiveButtonPair(kind, colors);
+  const ratio = pair ? contrastRatio(pair.primary, pair.text) : null;
+  if (!pair || ratio === null) return null;
+  const ok = ratio >= AA_CONTRAST;
+  return (
+    <div className="flex flex-wrap items-center gap-3" data-testid="brand-contrast" data-ok={ok ? "true" : "false"}>
+      {/* A sample button: SVG presentation attributes, not inline styles (console CSP). */}
+      <svg width="112" height="36" viewBox="0 0 112 36" aria-hidden="true" className="shrink-0">
+        <rect x="0.5" y="0.5" width="111" height="35" rx="4" fill={toPickerHex(pair.primary) ?? undefined} stroke="currentColor" strokeOpacity="0.2" />
+        <text x="56" y="23" textAnchor="middle" fontSize="14" fontWeight="600" fill={toPickerHex(pair.text) ?? undefined}>
+          Sign in
+        </text>
+      </svg>
+      {ok ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <StatusBadge tone="success">Readable</StatusBadge>
+          <span className="text-muted-foreground">
+            Button text contrast {ratio.toFixed(2)}:1 (WCAG AA needs {AA_CONTRAST}:1).
+          </span>
+        </p>
+      ) : (
+        <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="brand-contrast-warning">
+          <StatusBadge tone="warning">Low contrast</StatusBadge>
+          <span>
+            Button text on the brand colour is {ratio.toFixed(2)}:1; WCAG AA needs {AA_CONTRAST}:1. Choose a darker or
+            lighter text on primary colour{ratio < 3 ? " (below 3:1 the theme cannot be published)" : ""}.
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function messageText(e: FieldMessage): string {
   return e.line ? `Line ${e.line}: ${e.message}` : e.message;
 }
@@ -233,16 +328,18 @@ function ColorGrid({
   defaults,
   onChange,
   errors,
+  fields = COLOR_FIELDS,
 }: {
   prefix: "colors" | "colors_dark";
   values: ColorValues;
   defaults: ColorValues;
   onChange: (key: ColorKey, value: string) => void;
   errors: FieldErrors;
+  fields?: readonly { key: ColorKey; label: string; hint?: string }[];
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {COLOR_FIELDS.map((f) => (
+      {fields.map((f) => (
         <ColorField
           key={f.key}
           name={`${prefix}.${f.key}`}
@@ -613,6 +710,20 @@ function warningsFor(warnings: readonly ThemeWarning[], scheme: "light" | "dark"
   return warnings.filter((w) => (scheme === "dark" ? w.scheme === "dark" : w.scheme !== "dark"));
 }
 
+/** Whether the values customise anything under "Fine-tune" (it then starts open). */
+function customisesFineTune(v: ThemeValues): boolean {
+  return (
+    FINE_TUNE_FIELDS.some((f) => v.colors[f.key].trim() !== "") ||
+    v.darkEnabled ||
+    v.fontFamily.trim() !== "" ||
+    v.radius !== null ||
+    v.customCss.trim() !== ""
+  );
+}
+
+/** Error fields that live under "Fine-tune": the disclosure opens so the error is visible. */
+const FINE_TUNE_ERROR = /^(colors(\.(?!primary$|primary_text$)[a-z_]+)?|colors_dark(\.[a-z_]+)?|font_family|radius_px|custom_css)$/;
+
 /** API error fields that have a control in the editor (others are listed above the sections). */
 const KNOWN_FIELD = /^(colors(_dark)?(\.[a-z_]+)?|font_family|radius_px|custom_css)$/;
 
@@ -632,6 +743,7 @@ export function ThemeEditor({ scope, view: initialView }: ThemeEditorProps) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [status, setStatus] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [fineTuneOpen, setFineTuneOpen] = useState(() => customisesFineTune(valuesFromView(initialView)));
   const fontListId = useId();
   const radiusId = useId();
 
@@ -642,6 +754,11 @@ export function ThemeEditor({ scope, view: initialView }: ThemeEditorProps) {
     preview.error instanceof ApiError
       ? preview.error.problem.errors.filter((e) => !KNOWN_FIELD.test(e.field))
       : [];
+
+  const fineTuneError = Object.keys(errors).some((field) => FINE_TUNE_ERROR.test(field));
+  useEffect(() => {
+    if (fineTuneError) setFineTuneOpen(true);
+  }, [fineTuneError]);
 
   const stored = (saved: BrandingView) => {
     setView(saved);
@@ -690,7 +807,10 @@ export function ThemeEditor({ scope, view: initialView }: ThemeEditorProps) {
     },
   });
 
-  const lightWarnings = preview.preview ? warningsFor(preview.preview.warnings, "light") : warningsFor(view.warnings, "light");
+  // The button pair (text on primary) is checked in the brand card; the rest are listed under Fine-tune.
+  const lightWarnings = (
+    preview.preview ? warningsFor(preview.preview.warnings, "light") : warningsFor(view.warnings, "light")
+  ).filter((w) => w.pair !== "primary_text");
   const darkWarnings = preview.preview ? warningsFor(preview.preview.warnings, "dark") : warningsFor(view.warnings, "dark");
   const unpublished = JSON.stringify(values) !== JSON.stringify(published);
   const blocker = useUnsavedChanges(unpublished && !publish.isPending && !reset.isPending);
@@ -729,7 +849,22 @@ export function ThemeEditor({ scope, view: initialView }: ThemeEditorProps) {
           </ul>
         )}
 
-        {/* The logo comes first so admins find it without scrolling past the colours. */}
+        <Section title="Brand colour" testId="theme-brand">
+          <p className="text-muted-foreground text-sm">
+            The colour of buttons and links on the sign-in pages, and the text on those buttons.
+          </p>
+          <ColorGrid
+            prefix="colors"
+            fields={BRAND_FIELDS}
+            values={values.colors}
+            defaults={LIGHT_DEFAULTS}
+            onChange={(k, v) => setColor("colors", k, v)}
+            errors={errors}
+          />
+          <BrandContrast kind={scope.kind} colors={values.colors} />
+        </Section>
+
+        {/* The logo comes right after the brand colour so admins find it without scrolling. */}
         <LogoSection
           scope={scope}
           view={view}
@@ -740,114 +875,130 @@ export function ThemeEditor({ scope, view: initialView }: ThemeEditorProps) {
           }}
         />
 
-        <Section title="Colours" testId="theme-colors">
-          <ColorGrid
-            prefix="colors"
-            values={values.colors}
-            defaults={LIGHT_DEFAULTS}
-            onChange={(k, v) => setColor("colors", k, v)}
-            errors={errors}
-          />
-          <FieldErrorList id="colors-contrast-error" errors={errors.colors} />
-          <ContrastWarnings warnings={lightWarnings} testId="contrast-warnings-light" />
-        </Section>
-
-        <Section title="Dark colours" testId="theme-colors-dark">
-          <CheckboxField
-            label="Use custom dark colours"
-            hint="Applied when the visitor's system prefers a dark colour scheme. Off: the built-in dark palette."
-            checked={values.darkEnabled}
-            onChange={(e) => setValues((v) => ({ ...v, darkEnabled: e.target.checked }))}
-            data-testid="dark-enabled"
-          />
-          {values.darkEnabled && (
-            <>
+        <details
+          open={fineTuneOpen}
+          onToggle={(e) => setFineTuneOpen(e.currentTarget.open)}
+          className="group space-y-6"
+          data-testid="theme-fine-tune"
+        >
+          <summary className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-md border px-4 py-3 font-semibold focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
+            <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open:rotate-90" />
+            Fine-tune
+            <span className="text-muted-foreground text-sm font-normal">
+              Other colours, dark mode, font, corners and custom CSS
+            </span>
+          </summary>
+          <div className="mt-6 space-y-6">
+            <Section title="Colours" testId="theme-colors">
               <ColorGrid
-                prefix="colors_dark"
-                values={values.colorsDark}
-                defaults={DARK_DEFAULTS}
-                onChange={(k, v) => setColor("colorsDark", k, v)}
+                prefix="colors"
+                fields={FINE_TUNE_FIELDS}
+                values={values.colors}
+                defaults={LIGHT_DEFAULTS}
+                onChange={(k, v) => setColor("colors", k, v)}
                 errors={errors}
               />
-              <FieldErrorList id="colors-dark-contrast-error" errors={errors.colors_dark} />
-              <ContrastWarnings warnings={darkWarnings} testId="contrast-warnings-dark" />
-            </>
-          )}
-        </Section>
+              <FieldErrorList id="colors-contrast-error" errors={errors.colors} />
+              <ContrastWarnings warnings={lightWarnings} testId="contrast-warnings-light" />
+            </Section>
 
-        <Section title="Typography and shape" testId="theme-typography">
-          <div className="space-y-1.5">
-            <label htmlFor={`${fontListId}-input`} className="block text-sm font-medium">
-              Font family <span className="text-muted-foreground font-normal">(optional)</span>
-            </label>
-            <input
-              id={`${fontListId}-input`}
-              type="text"
-              list={fontListId}
-              autoComplete="off"
-              spellCheck={false}
-              value={values.fontFamily}
-              placeholder="Default system font stack"
-              onChange={(e) => setValues((v) => ({ ...v, fontFamily: e.target.value }))}
-              aria-describedby={`${fontListId}-hint${errors.font_family?.length ? ` ${fontListId}-error` : ""}`}
-              aria-invalid={errors.font_family?.length ? true : undefined}
-              className={cn(controlClass, "font-mono")}
-              data-testid="font-family"
-            />
-            <datalist id={fontListId}>
-              {FONT_SUGGESTIONS.map((f) => (
-                <option key={f} value={f} />
-              ))}
-            </datalist>
-            <p id={`${fontListId}-hint`} className="text-muted-foreground text-xs">
-              Installed (system) fonts only; web fonts cannot be loaded. Letters, digits, spaces, commas, hyphens and
-              quotes.
-            </p>
-            <FieldErrorList id={`${fontListId}-error`} errors={errors.font_family} />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor={radiusId} className="block text-sm font-medium">
-              Corner radius
-            </label>
-            <div className="flex items-center gap-3">
-              <input
-                id={radiusId}
-                type="range"
-                min={0}
-                max={MAX_RADIUS}
-                step={1}
-                value={radiusShown}
-                onChange={(e) => setValues((v) => ({ ...v, radius: Number(e.target.value) }))}
-                aria-valuetext={`${radiusShown} px${values.radius === null ? " (default)" : ""}`}
-                aria-describedby={`${radiusId}-hint${errors.radius_px?.length ? ` ${radiusId}-error` : ""}`}
-                aria-invalid={errors.radius_px?.length ? true : undefined}
-                className="accent-primary w-full max-w-xs"
-                data-testid="radius"
+            <Section title="Dark colours" testId="theme-colors-dark">
+              <CheckboxField
+                label="Use custom dark colours"
+                hint="Applied when the visitor's system prefers a dark colour scheme. Off: the built-in dark palette."
+                checked={values.darkEnabled}
+                onChange={(e) => setValues((v) => ({ ...v, darkEnabled: e.target.checked }))}
+                data-testid="dark-enabled"
               />
-              <output htmlFor={radiusId} className="w-24 text-sm tabular-nums" data-testid="radius-value">
-                {radiusShown} px{values.radius === null ? " (default)" : ""}
-              </output>
-              {values.radius !== null && (
-                <Button type="button" variant="ghost" size="sm" onClick={() => setValues((v) => ({ ...v, radius: null }))}>
-                  Default
-                </Button>
+              {values.darkEnabled && (
+                <>
+                  <ColorGrid
+                    prefix="colors_dark"
+                    values={values.colorsDark}
+                    defaults={DARK_DEFAULTS}
+                    onChange={(k, v) => setColor("colorsDark", k, v)}
+                    errors={errors}
+                  />
+                  <FieldErrorList id="colors-dark-contrast-error" errors={errors.colors_dark} />
+                  <ContrastWarnings warnings={darkWarnings} testId="contrast-warnings-dark" />
+                </>
               )}
-            </div>
-            <p id={`${radiusId}-hint`} className="text-muted-foreground text-xs">
-              0 to {MAX_RADIUS} px for buttons, inputs and cards.
-            </p>
-            <FieldErrorList id={`${radiusId}-error`} errors={errors.radius_px} />
-          </div>
-        </Section>
+            </Section>
+            <Section title="Typography and shape" testId="theme-typography">
+              <div className="space-y-1.5">
+                <label htmlFor={`${fontListId}-input`} className="block text-sm font-medium">
+                  Font family <span className="text-muted-foreground font-normal">(optional)</span>
+                </label>
+                <input
+                  id={`${fontListId}-input`}
+                  type="text"
+                  list={fontListId}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={values.fontFamily}
+                  placeholder="Default system font stack"
+                  onChange={(e) => setValues((v) => ({ ...v, fontFamily: e.target.value }))}
+                  aria-describedby={`${fontListId}-hint${errors.font_family?.length ? ` ${fontListId}-error` : ""}`}
+                  aria-invalid={errors.font_family?.length ? true : undefined}
+                  className={cn(controlClass, "font-mono")}
+                  data-testid="font-family"
+                />
+                <datalist id={fontListId}>
+                  {FONT_SUGGESTIONS.map((f) => (
+                    <option key={f} value={f} />
+                  ))}
+                </datalist>
+                <p id={`${fontListId}-hint`} className="text-muted-foreground text-xs">
+                  Installed (system) fonts only; web fonts cannot be loaded. Letters, digits, spaces, commas, hyphens and
+                  quotes.
+                </p>
+                <FieldErrorList id={`${fontListId}-error`} errors={errors.font_family} />
+              </div>
 
-        <Section title="Custom CSS" testId="theme-custom-css">
-          <CustomCssField
-            value={values.customCss}
-            onChange={(customCss) => setValues((v) => ({ ...v, customCss }))}
-            errors={errors.custom_css}
-          />
-        </Section>
+              <div className="space-y-1.5">
+                <label htmlFor={radiusId} className="block text-sm font-medium">
+                  Corner radius
+                </label>
+                <div className="flex items-center gap-3">
+                  <input
+                    id={radiusId}
+                    type="range"
+                    min={0}
+                    max={MAX_RADIUS}
+                    step={1}
+                    value={radiusShown}
+                    onChange={(e) => setValues((v) => ({ ...v, radius: Number(e.target.value) }))}
+                    aria-valuetext={`${radiusShown} px${values.radius === null ? " (default)" : ""}`}
+                    aria-describedby={`${radiusId}-hint${errors.radius_px?.length ? ` ${radiusId}-error` : ""}`}
+                    aria-invalid={errors.radius_px?.length ? true : undefined}
+                    className="accent-primary w-full max-w-xs"
+                    data-testid="radius"
+                  />
+                  <output htmlFor={radiusId} className="w-24 text-sm tabular-nums" data-testid="radius-value">
+                    {radiusShown} px{values.radius === null ? " (default)" : ""}
+                  </output>
+                  {values.radius !== null && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setValues((v) => ({ ...v, radius: null }))}>
+                      Default
+                    </Button>
+                  )}
+                </div>
+                <p id={`${radiusId}-hint`} className="text-muted-foreground text-xs">
+                  0 to {MAX_RADIUS} px for buttons, inputs and cards.
+                </p>
+                <FieldErrorList id={`${radiusId}-error`} errors={errors.radius_px} />
+              </div>
+            </Section>
+
+            <Section title="Custom CSS" testId="theme-custom-css">
+              <CustomCssField
+                value={values.customCss}
+                onChange={(customCss) => setValues((v) => ({ ...v, customCss }))}
+                errors={errors.custom_css}
+              />
+            </Section>
+          </div>
+        </details>
       </div>
 
       <div className="space-y-4 lg:sticky lg:top-4 lg:self-start">

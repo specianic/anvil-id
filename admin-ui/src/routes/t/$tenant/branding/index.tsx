@@ -10,6 +10,7 @@ import { useTenant } from "@/lib/tenant";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { ThemeEditor } from "@/components/ThemeEditor";
 import { type BrandingScope, brandingQueryKey } from "@/components/ThemePreview";
+import { PageHeader } from "@/components/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function TenantBrandingPage() {
@@ -35,17 +36,22 @@ function TenantBrandingPage() {
   }, [loaded, hash]);
 
   return (
-    <section aria-labelledby="branding-heading" className="space-y-4">
-      <h1 id="branding-heading" className="text-xl font-semibold">
-        Branding
-      </h1>
-      <p className="text-muted-foreground text-sm">
-        The logo and look of this tenant's sign-in and consent pages. To brand a single application, open it under{" "}
-        <Link to="/t/$tenant/clients" params={{ tenant }} className="underline underline-offset-4">
-          Clients
-        </Link>{" "}
-        and choose Branding.
-      </p>
+    <section className="space-y-4">
+      <PageHeader
+        title="Branding"
+        tenant={tenant}
+        crumbs={[{ label: "Overview", to: "/t/$tenant", params: { tenant } }, { label: "Branding" }]}
+        description={
+          <>
+            Your brand colour, logo and look on this tenant's sign-in and consent pages. To brand a single
+            application, open it under{" "}
+            <Link to="/t/$tenant/clients" params={{ tenant }} className="text-link underline underline-offset-4">
+              Applications
+            </Link>{" "}
+            and choose Branding.
+          </>
+        }
+      />
       {query.isPending ? (
         <div role="status" aria-label="Loading branding" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />

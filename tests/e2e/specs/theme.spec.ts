@@ -6,7 +6,12 @@
 // After Publish, the real sign-in page of the tenant has the same primary colour and logo, still
 // passes axe (the theme keeps AA), and its CSP still has no 'unsafe-inline'. A low-contrast text
 // colour shows a contrast warning, custom CSS with @import shows the line error and blocks Publish,
-// and Reset restores the default theme on the sign-in page. A first test checks the default theme:
+// and Reset restores the default theme on the sign-in page. The brand colour and logo come first; the
+// other tokens sit under "Fine-tune". A low-contrast brand colour shows the editor's own WCAG AA
+// warning (text on primary below 4.5:1) at once. Opening Branding logs no console error: the
+// "Blocked script execution in …/ui/preview" message seen in the UX tour is axe-core injecting its
+// script into the sandboxed preview frame (no allow-scripts), not AnvilID, so the check runs before
+// the axe audit. A first test checks the default theme:
 // the self-hosted fonts load under the page CSP and orange is never a text colour.
 //
 // The default tenant's branding is shared by every spec of the run, so it is deleted before and
@@ -154,14 +159,35 @@ test('console theme editor: live preview, publish to the sign-in page, warnings,
   const admin: AdminAccount = { email: randomEmail('theme-admin'), password: randomPassword() };
   await createConsoleAdmin(await adminToken(creds), admin);
 
-  await test.step('open Branding in the console', async () => {
+  await test.step('open Branding in the console: brand first, no console errors', async () => {
     await consoleLogin(page, admin);
+    const consoleErrors: string[] = [];
+    const onConsole = (m: { type(): string; text(): string }) => {
+      if (m.type() === 'error') consoleErrors.push(m.text());
+    };
+    page.on('console', onConsole);
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Branding' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Branding' })).toBeVisible();
     await expect(page.getByTestId('theme-editor')).toBeVisible();
     await expect(page.getByTestId('branding-state')).toContainText('Not customised');
     await previewSettled(page);
     await expect(page.getByTestId('theme-preview-frame')).toHaveAttribute('title', 'Theme preview');
+    await expect(page.getByTestId('theme-preview-frame')).toHaveAttribute('sandbox', 'allow-same-origin');
+    // Let the framed page finish loading its stylesheet and fonts.
+    await expect(page.frameLocator('[data-testid="theme-preview-frame"]').locator('#preview-login-submit')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    page.off('console', onConsole);
+    expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);
+
+    // Brand colour and logo first; the rest is under a closed "Fine-tune" disclosure.
+    const sections = await page
+      .getByTestId('theme-editor')
+      .locator('[data-testid="theme-brand"], [data-testid="theme-logo"], [data-testid="theme-fine-tune"]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
+    expect(sections).toEqual(['theme-brand', 'theme-logo', 'theme-fine-tune']);
+    await expect(page.getByTestId('theme-fine-tune')).not.toHaveAttribute('open', '');
+    await expect(page.getByTestId('color-colors.text')).toBeHidden();
+    await expect(page.getByTestId('brand-contrast')).toHaveAttribute('data-ok', 'true');
     await expectNoA11yViolations(page);
   });
 
@@ -225,7 +251,23 @@ test('console theme editor: live preview, publish to the sign-in page, warnings,
     }
   });
 
+  await test.step('a low-contrast brand colour shows the WCAG AA warning', async () => {
+    const primary = page.getByTestId('color-colors.primary');
+    // #777777 with the white text a lone primary is paired with: 4.48:1, under AA (4.5:1), above 3:1.
+    await primary.fill(LOW_CONTRAST_TEXT);
+    const warning = page.getByTestId('brand-contrast-warning');
+    await expect(warning).toBeVisible();
+    await expect(warning).toContainText('Low contrast');
+    await expect(warning).toContainText('4.48:1');
+    await expect(page.getByTestId('brand-contrast')).toHaveAttribute('data-ok', 'false');
+    await primary.fill(PRIMARY);
+    await expect(page.getByTestId('brand-contrast-warning')).toHaveCount(0);
+    await previewSettled(page);
+  });
+
   await test.step('a low-contrast text colour shows a contrast warning', async () => {
+    await page.getByTestId('theme-fine-tune').locator('summary').click();
+    await expect(page.getByTestId('theme-fine-tune')).toHaveAttribute('open', '');
     const text = page.getByTestId('color-colors.text');
     await text.fill(LOW_CONTRAST_TEXT);
     await previewSettled(page);
