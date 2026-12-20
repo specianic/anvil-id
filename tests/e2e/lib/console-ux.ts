@@ -27,23 +27,6 @@ function menuButton(page: Page) {
   return page.getByRole('button', { name: /^menu$/i });
 }
 
-/**
- * Opens a console section by its navigation label (exact accessible name, e.g. `Clients`,
- * `Signing keys`). On narrow viewports the collapsed navigation is opened through its Menu button
- * first. Waits until the link is the current page and the network is idle.
- */
-export async function nav(page: Page, label: string): Promise<void> {
-  const menu = menuButton(page);
-  if ((await menu.count()) > 0 && (await menu.first().isVisible())) {
-    if ((await menu.first().getAttribute('aria-expanded')) !== 'true') await menu.first().click();
-    await expect(menu.first()).toHaveAttribute('aria-expanded', 'true');
-  }
-  const link = mainNav(page).getByRole('link', { name: label, exact: true });
-  await link.click();
-  await expect(link).toHaveAttribute('aria-current', 'page');
-  await page.waitForLoadState('networkidle');
-}
-
 /** The visible text of `<main>` (the whole body when the page has no main landmark). */
 export async function mainText(page: Page): Promise<string> {
   const main = page.locator('main');

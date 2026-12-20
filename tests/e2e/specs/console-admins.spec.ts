@@ -63,7 +63,7 @@ test('console: add a second administrator by invitation; own role removal warns 
   try {
     await test.step('Add administrator invites by email and assigns the role', async () => {
       await page.goto(consoleUrl('t/system/users'));
-      await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Administrators' })).toBeVisible();
       await page.getByTestId('add-administrator').click();
       const dialog = page.getByRole('dialog', { name: 'Add administrator' });
       await expect(dialog).toBeVisible();

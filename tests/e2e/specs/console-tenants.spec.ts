@@ -83,6 +83,12 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     await page.getByTestId('all-tenants-link').click();
     await expect(page).toHaveURL((url) => url.pathname === '/console/tenants');
     await expect(page.getByRole('heading', { level: 1, name: 'Tenants' })).toBeVisible();
+    // The tenant list belongs to the installation: its navigation is not a tenant's.
+    for (const name of ['Tenants', 'New tenant', 'System tenant']) {
+      await expect(mainNav.getByRole('link', { name, exact: true })).toBeVisible();
+    }
+    await expect(mainNav.getByRole('link', { name: 'Tenants', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(mainNav.getByRole('link', { name: 'Applications', exact: true })).toHaveCount(0);
     const system = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'system', exact: true }) });
     await findInPagedTable(page, system);
     await expect(system).toContainText('System');
@@ -142,29 +148,29 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
   });
 
   await test.step('switching tenants keeps the section', async () => {
-    await mainNav.getByRole('link', { name: 'Clients' }).click();
+    await mainNav.getByRole('link', { name: 'Applications', exact: true }).click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/clients`);
     await switcher.selectOption('default');
     await expect(page).toHaveURL((url) => url.pathname === '/console/t/default/clients');
-    await expect(page.getByRole('heading', { level: 1, name: 'Clients' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Applications' })).toBeVisible();
     await switcher.selectOption(slug);
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/clients`);
-    await expect(page.getByText('No clients registered yet.')).toBeVisible();
+    await expect(page.getByText('No applications yet.')).toBeVisible();
   });
 
   await test.step('a client created in the new tenant exists only there', async () => {
-    await page.getByRole('link', { name: 'New client' }).click();
+    await page.getByRole('link', { name: 'Create application' }).click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/clients/new`);
     await page.getByLabel('Name', { exact: true }).fill(`e2e ${slug} client`);
     await page.getByLabel('Redirect URIs', { exact: true }).fill('https://rp.example.test/callback');
-    await page.getByRole('button', { name: 'Create client' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Client created' })).toBeVisible();
+    await page.getByRole('button', { name: 'Create application' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Application created' })).toBeVisible();
     const clientId = ((await page.getByTestId('created-client-id').textContent()) ?? '').trim();
     expect(clientId).not.toBe('');
     expect(await adminStatus(token, `/tenants/${slug}/clients/${encodeURIComponent(clientId)}`)).toBe(200);
     expect(await adminStatus(token, `/tenants/default/clients/${encodeURIComponent(clientId)}`)).toBe(404);
 
-    await page.getByRole('link', { name: 'Back to clients' }).click();
+    await page.getByRole('link', { name: 'Back to applications' }).click();
     await expect(page.getByRole('link', { name: clientId })).toBeVisible();
     await expectNoA11yViolations(page);
   });
@@ -205,15 +211,15 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     await page.goto(consoleUrl('audit?action=session_revoked'));
     await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
 
-    // The default tenant cannot be deleted; its settings page says so and has no danger zone.
-    await page.goto(consoleUrl('t/default/settings'));
+    // The default tenant cannot be deleted; its Tenant settings page says so and has no danger zone.
+    await page.goto(consoleUrl('t/default/tenant'));
     await expect(page.getByTestId('tenant-undeletable')).toBeVisible();
     await expect(page.getByTestId('danger-zone')).toHaveCount(0);
   });
 
   await test.step('delete the tenant from the Danger zone by typing its slug', async () => {
     await switcher.selectOption(slug);
-    await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/settings`);
+    await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/tenant`);
     const zone = page.getByTestId('danger-zone');
     await expect(zone.getByRole('heading', { name: 'Danger zone' })).toBeVisible();
     await zone.getByRole('button', { name: 'Delete tenant' }).click();

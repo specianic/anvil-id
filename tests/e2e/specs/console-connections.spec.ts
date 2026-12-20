@@ -62,7 +62,7 @@ test('admin console: create, edit, rotate and delete a connection', async ({ pag
   await test.step('open the tenant\'s Connections', async () => {
     await openTenantPage(page, tenantSlug, 'connections');
     await expect(page).toHaveURL((url) => url.pathname === base);
-    await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Social & enterprise login' })).toBeVisible();
     await expect(page.getByRole('table')).toHaveAttribute('aria-busy', 'false');
     await expectNoA11yViolations(page);
   });

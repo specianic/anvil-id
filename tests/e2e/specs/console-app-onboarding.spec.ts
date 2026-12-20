@@ -52,11 +52,11 @@ interface StoredClient {
 
 type AppTypeTitle = 'Web app' | 'Single-page app' | 'Native or mobile app' | 'Machine-to-machine' | 'AI agent';
 
-const newForm = (page: Page) => page.getByRole('form', { name: 'New client' });
+const newForm = (page: Page) => page.getByRole('form', { name: 'Create application' });
 
 async function openNewClient(page: Page, slug: string): Promise<void> {
   await openTenantPage(page, slug, 'clients/new');
-  await expect(page.getByRole('heading', { level: 1, name: 'New client' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Create application' })).toBeVisible();
   await expect(page.getByTestId('app-type-picker')).toBeVisible();
 }
 
@@ -120,8 +120,8 @@ test('console: guided app creation by type, integration values, safe client dele
     const form = newForm(page);
     await form.getByLabel('Name', { exact: true }).fill(`e2e ${title}`);
     if (redirect !== null) await form.getByLabel('Redirect URIs', { exact: true }).fill(redirect);
-    await form.getByRole('button', { name: 'Create client' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Client created' })).toBeVisible();
+    await form.getByRole('button', { name: 'Create application' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Application created' })).toBeVisible();
     const clientId = ((await page.getByTestId('created-client-id').textContent()) ?? '').trim();
     expect(clientId).not.toBe('');
     await expectIntegrationCard(page, view, clientId);
@@ -290,14 +290,14 @@ test('console: guided app creation by type, integration values, safe client dele
     await form.getByLabel('Name', { exact: true }).fill('e2e redirect message');
     const redirect = form.getByLabel('Redirect URIs', { exact: true });
     await redirect.fill('localhost:5173/cb');
-    await form.getByRole('button', { name: 'Create client' }).click();
+    await form.getByRole('button', { name: 'Create application' }).click();
     await expect(form.getByText('The client was not saved. Fix the errors below.')).toBeVisible();
     await expect(redirect).toHaveAttribute('aria-invalid', 'true');
     await expect(form.locator('[data-field-error]')).toContainText('missing its scheme');
 
     await redirect.fill('http://localhost:5173/cb');
-    await form.getByRole('button', { name: 'Create client' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Client created' })).toBeVisible();
+    await form.getByRole('button', { name: 'Create application' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Application created' })).toBeVisible();
     await takeOneTimeSecret(page, 'created-client-secret', false);
   });
 
@@ -308,15 +308,15 @@ test('console: guided app creation by type, integration values, safe client dele
     await form.getByLabel('Redirect URIs', { exact: true }).fill('https://onboarding-home.example.test/callback');
     const home = form.getByLabel('App home page');
     await home.fill('javascript:alert(1)');
-    await form.getByRole('button', { name: 'Create client' }).click();
+    await form.getByRole('button', { name: 'Create application' }).click();
     await expect(form.getByText('The client was not saved. Fix the errors below.')).toBeVisible();
     await expect(home).toHaveAttribute('aria-invalid', 'true');
     await expect(form.locator('[data-field-error]')).toContainText('absolute https URL');
 
     await home.fill('https://onboarding-home.example.test/');
     await form.getByLabel('Sign-in start URL').fill('https://onboarding-home.example.test/login');
-    await form.getByRole('button', { name: 'Create client' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Client created' })).toBeVisible();
+    await form.getByRole('button', { name: 'Create application' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Application created' })).toBeVisible();
     const clientId = ((await page.getByTestId('created-client-id').textContent()) ?? '').trim();
     await takeOneTimeSecret(page, 'created-client-secret', false);
     const stored = await adminCall<{ client_uri: string | null; initiate_login_uri: string | null }>(
@@ -330,7 +330,7 @@ test('console: guided app creation by type, integration values, safe client dele
 
   await test.step('the clients list links names, shows ids in mono and who created each client', async () => {
     await openTenantPage(page, slug, 'clients');
-    await expect(page.getByRole('heading', { level: 1, name: 'Clients' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Applications' })).toBeVisible();
     const id = created['Web app'] ?? '';
     const link = page.getByRole('link', { name: 'e2e Web app' });
     await expect(link).toBeVisible();
@@ -352,10 +352,10 @@ test('console: guided app creation by type, integration values, safe client dele
     const id = created['Native or mobile app'] ?? '';
     await openTenantPage(page, slug, `clients/${encodeURIComponent(id)}`);
     await expect(page.getByRole('heading', { level: 1, name: 'e2e Native or mobile app' })).toBeVisible();
-    await page.getByTestId('danger-zone').getByRole('button', { name: 'Delete client' }).click();
-    const dialog = page.getByRole('alertdialog', { name: 'Delete this client?' });
+    await page.getByTestId('danger-zone').getByRole('button', { name: 'Delete application' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Delete this application?' });
     await expect(dialog).toBeVisible();
-    const confirm = dialog.getByRole('button', { name: 'Delete client' });
+    const confirm = dialog.getByRole('button', { name: 'Delete application' });
     await expect(confirm).toBeDisabled();
     await dialog.getByTestId('danger-zone-confirm-input').fill('e2e native or mobile app');
     await expect(confirm).toBeDisabled();
@@ -363,7 +363,7 @@ test('console: guided app creation by type, integration values, safe client dele
     await expect(dialog).toBeHidden();
     await readClient(id);
 
-    await page.getByTestId('danger-zone').getByRole('button', { name: 'Delete client' }).click();
+    await page.getByTestId('danger-zone').getByRole('button', { name: 'Delete application' }).click();
     await dialog.getByTestId('danger-zone-confirm-input').fill('e2e Native or mobile app');
     await expect(confirm).toBeEnabled();
     await confirm.click();

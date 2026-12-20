@@ -83,7 +83,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
   const clientId = created.client_id;
   const readClient = () =>
     adminCall<ClientFields>(token, 'GET', tenantPath(slug, `/clients/${encodeURIComponent(clientId)}`));
-  const editForm = () => page.getByRole('form', { name: 'Edit client' });
+  const editForm = () => page.getByRole('form', { name: 'Edit application' });
   /** Opens the collapsed Advanced section of the edit form (closed again after a reload). */
   const openAdvanced = async () => {
     const toggle = editForm().getByTestId('client-advanced-toggle');
@@ -123,7 +123,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     await form.getByLabel('Consent', { exact: true }).selectOption('required');
     await form.getByTestId('client-require-par').check();
     await form.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Client saved.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Application saved.' })).toBeVisible();
     const stored = await readClient();
     expect(stored.require_pushed_authorization_requests).toBe(true);
     expect(stored.client_kind).toBe('agent');
@@ -141,7 +141,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     await form.getByLabel('Consent', { exact: true }).selectOption('skip_first_party');
     await form.getByTestId('client-headless-native').check();
     await form.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Client saved.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Application saved.' })).toBeVisible();
     const stored = await readClient();
     expect(stored.headless_native).toBe(true);
     expect(stored.client_kind).toBe('application');
@@ -156,7 +156,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     const box = () => editForm().getByTestId('client-id-token-scope-claims');
     await box().check();
     await editForm().getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Client saved.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Application saved.' })).toBeVisible();
     expect((await readClient()).id_token_scope_claims).toBe(true);
 
     await page.reload();
@@ -164,7 +164,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     await expect(box()).toBeChecked();
     await box().uncheck();
     await editForm().getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Client saved.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Application saved.' })).toBeVisible();
     const stored = await readClient();
     expect(stored.id_token_scope_claims).toBe(false);
     expect(stored.headless_native).toBe(true);
@@ -222,7 +222,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
 
   await test.step('password hash profiles: create one; the signer key is never shown back', async () => {
     await openTenantPage(page, slug, 'users');
-    await openSectionFromNav(page, slug, 'Password hash profiles', 'password-profiles');
+    await openSectionFromNav(page, slug, 'Password import', 'password-profiles');
     await page.getByTestId('new-profile').click();
     const dialog = page.getByRole('dialog', { name: 'New Firebase hash profile' });
     await expect(dialog).toBeVisible();

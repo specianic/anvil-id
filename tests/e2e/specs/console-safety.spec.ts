@@ -28,9 +28,9 @@ test('console safety: unsaved-changes guard, typed tenant deletion, true SMTP st
   const { slug, token } = tenant;
   const guard = page.getByRole('alertdialog', { name: 'Leave without saving?' });
 
-  await test.step('Login settings: leaving with unsaved changes prompts; Stay keeps the edit', async () => {
+  await test.step('Sign-in & sign-up: leaving with unsaved changes prompts; Stay keeps the edit', async () => {
     await openTenantPage(page, slug, 'settings');
-    await expect(page.getByRole('heading', { level: 1, name: 'Login settings' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign-in & sign-up' })).toBeVisible();
     await expectNoA11yViolations(page);
     // A new tenant asks for a second factor from users who enrolled one (MfaPolicy default).
     const mfa = page.getByLabel('MFA policy');
@@ -73,7 +73,7 @@ test('console safety: unsaved-changes guard, typed tenant deletion, true SMTP st
   });
 
   await test.step('deleting a tenant requires typing its slug; Cancel keeps it', async () => {
-    await openTenantPage(page, slug, 'settings');
+    await openTenantPage(page, slug, 'tenant');
     const zone = page.getByTestId('danger-zone');
     await zone.scrollIntoViewIfNeeded();
     await expect(zone.getByRole('heading', { name: 'Danger zone' })).toBeVisible();

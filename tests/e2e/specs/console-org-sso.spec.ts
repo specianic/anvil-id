@@ -302,7 +302,7 @@ test('console: org SAML/OIDC connections, verified domain with routing, org bran
   });
 
   await test.step('the tenant connection list shows both org connections read-only', async () => {
-    await openSectionFromNav(page, slug, 'Connections', 'connections');
+    await openSectionFromNav(page, slug, 'Social & enterprise login', 'connections');
     for (const name of ['Acme SAML', 'Acme OIDC']) {
       const row = page.getByRole('row').filter({ hasText: name });
       await expect(row.getByTestId('connection-organization')).toContainText('Acme Corp');

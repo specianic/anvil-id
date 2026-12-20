@@ -272,7 +272,7 @@ test('console: organizations with members, org roles, invitations and client pol
     await expect(page.getByText('users without organizations still sign in')).toBeVisible();
     await expectNoA11yViolations(page);
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Client saved.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Application saved.' })).toBeVisible();
     // A fresh load of the page shows the saved policy.
     await page.reload();
     await expect(page.getByTestId('client-organization-policy')).toHaveValue('optional');

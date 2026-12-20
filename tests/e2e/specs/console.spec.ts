@@ -76,7 +76,7 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
     // The console requests profile + email and loads UserInfo, so the header shows the email, not a UUID.
     await expect(page.getByTestId('console-admin')).toHaveText(admin.email);
     const mainNav = page.getByRole('navigation', { name: 'Main' });
-    for (const group of ['Applications', 'Users and access', 'Branding and email', 'Security', 'Advanced']) {
+    for (const group of ['Applications', 'Authentication', 'Users', 'Branding & email', 'Security', 'Developer', 'Tenant']) {
       await expect(mainNav.getByRole('heading', { level: 2, name: group })).toBeVisible();
     }
     await expect(mainNav.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
@@ -106,8 +106,8 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
 
     // Following a link closes the menu.
     await menu.click();
-    await mainNav.getByRole('link', { name: 'Clients', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Clients' })).toBeVisible();
+    await mainNav.getByRole('link', { name: 'Applications', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Applications' })).toBeVisible();
     await expect(mainNav).toBeHidden();
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
 
@@ -217,12 +217,12 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
   const clientName = `e2e opaque ${randomPassword().slice(3, 11)}`;
   await test.step('create an opaque client and find it in the list', async () => {
     await page.goto(consoleUrl('t/default/clients'));
-    await page.getByRole('link', { name: 'New client' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'New client' })).toBeVisible();
+    await page.getByRole('link', { name: 'Create application' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create application' })).toBeVisible();
     await expectNoA11yViolations(page);
 
     // A validation error is shown at the field.
-    await page.getByRole('button', { name: 'Create client' }).click();
+    await page.getByRole('button', { name: 'Create application' }).click();
     await expect(page.getByText('The client was not saved. Fix the errors below.')).toBeVisible();
 
     // The type picker comes first; Web app is preselected (confidential, consent skipped).
@@ -232,8 +232,8 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
     await page.getByTestId('client-advanced-toggle').click();
     await page.getByLabel('Access token format').selectOption('opaque');
     await expect(page.getByLabel('Consent', { exact: true })).toHaveValue('skip_first_party');
-    await page.getByRole('button', { name: 'Create client' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Client created' })).toBeVisible();
+    await page.getByRole('button', { name: 'Create application' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Application created' })).toBeVisible();
     await expect(page.getByTestId('created-client-secret')).not.toBeEmpty();
     const clientId = ((await page.getByTestId('created-client-id').textContent()) ?? '').trim();
     expect(clientId).not.toBe('');
@@ -244,7 +244,7 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
     await expect(page.getByTestId('created-client-secret-gone')).toBeVisible();
     await expect(page.getByTestId('created-client-id')).toHaveText(clientId);
 
-    await page.getByRole('link', { name: 'Back to clients' }).click();
+    await page.getByRole('link', { name: 'Back to applications' }).click();
     const link = page.getByRole('link', { name: clientId });
     await findInPagedTable(page, link);
     await link.click();
@@ -269,7 +269,7 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
     await findInPagedTable(page, row);
     await row.getByRole('link').click();
     await expect(page.getByRole('heading', { level: 1, name: 'e2e console sample RP' })).toBeVisible();
-    const form = page.getByRole('form', { name: 'Edit client' });
+    const form = page.getByRole('form', { name: 'Edit application' });
     await expect(form.getByLabel('Post-logout redirect URIs')).toHaveValue('');
     await expect(form.getByLabel('Multi-factor authentication')).toHaveValue('inherit');
     await form.getByTestId('client-advanced-toggle').click();

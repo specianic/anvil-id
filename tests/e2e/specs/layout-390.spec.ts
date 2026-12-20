@@ -308,7 +308,7 @@ test('console pages with the mobile menu', async ({ page }) => {
     {
       path: 't/default/clients',
       label: 'clients list',
-      ready: () => expect(page.getByRole('heading', { level: 1, name: 'Clients' })).toBeVisible(),
+      ready: () => expect(page.getByRole('heading', { level: 1, name: 'Applications' })).toBeVisible(),
     },
     {
       path: 't/default/clients/new',

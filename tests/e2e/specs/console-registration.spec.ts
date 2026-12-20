@@ -46,10 +46,10 @@ test('console: DCR policy, initial access token and dynamic client badge', async
 
   await test.step('open the registration settings from Login settings and set DCR open', async () => {
     await openTenantPage(page, slug, 'settings');
-    await expect(page.getByTestId('registration-settings-link')).toHaveText('Dynamic client registration');
+    await expect(page.getByTestId('registration-settings-link')).toHaveText('App registration');
     await page.getByTestId('registration-settings-link').click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/settings/registration`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Dynamic client registration' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'App registration' })).toBeVisible();
     // 07.1-17: the page says it is about apps registering themselves, not user sign-up.
     await expect(page.getByTestId('registration-explainer')).toContainText('Lets apps register themselves');
     await expect(page.getByTestId('registration-explainer')).toContainText('nothing to do with users signing up');

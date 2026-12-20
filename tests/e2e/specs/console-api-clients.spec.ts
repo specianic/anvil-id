@@ -100,6 +100,14 @@ test('console: admin API clients are created, rotated and deleted in Admin API a
   await test.step('the system tenant shows Admin API access under Security; application tenants do not', async () => {
     await openTenantPage(page, 'system', '');
     await expect(nav(page).getByRole('link', { name: 'Admin API access', exact: true })).toBeVisible();
+    // The system tenant's navigation is about administering the installation.
+    await expect(nav(page).getByRole('heading', { level: 2, name: 'Administration' })).toBeVisible();
+    for (const name of ['Administrators', 'Admin sign-in', 'Tenant settings']) {
+      await expect(nav(page).getByRole('link', { name, exact: true })).toBeVisible();
+    }
+    for (const name of ['Applications', 'Users', 'Organizations', 'Sign-in & sign-up', 'Password import']) {
+      await expect(nav(page).getByRole('link', { name, exact: true })).toHaveCount(0);
+    }
     await openSectionFromNav(page, 'system', 'Admin API access', 'api-clients');
     await expect(page.getByRole('table', { name: 'Admin API clients' })).toBeVisible();
     await expectNoA11yViolations(page);
@@ -107,7 +115,7 @@ test('console: admin API clients are created, rotated and deleted in Admin API a
     // The tenant switcher falls back to the Overview: the page does not exist in application tenants.
     await page.getByTestId('tenant-switcher').getByRole('combobox').selectOption(slug);
     await expect(page).toHaveURL((url) => url.pathname.replace(/\/+$/, '') === `/console/t/${slug}`);
-    await expect(nav(page).getByRole('link', { name: 'Clients', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('link', { name: 'Applications', exact: true })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'Admin API access', exact: true })).toHaveCount(0);
   });
 
@@ -125,7 +133,7 @@ test('console: admin API clients are created, rotated and deleted in Admin API a
     await expect(page.getByTestId('environment-client-note')).toContainText('ANVILID_ADMIN_CLIENT_ID');
     await expect(page.getByRole('heading', { name: 'Settings' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Rotate secret' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Delete client' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete application' })).toHaveCount(0);
     await expectNoA11yViolations(page);
 
     // The built-in console client is recognised by managed_by too.
