@@ -613,7 +613,7 @@ async fn root_page_signed_in_offers_account_and_sign_out() {
         let html = resp.text();
         assert_eq!(
             href(&html, "link-account").as_deref(),
-            Some("https://op.test/ui/account/profile"),
+            Some("https://op.test/ui/account/"),
             "{html}"
         );
         assert!(

@@ -162,7 +162,7 @@ async fn signed_in_page_offers_the_account_and_a_sign_out_form() {
     let issuer = app.issuer(None);
     assert_eq!(
         attr_of(&html, "link-account", "href"),
-        Some(format!("{issuer}/ui/account/profile"))
+        Some(format!("{issuer}/ui/account/"))
     );
     assert_eq!(
         attr_of(&html, "form-sign-out", "action"),

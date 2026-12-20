@@ -1,0 +1,38 @@
+## AnvilID page catalog: German (de), account overview and wayfinding (plan 09.3-13).
+
+## Page title and navigation entry (account_overview.html, account_base.html)
+title-account_overview = Ihr Konto
+account_nav-overview = Übersicht
+# Account header link to the installation's admin console (system tenant only).
+account_header-console = Zurück zur Konsole
+
+## Overview page
+account_overview-identity_heading = Persönliche Daten
+account_overview-no_name = Kein Name angegeben
+account_overview-email_verified = Bestätigt
+account_overview-email_unverified = Nicht bestätigt
+account_overview-edit_profile = Profil bearbeiten
+account_overview-security_heading = Bestätigung in zwei Schritten
+account_overview-two_step_on = An
+account_overview-two_step_off = Aus
+# $count: number of passkeys.
+account_overview-passkeys = { $count ->
+        [one] 1 Passkey
+       *[other] { $count } Passkeys
+    }
+account_overview-totp_on = Authenticator-App eingerichtet
+account_overview-totp_off = Keine Authenticator-App
+# $count: unused recovery codes.
+account_overview-recovery_codes = { $count ->
+        [one] 1 Wiederherstellungscode übrig
+       *[other] { $count } Wiederherstellungscodes übrig
+    }
+account_overview-manage_security = Anmeldemethoden verwalten
+account_overview-sessions_heading = Sitzungen
+# $count: active sessions of the user, this one included.
+account_overview-sessions_count = { $count ->
+        [one] 1 aktive Sitzung
+       *[other] { $count } aktive Sitzungen
+    }
+account_overview-manage_sessions = Sehen, wo Sie angemeldet sind
+account_overview-sections_heading = Alle Einstellungen

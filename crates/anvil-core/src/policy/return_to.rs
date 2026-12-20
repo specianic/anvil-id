@@ -5,7 +5,8 @@
 //! * the invitation page: a signed-out user who already has an account signs in and comes back to
 //!   the invitation to accept it (ORG-02);
 //! * the account pages (07.1, U-H3): a signed-out visit to `/ui/account/security` signs in and
-//!   lands on that page, not on the generic signed-in page.
+//!   lands on that page, not on the generic signed-in page. The account overview
+//!   (`/ui/account/`, 09.3) is one of them: its path is the only one with a trailing slash.
 //!
 //! [`parse_return_target`] is therefore an exact allowlist, not a general same-origin rule. The
 //! value must be either
@@ -13,8 +14,9 @@
 //! * the tenant-relative path `/ui/invitation` with exactly one `token` parameter of 1 to
 //!   [`MAX_TOKEN_LEN`] base64url characters, and nothing else; or
 //! * exactly one of [`ACCOUNT_PATHS`] (one per account page route), compared byte for byte after
-//!   checking there is no query and no fragment: no trailing slash, no case folding, no
-//!   percent-decoding, no dot segments.
+//!   checking there is no query and no fragment: no trailing slash (the overview's own `/ui/account/`
+//!   is the listed path itself; `/ui/account` without it is a redirect route, never a target), no
+//!   case folding, no percent-decoding, no dot segments.
 //!
 //! A general "any relative path" rule is an open-redirect surface (scheme-relative `//host`,
 //! backslashes, encoded slashes and dots, parser differences between servers and browsers) for no
@@ -38,7 +40,8 @@ const INVITATION_PREFIX: &str = "/ui/invitation?token=";
 /// The account pages a sign-in may return to: exactly one per account page route
 /// (`anvil-web` `ui::account_*`), without query or fragment. A test in `anvil-web` keeps this list
 /// and the account navigation in step.
-pub const ACCOUNT_PATHS: [&str; 8] = [
+pub const ACCOUNT_PATHS: [&str; 9] = [
+    "/ui/account/",
     "/ui/account/profile",
     "/ui/account/email",
     "/ui/account/password",
@@ -157,7 +160,7 @@ mod tests {
             "javascript:alert(1)",
             long.as_str(),
             // Account pages: exact paths only.
-            "/ui/account/",
+            "/ui/account",
             "/ui/account/../x",
             "/ui/account/../account/security",
             "/ui/account/./security",
@@ -205,6 +208,50 @@ mod tests {
             "/ui/account/securité",
         ];
         for raw in rejected {
+            assert_eq!(parse_return_target(raw), None, "{raw:?}");
+        }
+    }
+
+    /// The overview (`/ui/account/`) is accepted exactly; every near miss of it is refused.
+    #[test]
+    fn rejects_near_misses_of_the_account_overview() {
+        assert_eq!(
+            parse_return_target("/ui/account/").map(|t| t.as_path().to_owned()),
+            Some("/ui/account/".to_owned())
+        );
+        for raw in [
+            "/ui/account",
+            "/ui/account//",
+            "/ui/account//x",
+            "/ui/account/?x",
+            "/ui/account/?",
+            "/ui/account/#",
+            "/ui/account/#x",
+            "/ui/account/%2e%2e",
+            "/ui/account/%2E%2E/",
+            "/ui/account/%2F",
+            "/ui/account%2F",
+            "/ui/account/./",
+            "/ui/account/.",
+            "/ui/account/..",
+            "/ui/account/../",
+            "/ui/./account/",
+            "//ui/account/",
+            "///ui/account/",
+            "\\ui\\account\\",
+            "/\\ui/account/",
+            "/ui/account/;x",
+            "/ui/account/ ",
+            " /ui/account/",
+            "/ui/account/\r\n",
+            "/ui/account/\0",
+            "/UI/account/",
+            "/ui/Account/",
+            "/t/acme/ui/account/",
+            "https://evil.example/ui/account/",
+            "//evil.example/ui/account/",
+            "ui/account/",
+        ] {
             assert_eq!(parse_return_target(raw), None, "{raw:?}");
         }
     }

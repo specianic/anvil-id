@@ -18,7 +18,8 @@ const ALICE: &str = "alice@example.com";
 const PASSWORD: &str = "correct horse battery staple";
 
 /// Every account page (one per account route).
-const ACCOUNT_PAGES: [&str; 8] = [
+const ACCOUNT_PAGES: [&str; 9] = [
+    "/ui/account/",
     "/ui/account/profile",
     "/ui/account/email",
     "/ui/account/password",
@@ -117,7 +118,7 @@ async fn return_to_account_targets_only_on_own_origin() {
         "https://evil.example/ui/account/security",
         "//evil.example/ui/account/security",
         "/\\evil.example",
-        "/ui/account/",
+        "/ui/account",
         "/ui/account/../x",
         "/ui/account/securityx",
         "/ui/account%2Fsecurity",
@@ -132,6 +133,54 @@ async fn return_to_account_targets_only_on_own_origin() {
         app.clear_cookies();
         let resp = sign_in(&app, &format!("/ui/login?return_to={}", encoded(forged))).await;
         signed_in_page(&resp, forged);
+    }
+}
+
+/// 09.3: a signed-out visit to the account overview signs in and lands on the overview; near
+/// misses of its path are ignored (the normal signed-in page, whose account link is the overview).
+#[tokio::test]
+async fn return_to_overview_lands_on_it_and_near_misses_are_ignored() {
+    let app = app().await;
+    ui_helpers::register(&app, "", ALICE, PASSWORD).await;
+    app.clear_cookies();
+
+    let resp = app.get("/ui/account/").await;
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    let login = location(&resp);
+    assert_eq!(
+        login,
+        "https://op.test/ui/login?return_to=%2Fui%2Faccount%2F"
+    );
+    let resp = sign_in(&app, &to_path(&app, &login)).await;
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    assert_eq!(location(&resp), "https://op.test/ui/account/");
+    let page = app.follow(&resp).await;
+    assert_eq!(page.status, 200, "{}", page.text());
+    assert!(
+        page.text().contains("id=\"account-overview\""),
+        "{}",
+        page.text()
+    );
+
+    for forged in [
+        "/ui/account",
+        "/ui/account//x",
+        "/ui/account/?x",
+        "/ui/account/%2e%2e",
+        "/ui/account/./",
+        "//ui/account/",
+        "/ui/account/#",
+        "/ui/account/;x",
+        "/t/acme/ui/account/",
+    ] {
+        app.clear_cookies();
+        let resp = sign_in(&app, &format!("/ui/login?return_to={}", encoded(forged))).await;
+        signed_in_page(&resp, forged);
+        assert_eq!(
+            href(&resp.text(), "link-account").as_deref(),
+            Some("https://op.test/ui/account/"),
+            "{forged}: the default landing is the overview"
+        );
     }
 }
 

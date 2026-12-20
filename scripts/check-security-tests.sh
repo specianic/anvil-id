@@ -127,6 +127,11 @@
 # (RFC 7591), RFC 7592 updates and Client ID Metadata Documents ignore the member (the stored client
 # stays false), and the admin API refuses to set it on a dynamic or metadata-document client.
 #
+# Release 1.3 adds the account overview (09.3): `/ui/account/` joins the account return_to
+# allowlist as an exact path; its near misses (double slash, query, fragment, encoded or plain dot
+# segments, scheme-relative, the bare `/ui/account` redirect route, another tenant's prefix) are
+# refused, and a refused value ends on the normal signed-in page.
+#
 # Every finding prints one `SECURITY TEST MISSING:` line.
 set -euo pipefail
 
@@ -1473,6 +1478,11 @@ saml login hint: only on discovery routes, never stale|$W/hrd_login.rs|saml_logi
 saml login hint: never used as identity|$W/saml_login.rs|saml_login_hint_is_not_identity
 saml login hint: admin API refuses unknown or non-boolean config|$W/admin_org_sso.rs|saml_send_login_hint_through_the_admin_api
 saml login hint: tenant YAML schema accepts only a boolean|$W/admin_org_sso.rs|saml_send_login_hint_in_the_tenant_config_schema
+release 1.3 return_to: the account overview path exactly, its near misses refused|crates/anvil-core/src/policy/return_to.rs|rejects_near_misses_of_the_account_overview
+release 1.3 return_to: the account overview path exactly, its near misses refused|crates/anvil-core/src/policy/return_to.rs|rejects_everything_else
+release 1.3 return_to: the account overview path exactly, its near misses refused|$W/account_return_to.rs|return_to_overview_lands_on_it_and_near_misses_are_ignored
+release 1.3 return_to: the account overview path exactly, its near misses refused|$W/account_overview.rs|signed_out_overview_signs_in_and_comes_back
+release 1.3 return_to: the account overview path exactly, its near misses refused|crates/anvil-web/src/ui/nav.rs|account_sign_in_returns_to_that_page
 EOF
 )
 

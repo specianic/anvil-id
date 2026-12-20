@@ -76,6 +76,8 @@ pub(crate) enum UiPage {
 /// `return_to` (`policy::return_to::ACCOUNT_PATHS`; a test keeps both in step).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AccountSection {
+    /// The account overview (`/ui/account/`), the landing of the account area (09.3).
+    Overview,
     Profile,
     Email,
     Password,
@@ -90,6 +92,7 @@ impl AccountSection {
     /// The tenant-relative path of the page.
     fn path(self) -> &'static str {
         match self {
+            Self::Overview => "/ui/account/",
             Self::Profile => "/ui/account/profile",
             Self::Email => "/ui/account/email",
             Self::Password => "/ui/account/password",
@@ -286,6 +289,13 @@ impl NavContext {
         }
     }
 
+    /// The installation's admin console (`{public_url}/console/`), offered to signed-in users of
+    /// the system tenant only (its users are the installation's administrators); `None` in every
+    /// other tenant. The one place the console URL is formatted for end-user pages.
+    pub(crate) fn console(state: &AppState, tenant: &ResolvedTenant) -> Option<String> {
+        console_from(state.config().public_url.as_str(), tenant)
+    }
+
     /// The sign-in URL of a signed-out visit to the account page `section`: after signing in, the
     /// user lands on that page (`return_to`, an allowlisted [`ReturnTarget`]; U-H3). Account pages
     /// carry no `ui_locales` between them, so neither does this link.
@@ -465,9 +475,9 @@ impl NavContext {
                 app_name: None,
                 method_post: true,
             }];
-            if tenant.tenant.slug == SYSTEM_TENANT_SLUG {
+            if let Some(href) = console_from(public_url, tenant) {
                 secondary.push(NavLink {
-                    href: format!("{public_url}/console/"),
+                    href,
                     label_key: CONSOLE_KEY,
                     app_name: None,
                     method_post: false,
@@ -475,7 +485,7 @@ impl NavContext {
             }
             return WayForward {
                 primary: NavLink {
-                    href: self.url(tenant, loc, UiPage::Account(AccountSection::Profile)),
+                    href: self.url(tenant, loc, UiPage::Account(AccountSection::Overview)),
                     label_key: ACCOUNT_KEY,
                     app_name: None,
                     method_post: false,
@@ -493,6 +503,11 @@ impl NavContext {
             secondary: Vec::new(),
         }
     }
+}
+
+/// [`NavContext::console`] with the installation's public URL.
+fn console_from(public_url: &str, tenant: &ResolvedTenant) -> Option<String> {
+    (tenant.tenant.slug == SYSTEM_TENANT_SLUG).then(|| format!("{public_url}/console/"))
 }
 
 /// The "Back to &lt;app&gt;" link.
@@ -585,7 +600,8 @@ mod tests {
     const ISSUER: &str = "https://id.example.com/t/acme";
 
     /// Every account page.
-    const ALL_SECTIONS: [AccountSection; 8] = [
+    const ALL_SECTIONS: [AccountSection; 9] = [
+        AccountSection::Overview,
         AccountSection::Profile,
         AccountSection::Email,
         AccountSection::Password,
@@ -733,6 +749,10 @@ mod tests {
             NavContext::login_returning_to(&t, AccountSection::Security),
             format!("{ISSUER}/ui/login?return_to=%2Fui%2Faccount%2Fsecurity")
         );
+        assert_eq!(
+            NavContext::login_returning_to(&t, AccountSection::Overview),
+            format!("{ISSUER}/ui/login?return_to=%2Fui%2Faccount%2F")
+        );
     }
 
     #[test]
@@ -815,7 +835,8 @@ mod tests {
         let t = tenant("acme", RegistrationMode::Open);
         let wf = NavContext::none().way_forward_from(public, &t, &en, true);
         assert_eq!(wf.primary.label_key, ACCOUNT_KEY);
-        assert_eq!(wf.primary.href, format!("{ISSUER}/ui/account/profile"));
+        // The account overview is the landing (09.3), not the profile page.
+        assert_eq!(wf.primary.href, format!("{ISSUER}/ui/account/"));
         assert_eq!(wf.secondary.len(), 1);
         assert!(wf.secondary[0].method_post);
         assert_eq!(wf.secondary[0].href, format!("{ISSUER}/logout"));
@@ -831,6 +852,11 @@ mod tests {
             links.console.as_deref(),
             Some("https://id.example.com/console/")
         );
+        assert_eq!(
+            console_from(public, &system).as_deref(),
+            Some("https://id.example.com/console/")
+        );
+        assert_eq!(console_from(public, &t), None);
 
         let wf = NavContext::none().way_forward_from(public, &t, &en, false);
         assert_eq!(wf.primary.label_key, SIGN_IN_KEY);

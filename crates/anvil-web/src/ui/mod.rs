@@ -9,6 +9,7 @@ mod account_confirm;
 // Phase 5 (pre-declared by plan 05-02; the owning plan adds its routes)
 mod account_attributes;
 mod account_linked;
+mod account_overview;
 mod account_profile;
 mod account_security;
 mod account_sessions;
@@ -52,6 +53,7 @@ pub fn routes() -> Router<AppState> {
         .merge(setup::routes())
         .merge(mfa::routes())
         .merge(consent::routes())
+        .merge(account_overview::routes())
         .merge(account_security::routes())
         .merge(account_sessions::routes())
         .merge(account_apps::routes())
