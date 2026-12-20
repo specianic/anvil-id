@@ -452,6 +452,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/tenants/{slug}/email-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which SMTP server delivers the tenant's email: `tenant` (with its settings, never the
+         *     password), `installation` (the operator's `smtp_url`, as `/system/info` reports
+         *     `smtp_configured`) or `none`. Always 200 for a known tenant.
+         */
+        get: operations["getEmailDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/tenants/{slug}/email-templates": {
         parameters: {
             query?: never;
@@ -486,6 +507,26 @@ export interface paths {
         post?: never;
         /** Remove the tenant override (back to the theme default). Idempotent. */
         delete: operations["resetEmailTemplate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/tenants/{slug}/email-templates/{kind}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Render a submitted template with the fixed sample values the save check uses. Runs the same
+         *     checks as saving (an invalid template is the same 422); stores, sends and audits nothing.
+         */
+        post: operations["previewEmailTemplate"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2260,10 +2301,36 @@ export interface components {
             verified_at?: string | null;
         };
         /**
+         * @description Which SMTP server delivers a tenant's email.
+         * @enum {string}
+         */
+        EmailDeliverySource: "tenant" | "installation" | "none";
+        /** @description A tenant's email delivery status. "Not configured" is `source: none`, not an error. */
+        EmailDeliveryView: {
+            smtp?: components["schemas"]["SmtpSettingsView"] | null;
+            source: components["schemas"]["EmailDeliverySource"];
+        };
+        /**
          * @description Kind of a transactional email.
          * @enum {string}
          */
         EmailKind: "verification" | "recovery" | "invitation" | "password_changed" | "recovery_code_used" | "login_code" | "email_change" | "email_changed" | "org_invitation";
+        /** @description Body of `POST …/email-templates/{kind}/preview`: the template to render (not stored). */
+        EmailPreviewRequest: {
+            body_html: string;
+            body_text: string;
+            /** @description One line. */
+            subject: string;
+        };
+        /**
+         * @description A template rendered with the fixed sample values of its kind (the values the save check
+         *     uses). `body_html` is autoescaped like a delivered email.
+         */
+        EmailPreviewView: {
+            body_html: string;
+            body_text: string;
+            subject: string;
+        };
         /** @description Every email template of a tenant. */
         EmailTemplateList: {
             items: components["schemas"]["EmailTemplateView"][];
@@ -6008,6 +6075,56 @@ export interface operations {
             };
         };
     };
+    getEmailDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The delivery status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailDeliveryView"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Insufficient scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown tenant */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listEmailTemplates: {
         parameters: {
             query?: never;
@@ -6216,6 +6333,71 @@ export interface operations {
             };
             /** @description Unknown tenant or kind */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewEmailTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant slug */
+                slug: string;
+                /** @description Email kind */
+                kind: components["schemas"]["EmailKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The template rendered with sample values */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailPreviewView"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Insufficient scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown tenant or kind */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid template (errors carry field and line) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
