@@ -1,5 +1,6 @@
 // The UX tour's seed data and navigation, shared by the capture tool (specs/ux-tour.spec.ts) and
-// the regression gate, so both walk exactly the same pages. The walkers navigate (by URL, plus the
+// the regression gate (specs/ux-gate.spec.ts, specs/nojs-ux-gate.spec.ts, lib/ux-gate.ts), so both
+// walk exactly the same pages. The walkers navigate (by URL, plus the
 // first-row detail clicks and the phone menu) and call `visit` once each page has loaded; what is
 // done with the page (screenshot, axe, assertions) is the caller's business.
 
@@ -12,6 +13,8 @@ import { createTenant, randomSlug } from './upstream';
 import { token, uxState, type UxState } from './ux-state';
 
 export interface TourState {
+  /** Seeded with `strict` (the gate): a seeded list without a first row fails the walk. */
+  strict: boolean;
   s: UxState;
   tok: string;
   /** The seeded tenant (users, clients, roles, attributes, an organization, a webhook). */
@@ -140,23 +143,24 @@ export async function seedTour(browser: Browser, opts: { strict: boolean }): Pro
   await seed('webhook', () =>
     adminCall(tok, 'POST', tenantPath(tenant, '/webhooks'), { name: 'crm-sync', url: 'https://hooks.example.com/anvil', events: ['user.created'] }, 201),
   );
-  return { s, tok, tenant, emptyTenant, admin, member };
+  return { strict: opts.strict, s, tok, tenant, emptyTenant, admin, member };
 }
 
 function stop(name: string, kind: StopKind, extra: Partial<Omit<Stop, 'name' | 'kind'>> = {}): Stop {
   return { name, kind, expectError: false, account: false, signIn: false, ...extra };
 }
 
-const CONSOLE_LISTS: [string, string][] = [
-  ['users', 'users'],
-  ['clients', 'clients'],
-  ['connections', 'connections'],
-  ['roles', 'roles'],
-  ['attributes', 'attributes'],
-  ['organizations', 'organizations'],
-  ['webhooks', 'webhooks'],
-  ['branding', 'branding'],
-  ['email', 'email'],
+/** [path, name, the seed gives the list a first row to open]. The email list's first row is a template page. */
+const CONSOLE_LISTS: [string, string, boolean][] = [
+  ['users', 'users', true],
+  ['clients', 'clients', true],
+  ['connections', 'connections', false],
+  ['roles', 'roles', true],
+  ['attributes', 'attributes', true],
+  ['organizations', 'organizations', true],
+  ['webhooks', 'webhooks', true],
+  ['branding', 'branding', false],
+  ['email', 'email', true],
 ];
 const CONSOLE_PAGES: [string, string][] = [
   ['', 'overview'],
@@ -175,6 +179,7 @@ const CONSOLE_PAGES: [string, string][] = [
   ['settings', 'settings'],
   ['settings/registration', 'settings-registration'],
   ['settings/config', 'settings-config'],
+  ['tenant', 'tenant'],
 ];
 const ORG_SUB_PAGES = ['members', 'domains', 'connections', 'roles', 'invitations', 'branding'];
 const EMPTY_TENANT_PAGES = ['', 'users', 'clients', 'organizations', 'audit'];
@@ -197,11 +202,32 @@ const ACCOUNT_PAGES = [
   'account/attributes',
 ];
 
-/** Opens the first detail link in the main table (if any) and visits it. */
-async function firstRow(page: Page, name: string, visit: Visit): Promise<void> {
+/**
+ * Opens the first detail link in the main table and visits it. When the seed gives the list a row
+ * (`expected`) and the tour is strict, a missing row fails the walk instead of skipping the stop.
+ */
+async function firstRow(page: Page, t: TourState, name: string, expected: boolean, visit: Visit): Promise<void> {
   const link = page.locator('main table tbody a').first();
+  if (expected) {
+    const found = await link.waitFor({ timeout: 10_000 }).then(
+      () => true,
+      () => false,
+    );
+    if (!found && t.strict) throw new Error(`${name}: the seeded list at ${page.url()} has no row to open`);
+  }
   if ((await link.count()) === 0) return;
+  const list = page.url();
+  const listHeading = (await page.locator('main h1').first().textContent())?.trim();
   await link.click();
+  // A client-side navigation: wait for the route to change and the detail page to replace the
+  // list's heading (the list's own title and heading would otherwise still be measured).
+  await page.waitForURL((url) => url.href !== list);
+  await page
+    .waitForFunction((previous) => {
+      const h1 = document.querySelector('main h1')?.textContent?.trim();
+      return !!h1 && h1 !== previous;
+    }, listHeading, { timeout: 10_000 })
+    .catch(() => {});
   await visit(page, stop(name, 'console'));
 }
 
@@ -221,20 +247,20 @@ export async function walkConsole(page: Page, t: TourState, width: number, visit
     await page.goto(consoleUrl(`t/${t.tenant}/${path}`));
     await visit(page, stop(`c-${name}`, 'console'));
   }
-  for (const [path, name] of CONSOLE_LISTS) {
+  for (const [path, name, detail] of CONSOLE_LISTS) {
     await page.goto(consoleUrl(`t/${t.tenant}/${path}`));
     await visit(page, stop(`c-${name}`, 'console'));
-    await firstRow(page, `c-${name}-detail`, visit);
+    await firstRow(page, t, `c-${name}-detail`, detail, visit);
   }
   // Organization sub-pages.
   await page.goto(consoleUrl(`t/${t.tenant}/organizations`));
   // Let the list load before looking for its first row (the count does not wait).
-  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
   await page.locator('main table tbody a').first().waitFor({ timeout: 10_000 }).catch(() => {});
   const org = page.locator('main table tbody a').first();
   if ((await org.count()) > 0) {
     await org.click();
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
     const base = page.url();
     for (const sub of ORG_SUB_PAGES) {
       await page.goto(`${base.replace(/\/$/, '')}/${sub}`);
@@ -254,13 +280,22 @@ export async function walkConsole(page: Page, t: TourState, width: number, visit
   // A missing resource.
   await page.goto(consoleUrl(`t/${t.tenant}/users/does-not-exist`));
   await visit(page, stop('c-missing-user', 'console', { expectError: true }));
-  // Phone: the opened menu.
+  // The header's account menu (desktop) or the opened phone drawer, which holds the account entries.
+  await page.goto(consoleUrl(`t/${t.tenant}`));
   if (width < 800) {
-    await page.goto(consoleUrl(`t/${t.tenant}`));
-    const menu = page.getByRole('button', { name: /^menu$/i });
-    if ((await menu.count()) > 0) {
-      await menu.first().click();
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    if (t.strict || (await menu.count()) > 0) {
+      await menu.click();
+      await page.getByRole('dialog', { name: 'Menu' }).waitFor();
       await visit(page, stop('c-menu-open', 'console'));
+    }
+  } else {
+    const trigger = page.getByTestId('console-admin');
+    if (t.strict || (await trigger.count()) > 0) {
+      await trigger.click();
+      await page.locator(`[id="${await trigger.getAttribute('aria-controls')}"]`).waitFor();
+      await visit(page, stop('c-account-menu', 'console'));
+      await page.keyboard.press('Escape');
     }
   }
 }
@@ -286,15 +321,18 @@ export async function walkEndUser(page: Page, t: TourState, visit: Visit): Promi
 
   await page.goto(ui('login'));
   await login(page, t.member.email, t.member.password);
-  await page.waitForLoadState('networkidle');
+  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
   await visit(page, stop('u-after-login', 'enduser'));
   for (const p of ACCOUNT_PAGES) {
     await page.goto(ui(p));
     await visit(page, stop(`u-${p.replace(/\/$/, '').replace('/', '-')}`, 'enduser', { account: true }));
   }
-  // The console admin's own account (system tenant), the page the console does not link to.
+  // The console admin's own account (system tenant): the overview the console's account menu opens,
+  // and the security page, both with the way back to the console (#link-console).
   await page.goto(`${anvilUrl()}/t/system/ui/login`);
   await login(page, t.admin.email, t.admin.password);
+  await page.goto(`${anvilUrl()}/t/system/ui/account/`);
+  await visit(page, stop('u-system-account', 'enduser', { account: true }));
   await page.goto(`${anvilUrl()}/t/system/ui/account/security`);
   await visit(page, stop('u-system-account-security', 'enduser', { account: true }));
   await page.goto(`${anvilUrl()}/t/${t.tenant}/logout`);

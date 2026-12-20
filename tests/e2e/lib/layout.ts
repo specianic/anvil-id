@@ -12,14 +12,17 @@ interface OverflowReport {
 /**
  * Sets the viewport to `width` (default 390, a small phone) and asserts the document does not
  * scroll horizontally (`scrollWidth <= innerWidth`). The failure message lists the elements that
- * extend past the right edge.
+ * extend past the right edge. When the viewport already has that width nothing is resized and the
+ * measurement is synchronous, so it also works in a context with JavaScript disabled (where page
+ * timers and animation frames never run).
  */
 export async function expectNoHorizontalOverflow(page: Page, width = 390): Promise<void> {
-  const height = page.viewportSize()?.height ?? 844;
-  await page.setViewportSize({ width, height });
-  const report = await page.evaluate(async (): Promise<OverflowReport> => {
+  const viewport = page.viewportSize();
+  const resize = viewport?.width !== width;
+  if (resize) await page.setViewportSize({ width, height: viewport?.height ?? 844 });
+  const report = await page.evaluate(async (settle: boolean): Promise<OverflowReport> => {
     // Let the resize reflow settle before measuring.
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (settle) await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const innerWidth = window.innerWidth;
     const offenders = Array.from(document.body.querySelectorAll('*'))
       .filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5)
@@ -30,7 +33,7 @@ export async function expectNoHorizontalOverflow(page: Page, width = 390): Promi
         return `${e.tagName.toLowerCase()}${id}${cls} (right ${Math.round(e.getBoundingClientRect().right)})`;
       });
     return { scrollWidth: document.documentElement.scrollWidth, innerWidth, offenders };
-  });
+  }, resize);
   expect(
     report.scrollWidth,
     `horizontal overflow at ${width}px on ${page.url()}: scrollWidth ${report.scrollWidth} > ${report.innerWidth}\n` +
