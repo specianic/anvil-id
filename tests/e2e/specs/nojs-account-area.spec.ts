@@ -115,6 +115,14 @@ test('a refused account form is a GET of the page and the header signs out with 
   await page.reload();
   await expect(page.locator('[data-message-key="account.password_too_short"]')).toHaveCount(0);
 
+  // The 1.3 account layout is plain CSS: header bar, navigation and content render without JS,
+  // and the "Sign out on all other devices" checkbox sits on one row with its label.
+  await expect(page.locator('body.anvil-layout-account')).toHaveCount(1);
+  await expect(page.locator('#account-header #sign-out-submit')).toBeVisible();
+  await expect(page.locator('#account-nav #account-nav-password')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('main #account-content #password-form')).toBeVisible();
+  await expect(page.locator('.anvil-check #revoke_others')).toBeVisible();
+
   // Sign out from the header: a POST form, then the CSRF-bound confirmation.
   await expect(page.locator('#form-sign-out')).toHaveAttribute('method', 'post');
   await page.locator('#sign-out-submit').click();

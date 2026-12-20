@@ -119,7 +119,7 @@ Other pages receive extra keys:
 | `captcha.html` (partial) | `captcha` as above |
 | `consent.html` | `action`, `csrf_token`, `client_name`, `client_id`, `scopes` (`[{ name, description (or null) }]`), `resources` (0.3: requested RFC 8707 resources, list of strings, may be empty), `messages` |
 | `form_post.html` | `action` (the redirect URI), `fields` (name/value pairs: `code` or `error`, `state`, `iss`, …) |
-| `account_base.html` | `account_base` (tenant base path prefixed to the navigation links), `account_nav` (`profile` \| `email` \| `password` \| `security` \| `sessions` \| `apps` \| `linked`, sets `aria-current`); the account pages extend it and fill `{% block account %}`. Since rc.4 `header` (`{ email, sign_out_url, back_to_app }`, `back_to_app` is `{ href, name }` of a static client or null) |
+| `account_base.html` | Since 1.3 fills the `body_attrs` and `frame` blocks of `base.html` (account layout) and, for older `base.html` overrides, `content`. `account_base` (tenant base path prefixed to the navigation links), `account_nav` (`profile` \| `email` \| `password` \| `security` \| `sessions` \| `apps` \| `linked`, sets `aria-current`); the account pages extend it and fill `{% block account %}`. Since rc.4 `header` (`{ email, sign_out_url, back_to_app }`, `back_to_app` is `{ href, name }` of a static client or null) |
 | `account_security.html` | `csrf_token`, `messages`, `recent_auth`, `login_url`, `passkeys` (`[{ id, label, created, created_iso, last_used, last_used_iso, delete_url }]`), `passkey_url`, `passkey_options_url`, `totp` (or null, same timestamps + `delete_url`), `totp_url`, `recovery_codes_remaining`, `recovery_codes_url` |
 | `totp_enroll.html` | `qr_svg` (trusted inline SVG), `secret_groups`, `confirm_url`, `csrf_token`, `code_error` (or null), `security_url`; since rc.4 `otpauth_uri` (the escaped `otpauth://` link, `#link-otpauth`, only on this `no-store` page) |
 | `recovery_codes.html` | `codes`, `codes_text`, `message`, `security_url` (shown once) |
@@ -248,6 +248,10 @@ Release 0.2 pages:
   `account-nav-apps`; content in `account-content`. Since 0.3 the navigation has seven entries, in
   this order: `account-nav-profile`, `account-nav-email`, `account-nav-password`,
   `account-nav-security`, `account-nav-sessions`, `account-nav-apps`, `account-nav-linked`.
+  Since 1.3 the entries sit in three groups (`anvil-account-nav-group`, each a list labelled by its
+  `anvil-account-nav-heading`: `account-nav-heading-account` with profile, email, password;
+  `account-nav-heading-security` with security, sessions; `account-nav-heading-apps` with apps,
+  linked, attributes). The ids and their order are unchanged; tests select `#account-nav a`.
 - Account security: `passkeys`, `passkey-list`, `passkey-{id}`, `passkeys-empty`, `passkey-register`
   (`data-webauthn="register"`), input `label`, `passkey-register-submit`, `passkey-register-status`,
   `passkey-register-nojs`, hidden `response`; `totp`, `totp-status`, `totp-begin` /
@@ -387,7 +391,10 @@ Release 1.0 rc.4 pages and ids:
   (the signed-in address), `form-sign-out` / `sign-out-submit`, `link-back-to-app`; the navigation
   gains `account-nav-attributes`. Navigation links carry `?client_id=` only for a resolved static
   client. Signing out from the account pages is two steps: the header button, then
-  `logout-confirm-submit` on `/ui/logout`.
+  `logout-confirm-submit` on `/ui/logout`. Since 1.3 the header is the top bar of the account layout
+  (tenant name as `anvil-account-brand`, then the signed-in user and Sign out), the page heading
+  `page-heading` sits inside `<main id="main" class="anvil-account-main">` after the navigation, and
+  `account-content` is inside that `<main>`.
 - Account confirmation (`account_confirm.html`): `account-confirm`, `confirm-heading`,
   `confirm-explain`, form `form-confirm` (`data-action` names the action) with
   `form-confirm-submit`, link `link-confirm-cancel`.
@@ -446,6 +453,22 @@ Error sentences in `error.html`, keyed by `error_key`:
 In-page sentence on the login and second-factor forms when an attempt is locked (429 with
 `Retry-After`), message key `login.too_many_attempts`: "Too many attempts. Try again in N second(s)."
 
+## Page blocks of `base.html` (1.3)
+
+`base.html` has three blocks besides `title`, `head`, `heading` and `content`:
+
+| Block | Default | Used by |
+|---|---|---|
+| `body_attrs` | empty | Attributes of `<body>`, written with a leading space. `account_base.html` sets ` class="anvil-layout-account"` |
+| `frame` | the sign-in card: `<main id="main">` with logo, tenant, `<h1 id="page-heading">` and `{% block content %}` | `account_base.html` replaces it with the account layout (header bar, navigation, content column) |
+| `footer` | empty | Slot below the frame (`anvil-footer`: privacy and terms links, language switcher) |
+
+The account layout is opt-in through these blocks. A `base.html` override from before 1.3, without
+them, keeps working: `account_base.html` also fills `{% block content %}` with the same header,
+navigation and content, which then render inside the operator's card as before (the
+`anvil-layout-account` styles do not apply without the body class). To adopt the layout in an
+override, add the three blocks around the existing markup as in the default `base.html`.
+
 ## Stylesheet classes
 
 Since rc.4 `anvil.css` declares `--anvil-link` (links, outlined buttons, the disclosure summary,
@@ -474,6 +497,55 @@ replace `anvil.css` should keep rules for them:
 | `anvil-message`, `anvil-message-info`, `anvil-message-error` | In-page messages |
 | `anvil-lead` | Lead sentence (form_post page, logout pages) |
 | `anvil-error-text` | Error sentence of the sign-out error page (0.3) |
+
+### Design primitives (1.3)
+
+Buttons have variants, built only from the theme variables, so branding colours apply to them. A
+bare `<button>` stays the primary button, so operator templates keep working. Each view has at most
+one primary action; Sign out is secondary everywhere, and remove, revoke, unlink and per-session
+sign-out buttons are danger.
+
+| Class | Used for |
+|---|---|
+| `anvil-button-primary` | The primary action (same as a bare `button`: `--anvil-primary` fill, `--anvil-primary-text` text) |
+| `anvil-button-secondary` | Outlined in `--anvil-link` (`anvil-secondary` stays as an alias): Sign out, Deny, connect, regenerate |
+| `anvil-button-ghost` | Text-only button in `--anvil-link` with a hover background |
+| `anvil-button-danger` | Remove, revoke, unlink: `--anvil-danger` text and border on `--anvil-danger-bg` |
+| `anvil-button-link` | A button that looks like a link (`--anvil-link`, underlined, no padding) |
+| `anvil-check` | One row: a checkbox or radio followed by its `<label>`. Checkboxes and radios are excluded from the 44 px input sizing; an `anvil-field` whose first child is the checkbox or radio gets the same row |
+| `anvil-field-hint` | Hint below a field (referenced by `aria-describedby`) |
+| `anvil-form-error` | Form-level error above the fields |
+| `anvil-error-label` | "Error" label with icon on the error pages; draws its own round mark when no `.anvil-icon` is inside |
+| `anvil-optional` | "(optional)" inside a label; labels are block-level, so it stays on the label's line |
+
+`select` is styled like the text inputs (16 px text, 44 px high, the same focus ring). From 40rem the
+buttons in the account content column take their content's width and forms are capped at 28rem; the
+narrow sign-in card keeps full-width buttons. Help and way-forward links (`anvil-links`) use the body
+text size.
+
+Account layout (`body.anvil-layout-account`, set by `account_base.html`):
+
+| Class | Used for |
+|---|---|
+| `anvil-layout-account` | Body class of the account pages; turns the page into header bar + navigation + content column |
+| `anvil-account-header` | The header bar (`#account-header`): `anvil-account-brand` (logo and tenant name) at the start, the signed-in user and Sign out at the end |
+| `anvil-account-brand` | Tenant logo and name in the header bar |
+| `anvil-account-nav`, `anvil-account-nav-group`, `anvil-account-nav-heading` | Grouped navigation: a side column with visible group headings from 48rem, one horizontally scrollable row (headings visually hidden) on phones |
+| `anvil-account-main` | The content column (`<main>`): up to 42rem, forms and paragraphs capped at 28rem so tables can use the full width |
+
+Rows, status and brand (defined in `anvil.css`, used by the account and sign-in pages):
+
+| Class | Used for |
+|---|---|
+| `anvil-method-row` | A row with title, description, status and an action at the end (stacks below 30rem) |
+| `anvil-status-ok`, `anvil-status-off`, `anvil-status-warn` | Status line with a mark that is not colour alone. The bare `anvil-status` (status code on the error page) has no box style |
+| `anvil-badge` | Small label next to a name ("This device", "Verified") |
+| `anvil-time-secondary` | Absolute UTC time next to a relative time |
+| `anvil-overview-grid`, `anvil-overview-card` | Account overview cards |
+| `anvil-monogram` | Tenant initials when there is no logo |
+| `anvil-continue-to` | "to continue to {app}" below the sign-in heading |
+| `anvil-footer` | Footer slot below the card or the account column |
+| `anvil-language-switcher` | Language switcher (GET form with a select and button, or a list of links with `aria-current="true"`) |
 
 The templates also put `anvil-credential-label`, `anvil-session-device` and `anvil-session-ip` on
 table cells as styling hooks for themes; the default stylesheet has no rules for them. The same
@@ -558,7 +630,8 @@ directory first and falls back to these embedded defaults for any file it does n
   (`--anvil-primary`, `--anvil-bg`, `--anvil-link`, ...) are the easiest place to start. The default
   palette is orange buttons with dark text; orange is never used as a text colour (links and focus
   use `--anvil-link` and `--anvil-focus`).
-- `templates/base.html` to change the page frame.
+- `templates/base.html` to change the page frame. Keep the `body_attrs`, `frame` and `footer`
+  blocks (1.3) to get the account layout; without them the account pages render inside your card.
 - Individual email templates to change wording.
 - `locales/{lang}/*.ftl` to change single page sentences or add a language (see Translations).
 

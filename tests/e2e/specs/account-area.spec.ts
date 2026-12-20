@@ -60,7 +60,29 @@ test('every account page shows who is signed in and signs out with a POST', asyn
   }
   await page.goto(account('profile'));
   await expectNoA11yViolations(page);
-  await expectNoHorizontalOverflow(page, 390);
+
+  // 1.3 layout: on a phone every account page fits 390px; the navigation is one row that
+  // scrolls inside itself, below the header bar, and the heading is inside the content column.
+  for (const path of ['profile', 'email', 'password', 'security', 'sessions', 'apps', 'linked']) {
+    await page.goto(account(path));
+    await expectNoHorizontalOverflow(page, 390);
+    const navLinks = await page.locator('#account-nav a').evaluateAll((els) =>
+      els.map((e) => Math.round(e.getBoundingClientRect().top)),
+    );
+    expect(new Set(navLinks).size, `one navigation row on ${path}`).toBe(1);
+    await expect(page.locator('main #page-heading')).toBeVisible();
+    await expect(page.locator('main #account-content')).toHaveCount(1);
+  }
+  // Desktop: the navigation is a side column next to the content.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(account('profile'));
+  const nav = await page.locator('#account-nav').boundingBox();
+  const main = await page.locator('main#main').boundingBox();
+  expect(nav && main && nav.x + nav.width <= main.x).toBe(true);
+  const header = await page.locator('#account-header').boundingBox();
+  expect(header && header.y < 80).toBe(true);
+  await expectNoA11yViolations(page);
+  await page.goto(account('profile'));
 
   // Sign out: the end-session endpoint asks, the confirmation (CSRF-bound) signs out.
   await page.locator('#sign-out-submit').click();

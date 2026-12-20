@@ -20,6 +20,7 @@ import {
   adminToken,
   anvilUrl,
   createConsoleAdmin,
+  createUser,
   randomEmail,
   randomPassword,
   sharedManagementCredential,
@@ -27,6 +28,7 @@ import {
   type ManagementCredential,
 } from '../lib/anvil';
 import { consoleLogin } from '../lib/console';
+import { signInDirect } from '../lib/account';
 
 /** The built-in primary colour (themes/default/static/anvil.css, Specianic orange, both schemes). */
 const DEFAULT_PRIMARY = '#ff5a1f';
@@ -274,4 +276,52 @@ test('console theme editor: live preview, publish to the sign-in page, warnings,
       await login.close();
     }
   });
+});
+
+/** A danger colour with AA contrast on white and on the default danger background. */
+const DANGER = '#9f1239';
+const DANGER_RGB = 'rgb(159, 18, 57)';
+
+test('branded primary and danger colours reach the button variants on the account pages', async ({ page }) => {
+  const res = await fetch(`${anvilUrl()}/api/admin/v1/tenants/default/branding`, {
+    method: 'PUT',
+    headers: {
+      authorization: `Bearer ${await adminToken(creds)}`,
+      accept: 'application/json',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ tokens: { colors: { primary: PRIMARY, danger: DANGER } } }),
+  });
+  expect(res.status, await res.text()).toBe(200);
+  try {
+    const email = randomEmail('theme-variants');
+    const password = randomPassword();
+    await createUser(await adminToken(creds), { email, password, email_verified: true });
+    await signInDirect(page, email, password);
+
+    // Sessions: the per-session sign-out is the danger variant in the branded danger colour.
+    await page.goto(`${anvilUrl()}/ui/account/sessions`);
+    const danger = page.locator('tr[data-current] button.anvil-button-danger');
+    await expect(danger).toHaveCSS('color', DANGER_RGB);
+    await expect(danger).toHaveCSS('border-top-color', DANGER_RGB);
+    // Sign out in the header is secondary: outlined, never the primary fill.
+    await expect(page.locator('#sign-out-submit')).not.toHaveCSS('background-color', PRIMARY_RGB);
+
+    // Password: the plain submit button is the primary, and so is .anvil-button-primary.
+    await page.goto(`${anvilUrl()}/ui/account/password`);
+    await expect(page.locator('#password-form-submit')).toHaveCSS('background-color', PRIMARY_RGB);
+    const variant = await page.evaluate(() => {
+      const b = document.createElement('button');
+      b.className = 'anvil-button-primary';
+      b.textContent = 'x';
+      document.body.append(b);
+      const bg = getComputedStyle(b).backgroundColor;
+      b.remove();
+      return bg;
+    });
+    expect(variant).toBe(PRIMARY_RGB);
+    await expectNoA11yViolations(page);
+  } finally {
+    await deleteDefaultBranding();
+  }
 });

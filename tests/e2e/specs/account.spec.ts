@@ -117,6 +117,31 @@ test('every account navigation entry opens its page and passes axe', async ({ pa
   await expect(page.locator('#linked-none')).toBeVisible();
 });
 
+test('the password page checkbox is a small box on the same line as its label (B3)', async ({ page }) => {
+  const user = await newUser('acct-check');
+  await signInDirect(page, user.email, user.password);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(account('password'));
+  const box = await page.locator('#revoke_others').boundingBox();
+  const label = await page.locator('label[for="revoke_others"]').boundingBox();
+  expect(box, 'checkbox rendered').not.toBeNull();
+  expect(label, 'label rendered').not.toBeNull();
+  if (!box || !label) return;
+  // Not the 44 px input block of before.
+  expect(box.height).toBeLessThan(32);
+  expect(box.width).toBeLessThan(32);
+  // Same row: the label starts after the box and their vertical extents overlap.
+  expect(label.x).toBeGreaterThanOrEqual(box.x + box.width);
+  expect(label.y).toBeLessThan(box.y + box.height);
+  expect(box.y).toBeLessThan(label.y + label.height);
+  // The submit button is the one primary action; on desktop it takes its content's width.
+  const submit = await page.locator('#password-form-submit').boundingBox();
+  const form = await page.locator('#password-form').boundingBox();
+  expect(submit && form && submit.width < form.width).toBe(true);
+  // Sign out in the header is the secondary variant.
+  await expect(page.locator('#sign-out-submit')).toHaveClass(/anvil-button-secondary/);
+});
+
 test('profile edits persist', async ({ page }) => {
   const user = await newUser('acct-profile');
   await signInDirect(page, user.email, user.password);
