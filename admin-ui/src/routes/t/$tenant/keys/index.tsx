@@ -1,5 +1,7 @@
 // Signing keys of a tenant (06-11 keys API): lifecycle and timestamps only. The API has no field
-// for private material or the JWK; the public keys are served by the tenant's /jwks.
+// for private material or the JWK; the public keys are served by the tenant's /jwks. Rotating asks
+// first and explains the overlap: by default the new key is published before it signs, and a
+// retired key stays in the JWKS until the tokens it signed have expired.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
@@ -7,13 +9,15 @@ import { useMemo, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { CopyField } from "@/components/CopyField";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
 import { CheckboxField, SelectField, StatusMessage } from "@/components/form";
 import { ProblemAlert } from "@/components/ProblemAlert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
-import { useTenant, useTenantView } from "@/lib/tenant";
+import { labelFor, useDiscovery, useTenant, useTenantView } from "@/lib/tenant";
 
 type KeyView = components["schemas"]["KeyView"];
 type KeyState = components["schemas"]["KeyState"];
@@ -26,13 +30,20 @@ function isSigningAlg(value: string): value is SigningAlg {
 }
 
 const STATE_LABELS: Record<KeyState, string> = { next: "Next", active: "Active", retired: "Retired" };
+const STATE_TONES: Record<KeyState, StatusTone> = { next: "info", active: "success", retired: "neutral" };
+const STATE_HINTS: Record<KeyState, string> = {
+  next: "Published, not signing yet",
+  active: "Signs new tokens",
+  retired: "No longer signs; still published until its tokens expire",
+};
 
 function StateBadge({ state }: { state: KeyState }) {
-  const variant = state === "active" ? "default" : state === "next" ? "secondary" : "outline";
   return (
-    <Badge variant={variant} data-testid="key-state">
-      {STATE_LABELS[state]}
-    </Badge>
+    <span data-testid="key-state">
+      <StatusBadge tone={STATE_TONES[state]} title={STATE_HINTS[state]}>
+        {STATE_LABELS[state]}
+      </StatusBadge>
+    </span>
   );
 }
 
@@ -57,6 +68,10 @@ function KeysPage() {
   // Every key of the tenant comes in one list (no cursor); the pager stays on page 1.
   const pager = useCursorPager();
   const tenantView = useTenantView(tenant);
+  const discovery = useDiscovery(tenant);
+  // lib/tenant's Discovery type names only the fields other pages use; jwks_uri is in every document.
+  const published = (discovery.data as { jwks_uri?: unknown } | undefined)?.jwks_uri;
+  const jwksUri = typeof published === "string" ? published : null;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [alg, setAlg] = useState<SigningAlg>("RS256");
   const [immediate, setImmediate] = useState(false);
@@ -101,19 +116,26 @@ function KeysPage() {
   }
 
   return (
-    <section aria-labelledby="keys-heading" className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 id="keys-heading" className="text-xl font-semibold">
-          Signing keys
-        </h1>
-        <Button size="sm" onClick={openDialog} disabled={enabledAlgs.length === 0} data-testid="rotate-key">
-          Rotate key
-        </Button>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        title={labelFor("/t/$tenant/keys", tenant)}
+        tenant={tenant}
+        crumbs={[
+          { label: "Overview", to: "/t/$tenant", params: { tenant } },
+          { label: labelFor("/t/$tenant/keys", tenant) },
+        ]}
+        description="Keys that sign this tenant's tokens; apps check signatures with the public keys at the JWKS URL."
+        actions={
+          <Button onClick={openDialog} disabled={enabledAlgs.length === 0} data-testid="rotate-key">
+            Rotate key
+          </Button>
+        }
+      />
       <p className="text-muted-foreground text-sm">
-        Keys that sign this tenant's tokens. Private keys never leave the server; the public keys are published in
-        the tenant's JWKS.
+        Private keys never leave the server. The JWKS (JSON Web Key Set) is the public list of this tenant's keys;
+        OpenID Connect libraries find it through the discovery document.
       </p>
+      {jwksUri && <CopyField label="JWKS URL" value={jwksUri} mono />}
       {tenantView.error ? <ProblemAlert error={tenantView.error} /> : null}
       <StatusMessage message={status} />
       <DataTable
@@ -134,9 +156,14 @@ function KeysPage() {
         description={
           <div className="space-y-4" data-testid="rotate-key-dialog">
             <p>A new key pair is generated on the server for the chosen algorithm.</p>
+            <p data-testid="rotate-key-overlap">
+              Normally the keys overlap so nothing breaks: the new key is published in the JWKS before it starts
+              signing, and the current key stays published after it retires, until the tokens it signed have expired
+              (the “Leaves JWKS” column).
+            </p>
             <SelectField
               label="Algorithm"
-              hint="Only the algorithms enabled in this tenant's login settings."
+              hint="Only the algorithms enabled for this tenant."
               value={alg}
               onChange={(e) => {
                 if (isSigningAlg(e.target.value)) setAlg(e.target.value);
@@ -166,7 +193,7 @@ function KeysPage() {
         pending={rotate.isPending}
         error={rotate.error}
       />
-    </section>
+    </div>
   );
 }
 

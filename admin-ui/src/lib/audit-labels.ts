@@ -172,3 +172,30 @@ export function auditTargetKind(action: AuditAction): "user" | "client" | null {
   if (group === "Clients" && action !== "initial_access_token_created" && action !== "initial_access_token_revoked") return "client";
   return null;
 }
+
+/** Detail fields that name an event's target, most specific first. */
+const TARGET_NAME_FIELDS = [
+  "display_name",
+  "name",
+  "client_name",
+  "email",
+  "slug",
+  "kid",
+  "connection",
+  "url",
+] as const;
+
+/**
+ * The target's name when the event carries it in its details (a deleted client's name, a
+ * connection's display name, a key id, ...), or null. Used where the target id cannot be resolved
+ * to a record; the raw id stays available in the event's details.
+ */
+export function auditTargetName(details: unknown): string | null {
+  if (typeof details !== "object" || details === null || Array.isArray(details)) return null;
+  const record = details as Record<string, unknown>;
+  for (const field of TARGET_NAME_FIELDS) {
+    const value = record[field];
+    if (typeof value === "string" && value.trim() !== "") return value.trim();
+  }
+  return null;
+}

@@ -49,6 +49,9 @@ test('console: rotate a tenant signing key immediately and see it in the JWKS', 
     await expect(
       table.getByRole('row').filter({ hasText: activeBefore.kid }).getByTestId('key-state'),
     ).toHaveText('Active');
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Overview');
+    // The JWKS URL is the tenant's published key set (from its discovery document).
+    await expect(page.getByLabel('JWKS URL', { exact: true })).toHaveValue(/\/jwks$/);
     // Lifecycle data only: nothing that looks like key material is rendered.
     const html = await page.content();
     expect(html).not.toContain('PRIVATE KEY');
@@ -60,6 +63,8 @@ test('console: rotate a tenant signing key immediately and see it in the JWKS', 
     await page.getByTestId('rotate-key').click();
     const dialog = page.getByRole('alertdialog', { name: 'Rotate signing key?' });
     await expect(dialog).toBeVisible();
+    // The dialog explains the overlap of old and new keys before anything happens.
+    await expect(dialog.getByTestId('rotate-key-overlap')).toContainText('stays published after it retires');
     // A fresh tenant enables RS256 only.
     await expect(dialog.getByTestId('rotate-key-alg').locator('option')).toHaveText(['RS256']);
     await expect(dialog.getByTestId('rotate-key-immediate')).not.toBeChecked();

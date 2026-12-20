@@ -3,21 +3,32 @@
 // unique id is fetched once per session through react-query (a record that does not exist is
 // remembered as such), and the lookups are paced (see `paced`) so a page of events never bursts past
 // the admin API rate limit; ids that do not resolve (deleted users, sessions, keys) are shown
-// shortened, with the full value and a copy button in the details.
+// shortened (or by the name the event's details carry), with the full value and a copy button in the
+// details. A click on a row (or its Details button, the keyboard path) opens the event in a side
+// drawer (the native-dialog Modal). The filters are one compact toolbar that wraps on a phone.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { type FormEvent, useId, useMemo, useState } from "react";
+import { type FormEvent, type MouseEvent, useId, useMemo, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
-import { SYSTEM_TENANT, useTenant } from "@/lib/tenant";
+import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
 import type { components } from "@/api/schema";
 import { Modal } from "@/components/ConfirmDialog";
 import { CopyField } from "@/components/CopyField";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
-import { SelectField, TextField, controlClass } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge } from "@/components/StatusBadge";
+import { SelectField, TextField, selectClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import { AUDIT_ACTIONS, type AuditAction, auditActionGroups, auditTargetKind, isAuditAction } from "@/lib/audit-labels";
+import {
+  AUDIT_ACTIONS,
+  type AuditAction,
+  auditActionGroups,
+  auditTargetKind,
+  auditTargetName,
+  isAuditAction,
+} from "@/lib/audit-labels";
 import { formatDateTime } from "@/lib/format";
 
 type AuditEventView = components["schemas"]["AuditEventView"];
@@ -73,7 +84,7 @@ function ActionSelect({ value, onChange }: { value: string; onChange: (e: { targ
       <label htmlFor={id} className="block text-sm font-medium">
         Action
       </label>
-      <select id={id} name="action" value={value} onChange={onChange} className={controlClass} data-testid="audit-action-filter">
+      <select id={id} name="action" value={value} onChange={onChange} className={selectClass} data-testid="audit-action-filter">
         <option value="">Any action</option>
         {ACTION_GROUPS.map(({ group, actions }) => (
           <optgroup key={group} label={group}>
@@ -197,8 +208,21 @@ function useResolved(ref: Ref | null): string | null {
   return query.data ?? null;
 }
 
-/** An actor or target cell: the resolved name linked to its page, or the shortened raw id. */
-function RefCell({ target, raw, prefix }: { target: Ref | null; raw: string | null | undefined; prefix?: string }) {
+/**
+ * An actor or target cell: the resolved name linked to its page; otherwise the name the event
+ * carries (`carried`) or the shortened raw id.
+ */
+function RefCell({
+  target,
+  raw,
+  prefix,
+  carried,
+}: {
+  target: Ref | null;
+  raw: string | null | undefined;
+  prefix?: string;
+  carried?: string | null;
+}) {
   const name = useResolved(target);
   if (target && name) {
     const className = "text-link underline-offset-4 hover:underline";
@@ -218,6 +242,14 @@ function RefCell({ target, raw, prefix }: { target: Ref | null; raw: string | nu
     );
   }
   if (!raw) return <span className="text-xs">{prefix ?? "—"}</span>;
+  if (carried) {
+    return (
+      <span className="text-xs break-all" data-testid="audit-ref" data-resolved="false" title={raw}>
+        {prefix ? <span className="text-muted-foreground">{prefix} </span> : null}
+        {carried}
+      </span>
+    );
+  }
   return (
     <span className="text-xs" data-testid="audit-ref" data-resolved="false">
       {prefix ? <span className="text-muted-foreground">{prefix} </span> : null}
@@ -227,6 +259,13 @@ function RefCell({ target, raw, prefix }: { target: Ref | null; raw: string | nu
       {raw.length > 12 && <span className="sr-only"> (shortened; the full id is in the details)</span>}
     </span>
   );
+}
+
+const OUTCOME_LABELS: Record<AuditOutcome, string> = { success: "Succeeded", failure: "Failed" };
+
+/** Whether any filter is set (decides between "no events yet" and "no events match"). */
+function hasFilter(search: AuditSearch): boolean {
+  return Object.values(search).some((v) => v !== undefined);
 }
 
 const ACTOR_KIND_LABELS: Record<AuditActorView["kind"], string> = {
@@ -248,41 +287,50 @@ function AuditFilters({ search }: { search: AuditSearch }) {
   };
 
   return (
-    <form onSubmit={submit} aria-label="Filter audit events" className="grid gap-3 rounded-md border p-4 sm:grid-cols-3">
-      <TextField
-        label="From"
-        name="from"
-        type="datetime-local"
-        optional
-        value={draft.from ?? ""}
-        onChange={set("from")}
-      />
-      <TextField label="To" name="to" type="datetime-local" optional value={draft.to ?? ""} onChange={set("to")} />
-      <ActionSelect value={draft.action ?? ""} onChange={set("action")} />
-      <SelectField
-        label="Outcome"
-        name="outcome"
-        value={draft.outcome ?? ""}
-        onChange={set("outcome")}
-        options={[{ value: "", label: "Any outcome" }, ...OUTCOMES.map((o) => ({ value: o, label: o }))]}
-      />
-      <TextField
-        label="Actor"
-        name="actor"
-        optional
-        hint="User id, client id or admin subject."
-        value={draft.actor ?? ""}
-        onChange={set("actor")}
-      />
-      <TextField
-        label="Target"
-        name="target"
-        optional
-        hint="User, client or session id."
-        value={draft.target ?? ""}
-        onChange={set("target")}
-      />
-      <div className="flex gap-2 sm:col-span-3">
+    <form
+      onSubmit={submit}
+      aria-label="Filter audit events"
+      className="flex flex-wrap items-end gap-3 rounded-md border p-3"
+    >
+      <div className="w-full sm:w-56">
+        <ActionSelect value={draft.action ?? ""} onChange={set("action")} />
+      </div>
+      <div className="w-full sm:w-36">
+        <SelectField
+          label="Outcome"
+          name="outcome"
+          value={draft.outcome ?? ""}
+          onChange={set("outcome")}
+          options={[{ value: "", label: "Any outcome" }, ...OUTCOMES.map((o) => ({ value: o, label: OUTCOME_LABELS[o] }))]}
+        />
+      </div>
+      <div className="w-full sm:w-52">
+        <TextField label="From" name="from" type="datetime-local" value={draft.from ?? ""} onChange={set("from")} />
+      </div>
+      <div className="w-full sm:w-52">
+        <TextField label="To" name="to" type="datetime-local" value={draft.to ?? ""} onChange={set("to")} />
+      </div>
+      <div className="w-full sm:w-52">
+        <TextField
+          label="Actor"
+          name="actor"
+          placeholder="User, client or admin id"
+          value={draft.actor ?? ""}
+          onChange={set("actor")}
+          autoComplete="off"
+        />
+      </div>
+      <div className="w-full sm:w-52">
+        <TextField
+          label="Target"
+          name="target"
+          placeholder="User, client or session id"
+          value={draft.target ?? ""}
+          onChange={set("target")}
+          autoComplete="off"
+        />
+      </div>
+      <div className="flex gap-2">
         <Button type="submit">Apply filters</Button>
         <Button
           type="button"
@@ -344,7 +392,9 @@ function AuditTable({ search }: { search: AuditSearch }) {
         col.accessor("outcome", {
           header: "Outcome",
           cell: (info) => (
-            <Badge variant={info.getValue() === "failure" ? "destructive" : "secondary"}>{info.getValue()}</Badge>
+            <StatusBadge tone={info.getValue() === "failure" ? "danger" : "success"}>
+              {OUTCOME_LABELS[info.getValue()]}
+            </StatusBadge>
           ),
         }),
         col.accessor("actor", {
@@ -359,7 +409,13 @@ function AuditTable({ search }: { search: AuditSearch }) {
         }),
         col.accessor("target", {
           header: "Target",
-          cell: (info) => <RefCell target={targetRef(info.row.original, tenant)} raw={info.getValue()} />,
+          cell: (info) => (
+            <RefCell
+              target={targetRef(info.row.original, tenant)}
+              raw={info.getValue()}
+              carried={auditTargetName(info.row.original.details)}
+            />
+          ),
         }),
         col.accessor("ip", { header: "IP address", cell: (info) => info.getValue() ?? "—" }),
         col.display({
@@ -380,20 +436,44 @@ function AuditTable({ search }: { search: AuditSearch }) {
     [tenant],
   );
 
+  // A click on a non-interactive part of a row opens its details (the Details button is the
+  // keyboard and screen-reader path; links and buttons in cells keep their own action).
+  const openRow = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as Element | null;
+    if (!target || target.closest("a, button, input, select, textarea, label")) return;
+    if (window.getSelection()?.toString()) return;
+    const id = target.closest("tr[data-event-id]")?.getAttribute("data-event-id");
+    const row = id ? query.data?.items.find((e) => e.id === id) : undefined;
+    if (row) setSelected(row);
+  };
+  const filtered = hasFilter(search);
+
   return (
     <>
-      <DataTable
-        caption="Audit events"
-        columns={columns}
-        data={query.data?.items}
-        getRowId={(e) => e.id}
-        isPending={query.isPending}
-        isFetching={query.isFetching}
-        error={query.error}
-        emptyMessage="No audit events match these filters."
-        pager={pager}
-        nextCursor={query.data?.next_cursor}
-      />
+      {/* Mouse shortcut only; each row's Details button is the keyboard and screen-reader path. */}
+      <div onClick={openRow} className="[&_tbody_tr[data-event-id]]:cursor-pointer" data-testid="audit-table">
+        <DataTable
+          caption="Audit events"
+          columns={columns}
+          data={query.data?.items}
+          getRowId={(e) => e.id}
+          isPending={query.isPending}
+          isFetching={query.isFetching}
+          error={query.error}
+          empty={
+            filtered ? undefined : (
+              <EmptyState title="No audit events yet" testId="audit-empty">
+                Sign-ins, account changes and administrator actions in this tenant are recorded here as they happen.
+              </EmptyState>
+            )
+          }
+          emptyMessage="No audit events match these filters."
+          rowAttributes={(e) => ({ "data-event-id": e.id })}
+          pager={pager}
+          nextCursor={query.data?.next_cursor}
+        />
+      </div>
       <Modal open={selected !== null} onClose={() => setSelected(null)} title="Audit event" placement="side">
         {selected && (
           <>
@@ -403,8 +483,11 @@ function AuditTable({ search }: { search: AuditSearch }) {
                   ["ID", selected.id],
                   ["Time", formatDateTime(selected.at)],
                   ["Action", `${AUDIT_ACTIONS[selected.action].label} (${selected.action})`],
-                  ["Outcome", selected.outcome],
+                  ["Outcome", OUTCOME_LABELS[selected.outcome]],
                   ["Actor", ACTOR_KIND_LABELS[selected.actor.kind]],
+                  ...(auditTargetName(selected.details)
+                    ? ([["Target", auditTargetName(selected.details) ?? ""]] as const)
+                    : []),
                   ["IP address", selected.ip ?? "—"],
                   ["User agent", selected.user_agent ?? "—"],
                   ["Trace ID", selected.trace_id ?? "—"],
@@ -422,15 +505,17 @@ function AuditTable({ search }: { search: AuditSearch }) {
             </div>
             <div className="space-y-1">
               <h3 className="text-sm font-medium">Details</h3>
-              <pre
-                // Focusable so keyboard users can scroll long details.
+              {/* A named, focusable region so keyboard users can scroll long details. */}
+              <div
+                role="region"
                 tabIndex={0}
                 aria-label="Event details (JSON)"
-                className="bg-muted overflow-x-auto rounded-md p-3 text-xs focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                data-testid="audit-details"
+                className="bg-muted overflow-x-auto rounded-md p-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
               >
-                {JSON.stringify(selected.details, null, 2)}
-              </pre>
+                <pre className="text-xs" data-testid="audit-details">
+                  {JSON.stringify(selected.details, null, 2)}
+                </pre>
+              </div>
             </div>
             <div className="flex justify-end">
               <Button variant="outline" onClick={() => setSelected(null)} autoFocus>
@@ -445,17 +530,22 @@ function AuditTable({ search }: { search: AuditSearch }) {
 }
 
 function AuditPage() {
+  const tenant = useTenant();
   const search = Route.useSearch();
   // A filter change starts again at the newest page (the cursor stack belongs to one filter set).
   const key = JSON.stringify(search);
+  const title = labelFor("/t/$tenant/audit", tenant);
   return (
-    <section aria-labelledby="audit-heading" className="space-y-4">
-      <h1 id="audit-heading" className="text-xl font-semibold">
-        Audit log
-      </h1>
+    <div className="space-y-4">
+      <PageHeader
+        title={title}
+        tenant={tenant}
+        crumbs={[{ label: "Overview", to: "/t/$tenant", params: { tenant } }, { label: title }]}
+        description="Who did what in this tenant, and when. Select an event for its details."
+      />
       <AuditFilters key={`f-${key}`} search={search} />
       <AuditTable key={`t-${key}`} search={search} />
-    </section>
+    </div>
   );
 }
 

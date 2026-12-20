@@ -101,6 +101,32 @@ test('console: audit log with grouped action labels and resolved actors and targ
     await expect(details.getByRole('button', { name: 'Copy Target id' })).toBeVisible();
     await expectNoA11yViolations(page);
     await details.getByRole('button', { name: 'Close' }).click();
+    await expect(details).toBeHidden();
+  });
+
+  await test.step('a click on a row opens the same side drawer; Escape closes it', async () => {
+    const row = page.getByRole('row').filter({ hasText: consoleCreated });
+    // The Time cell: not a link or button, so the click belongs to the row.
+    await row.getByRole('cell').first().click();
+    const details = page.getByRole('dialog', { name: 'Audit event' });
+    await expect(details).toBeVisible();
+    await expect(details.getByLabel('Target id', { exact: true })).toHaveValue(consoleUserId);
+    await expect(details).toContainText('Succeeded');
+    await page.keyboard.press('Escape');
+    await expect(details).toBeHidden();
+    // Closing clears the selection: the drawer's contents are gone, not just hidden.
+    await expect(page.getByLabel('Actor id', { exact: true })).toHaveCount(0);
+  });
+
+  await test.step('a filter without hits says so; the table and filters stay', async () => {
+    await page.getByLabel('Actor', { exact: true }).fill('no-such-actor-e2e');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get('actor') === 'no-such-actor-e2e');
+    await expect(page.getByText('No audit events match these filters.')).toBeVisible();
+    await expect(page.getByTestId('audit-empty')).toHaveCount(0);
+    await expect(page.getByRole('form', { name: 'Filter audit events' })).toBeVisible();
+    await page.getByRole('button', { name: 'Clear' }).click();
+    await expect(page).toHaveURL((url) => !url.searchParams.has('actor'));
   });
 
   await test.step('lookups are paced under the rate limit and each id is fetched once', async () => {
