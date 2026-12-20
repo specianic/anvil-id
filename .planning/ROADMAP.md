@@ -472,7 +472,7 @@ Plans:
 3. All audit blockers (B1-B7) are fixed, and each major finding is fixed or recorded as deferred with a reason.
 4. The objective tour checks run in the default e2e suite and pass: no 390 px overflow, unique console titles, zero axe violations, no console errors on healthy pages, a way back from every account page.
 5. No-JS end-user flows, existing e2e and conformance keep passing; a re-run of the tour and a fresh critical review record before/after.
-**Requirements**: TBD
+**Requirements**: UI-09, UI-10, UI-11, UI-12, UI-13, UI-14
 **Depends on:** Phase 09.2
 **Plans:** 0 plans
 
