@@ -278,7 +278,8 @@ function RefCell({
       >
         {prefix ? <span className="text-muted-foreground">{prefix} </span> : null}
         {/* Paths come from lookup() above; the typed route union cannot express the switch. */}
-        <Link to={resolved.to as never} params={resolved.params as never} className="link">
+        {/* py-1: a 24 px target (WCAG 2.5.8) in a one-line cell; padding of an inline link does not change the line. */}
+        <Link to={resolved.to as never} params={resolved.params as never} className="link py-1">
           {resolved.name}
         </Link>
       </span>

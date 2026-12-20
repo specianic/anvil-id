@@ -75,6 +75,9 @@ test.afterAll(async () => {
 async function signIn(page: Page, width: number, height = 900): Promise<void> {
   await page.setViewportSize({ width, height });
   await consoleLogin(page, admin);
+  // The landing page's lookups finish before the next full page load: back-to-back loads would
+  // spend the admin API's per-IP burst (the suite keeps rate limiting on).
+  await page.waitForLoadState('networkidle');
 }
 
 test('N8: checkboxes, radios and selects are the styled form controls', async ({ page }) => {
