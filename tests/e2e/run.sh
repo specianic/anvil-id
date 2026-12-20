@@ -45,13 +45,14 @@ esac
 # on a fresh instance it audits the setup pages before the setup token is used. qual04.spec.ts is
 # excluded: scripts/qual04.sh drives it against its own zero-config instance. saml-interop.spec.ts
 # is excluded: tests/saml-interop/run.sh starts its IdP containers and then calls this script.
+# ux-tour.spec.ts is excluded: it captures screenshots for a UI/UX review and asserts nothing.
 SPECS=("$@")
 if ((${#SPECS[@]} == 0)); then
     SPECS=(specs/a11y.spec.ts)
     for path in "$ROOT"/tests/e2e/specs/*.spec.ts; do
         spec=specs/${path##*/}
         case "$spec" in
-            specs/a11y.spec.ts | specs/qual04.spec.ts | specs/saml-interop.spec.ts) ;;
+            specs/a11y.spec.ts | specs/qual04.spec.ts | specs/saml-interop.spec.ts | specs/ux-tour.spec.ts) ;;
             *) SPECS+=("$spec") ;;
         esac
     done

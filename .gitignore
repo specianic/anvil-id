@@ -45,3 +45,4 @@ admin-ui/*.tsbuildinfo
 
 # Documentation site build output (mdbook build)
 /book/
+/ux-tour/
