@@ -6,10 +6,11 @@ import { api, unwrap } from "@/api/client";
 import { useAuth } from "@/auth/AuthProvider";
 import { TenantSwitcher } from "@/components/TenantSwitcher";
 import { Button } from "@/components/ui/button";
-import { lastTenant, navGroupsFor, useOptionalTenant } from "@/lib/tenant";
+import { INSTALLATION_PAGES, lastTenant, navGroupsFor, useOptionalTenant } from "@/lib/tenant";
 
-// The main navigation is rendered from TENANT_PAGES (lib/tenant.ts), grouped under eyebrow headings;
-// the tenant comes from the route (or the last used one on the tenant list pages). Below 768px the
+// The main navigation is rendered from TENANT_PAGES (lib/tenant.ts), grouped under eyebrow headings,
+// for the tenant of the route; on the tenant list and create pages it is the installation navigation
+// (INSTALLATION_PAGES). Below 768px the
 // navigation collapses behind a "Menu" button (aria-expanded / aria-controls).
 
 const NAV_ID = "main-nav";
@@ -40,32 +41,39 @@ function adminLabel(profile: { email?: string; name?: string; preferred_username
   return profile.email ?? profile.name ?? profile.preferred_username ?? profile.sub;
 }
 
+const navLinkClass = `text-muted-foreground hover:text-foreground hover:bg-accent block rounded-md border-l-2 border-transparent px-3 py-1.5 text-sm ${focusRing}`;
+const navLinkActive = { className: "border-link! bg-accent text-foreground font-medium", "aria-current": "page" } as const;
+
+/** Heading id of a navigation group: "Branding & email" -> "main-nav-branding-email". */
+function groupHeadingId(navId: string, group: string): string {
+  return `${navId}-${group.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+}
+
 function MainNav({ tenant, id, className }: { tenant: string; id: string; className: string }) {
   return (
     <nav aria-label="Main" id={id} className={className}>
       <div className="space-y-5">
         {navGroupsFor(tenant).map(({ group, pages }) => {
-          const headingId = `${id}-${group.toLowerCase().replaceAll(" ", "-")}`;
+          const headingId = group ? groupHeadingId(id, group) : undefined;
           return (
-            <div key={group}>
-              <h2
-                id={headingId}
-                className="text-muted-foreground mb-1 px-3 text-xs font-semibold tracking-[0.14em] uppercase"
-              >
-                {group}
-              </h2>
+            <div key={group ?? ""}>
+              {group && (
+                <h2
+                  id={headingId}
+                  className="text-muted-foreground mb-1 px-3 text-xs font-semibold tracking-[0.14em] uppercase"
+                >
+                  {group}
+                </h2>
+              )}
               <ul aria-labelledby={headingId} className="space-y-0.5">
                 {pages.map((item) => (
                   <li key={item.to}>
                     <Link
                       to={item.to}
                       params={{ tenant }}
-                      activeOptions={{ exact: item.to === "/t/$tenant" }}
-                      className={`text-muted-foreground hover:text-foreground hover:bg-accent block rounded-md border-l-2 border-transparent px-3 py-1.5 text-sm ${focusRing}`}
-                      activeProps={{
-                        className: "border-link! bg-accent text-foreground font-medium",
-                        "aria-current": "page",
-                      }}
+                      activeOptions={{ exact: item.to === "/t/$tenant" || item.to === "/t/$tenant/settings" }}
+                      className={navLinkClass}
+                      activeProps={navLinkActive}
                     >
                       {item.label}
                     </Link>
@@ -80,6 +88,29 @@ function MainNav({ tenant, id, className }: { tenant: string; id: string; classN
   );
 }
 
+/** The installation's navigation on the tenant list and create pages (no tenant is open there). */
+function InstallationNav({ id, className }: { id: string; className: string }) {
+  return (
+    <nav aria-label="Main" id={id} className={className}>
+      <ul className="space-y-0.5">
+        {INSTALLATION_PAGES.map((item) => (
+          <li key={item.label}>
+            <Link
+              to={item.to}
+              params={"params" in item ? item.params : undefined}
+              activeOptions={{ exact: true }}
+              className={navLinkClass}
+              activeProps={navLinkActive}
+            >
+              {item.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, signOut } = useAuth();
   const who = adminLabel(user.profile);
@@ -87,6 +118,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  // The tenant list and create pages belong to the installation, not to a tenant.
+  const installation = pathname === "/tenants" || pathname.startsWith("/tenants/");
+  const navClass = `${menuOpen ? "block" : "hidden"} border-b px-1 py-4 md:block md:w-60 md:shrink-0 md:border-r md:border-b-0`;
 
   // Following a link closes the mobile menu.
   useEffect(() => {
@@ -136,11 +171,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             }
           }}
         >
-          <MainNav
-            tenant={tenant}
-            id={NAV_ID}
-            className={`${menuOpen ? "block" : "hidden"} border-b px-1 py-4 md:block md:w-60 md:shrink-0 md:border-r md:border-b-0`}
-          />
+          {installation ? (
+            <InstallationNav id={NAV_ID} className={navClass} />
+          ) : (
+            <MainNav tenant={tenant} id={NAV_ID} className={navClass} />
+          )}
         </div>
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 focus:outline-none md:px-8">
           {children}

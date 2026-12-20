@@ -1,0 +1,107 @@
+// Tenant settings: the tenant's identity (display name and slug, read-only here) and deleting the
+// tenant in the Danger zone (C-M13). The slug is immutable; `system` and `default` are part of the
+// installation and cannot be deleted (the API answers 403), the page says so instead.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { api } from "@/api/client";
+import type { components } from "@/api/schema";
+import { DangerZone } from "@/components/DangerZone";
+import { ProblemAlert } from "@/components/ProblemAlert";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { UNDELETABLE_TENANTS, forgetTenant, tenantQueryKey, useTenant, useTenantView } from "@/lib/tenant";
+
+type TenantView = components["schemas"]["TenantView"];
+
+/** Display name and slug of the tenant. */
+function TenantIdentity({ tenant }: { tenant: TenantView }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Tenant</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+          <dt className="text-muted-foreground">Display name</dt>
+          <dd data-testid="tenant-display-name">{tenant.display_name}</dd>
+          <dt className="text-muted-foreground">Slug</dt>
+          <dd>
+            <code data-testid="tenant-slug">{tenant.slug}</code>{" "}
+            <span className="text-muted-foreground">(cannot be changed)</span>
+          </dd>
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Deleting the tenant removes all its data. `system` and `default` cannot be deleted (the API answers 403). */
+function DeleteTenant({ tenant }: { tenant: TenantView }) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const remove = useMutation({
+    mutationFn: async () => {
+      await api.DELETE("/api/admin/v1/tenants/{slug}", { params: { path: { slug: tenant.slug } } });
+    },
+    onSuccess: async () => {
+      forgetTenant(tenant.slug);
+      await navigate({ to: "/tenants" });
+      queryClient.removeQueries({ queryKey: tenantQueryKey(tenant.slug) });
+      await queryClient.invalidateQueries({ queryKey: ["tenants"] });
+    },
+  });
+
+  if (UNDELETABLE_TENANTS.includes(tenant.slug)) {
+    return (
+      <p className="text-muted-foreground text-sm" data-testid="tenant-undeletable">
+        The <code>{tenant.slug}</code> tenant is part of the installation and cannot be deleted.
+      </p>
+    );
+  }
+  return (
+    <DangerZone
+      title="Delete this tenant"
+      description={
+        <p>
+          Deletes <code>{tenant.slug}</code> with all its users, clients, connections, sessions and keys. Relying
+          parties of this tenant stop working. This cannot be undone.
+        </p>
+      }
+      confirmText={tenant.slug}
+      actionLabel="Delete tenant"
+      onConfirm={() => remove.mutate()}
+      pending={remove.isPending}
+      error={remove.error}
+    />
+  );
+}
+
+function TenantSettingsPage() {
+  const tenant = useTenant();
+  const query = useTenantView(tenant);
+
+  return (
+    <section aria-labelledby="tenant-settings-heading" className="space-y-4">
+      <h1 id="tenant-settings-heading" className="text-xl font-semibold">
+        Tenant settings
+      </h1>
+      {query.isPending ? (
+        <div role="status" aria-label="Loading tenant settings" className="space-y-2">
+          <Skeleton className="h-6 w-1/2" />
+          <Skeleton className="h-6 w-2/3" />
+        </div>
+      ) : query.isError ? (
+        <ProblemAlert error={query.error} />
+      ) : (
+        <>
+          <TenantIdentity tenant={query.data} />
+          <DeleteTenant tenant={query.data} />
+        </>
+      )}
+    </section>
+  );
+}
+
+export const Route = createFileRoute("/t/$tenant/tenant")({ component: TenantSettingsPage });

@@ -15,6 +15,7 @@ import { Route as TTenantRouteImport } from './routes/t/$tenant'
 import { Route as TenantsIndexRouteImport } from './routes/tenants/index'
 import { Route as TenantsNewRouteImport } from './routes/tenants/new'
 import { Route as TTenantIndexRouteImport } from './routes/t/$tenant/index'
+import { Route as TTenantTenantRouteImport } from './routes/t/$tenant/tenant'
 import { Route as TTenantApiClientsIndexRouteImport } from './routes/t/$tenant/api-clients/index'
 import { Route as TTenantApiClientsNewRouteImport } from './routes/t/$tenant/api-clients/new'
 import { Route as TTenantAttributesIndexRouteImport } from './routes/t/$tenant/attributes/index'
@@ -86,6 +87,11 @@ const TenantsNewRoute = TenantsNewRouteImport.update({
 const TTenantIndexRoute = TTenantIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => TTenantRoute,
+} as any)
+const TTenantTenantRoute = TTenantTenantRouteImport.update({
+  id: '/tenant',
+  path: '/tenant',
   getParentRoute: () => TTenantRoute,
 } as any)
 const TTenantApiClientsIndexRoute = TTenantApiClientsIndexRouteImport.update({
@@ -319,6 +325,7 @@ export interface FileRoutesByFullPath {
   '/t/$tenant': typeof TTenantRouteWithChildren
   '/tenants/new': typeof TenantsNewRoute
   '/tenants/': typeof TenantsIndexRoute
+  '/t/$tenant/tenant': typeof TTenantTenantRoute
   '/t/$tenant/': typeof TTenantIndexRoute
   '/t/$tenant/api-clients/new': typeof TTenantApiClientsNewRoute
   '/t/$tenant/attributes/$attributeName': typeof TTenantAttributesAttributeNameRoute
@@ -368,6 +375,7 @@ export interface FileRoutesByTo {
   '/callback': typeof CallbackRoute
   '/tenants/new': typeof TenantsNewRoute
   '/tenants': typeof TenantsIndexRoute
+  '/t/$tenant/tenant': typeof TTenantTenantRoute
   '/t/$tenant': typeof TTenantIndexRoute
   '/t/$tenant/api-clients/new': typeof TTenantApiClientsNewRoute
   '/t/$tenant/attributes/$attributeName': typeof TTenantAttributesAttributeNameRoute
@@ -418,6 +426,7 @@ export interface FileRoutesById {
   '/t/$tenant': typeof TTenantRouteWithChildren
   '/tenants/new': typeof TenantsNewRoute
   '/tenants/': typeof TenantsIndexRoute
+  '/t/$tenant/tenant': typeof TTenantTenantRoute
   '/t/$tenant/': typeof TTenantIndexRoute
   '/t/$tenant/api-clients/new': typeof TTenantApiClientsNewRoute
   '/t/$tenant/attributes/$attributeName': typeof TTenantAttributesAttributeNameRoute
@@ -470,6 +479,7 @@ export interface FileRouteTypes {
     | '/t/$tenant'
     | '/tenants/new'
     | '/tenants/'
+    | '/t/$tenant/tenant'
     | '/t/$tenant/'
     | '/t/$tenant/api-clients/new'
     | '/t/$tenant/attributes/$attributeName'
@@ -519,6 +529,7 @@ export interface FileRouteTypes {
     | '/callback'
     | '/tenants/new'
     | '/tenants'
+    | '/t/$tenant/tenant'
     | '/t/$tenant'
     | '/t/$tenant/api-clients/new'
     | '/t/$tenant/attributes/$attributeName'
@@ -568,6 +579,7 @@ export interface FileRouteTypes {
     | '/t/$tenant'
     | '/tenants/new'
     | '/tenants/'
+    | '/t/$tenant/tenant'
     | '/t/$tenant/'
     | '/t/$tenant/api-clients/new'
     | '/t/$tenant/attributes/$attributeName'
@@ -663,6 +675,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/t/$tenant/'
       preLoaderRoute: typeof TTenantIndexRouteImport
+      parentRoute: typeof TTenantRoute
+    }
+    '/t/$tenant/tenant': {
+      id: '/t/$tenant/tenant'
+      path: '/tenant'
+      fullPath: '/t/$tenant/tenant'
+      preLoaderRoute: typeof TTenantTenantRouteImport
       parentRoute: typeof TTenantRoute
     }
     '/t/$tenant/api-clients/': {
@@ -994,6 +1013,7 @@ const TTenantOrganizationsOrgIdRouteWithChildren =
   )
 
 interface TTenantRouteChildren {
+  TTenantTenantRoute: typeof TTenantTenantRoute
   TTenantIndexRoute: typeof TTenantIndexRoute
   TTenantApiClientsNewRoute: typeof TTenantApiClientsNewRoute
   TTenantAttributesAttributeNameRoute: typeof TTenantAttributesAttributeNameRoute
@@ -1033,6 +1053,7 @@ interface TTenantRouteChildren {
 }
 
 const TTenantRouteChildren: TTenantRouteChildren = {
+  TTenantTenantRoute: TTenantTenantRoute,
   TTenantIndexRoute: TTenantIndexRoute,
   TTenantApiClientsNewRoute: TTenantApiClientsNewRoute,
   TTenantAttributesAttributeNameRoute: TTenantAttributesAttributeNameRoute,

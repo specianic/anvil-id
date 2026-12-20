@@ -35,15 +35,25 @@ async function fetchAllTenants(signal: AbortSignal): Promise<{ items: TenantView
 }
 
 /**
- * The section (main navigation entry) of the current page, so a switch can stay in it: the path
- * segment after `/t/{tenant}/` (router paths exclude the /console basepath).
+ * The section (main navigation entry) of the current page, so a switch can stay in it: the entry
+ * whose path is the longest prefix of the current path (router paths exclude the /console
+ * basepath), so /settings/config keeps Configuration and /users/{id} keeps Users.
  */
 function useCurrentSection(): TenantPage {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const segments = pathname.split("/").filter(Boolean);
-  const section = segments[0] === "t" ? segments[2] : undefined;
-  const page = TENANT_PAGES.find((p) => p.to.split("/")[3] === section);
-  return page ? page.to : TENANT_PAGES[0].to;
+  if (segments[0] !== "t" || segments.length < 2) return TENANT_PAGES[0].to;
+  const rest = segments.slice(2);
+  let best: TenantPage = TENANT_PAGES[0].to;
+  let bestLength = 0;
+  for (const page of TENANT_PAGES) {
+    const parts = page.to.split("/").slice(3);
+    if (parts.length > bestLength && parts.every((part, i) => rest[i] === part)) {
+      best = page.to;
+      bestLength = parts.length;
+    }
+  }
+  return best;
 }
 
 /**
@@ -80,7 +90,7 @@ export function TenantSwitcher() {
       </label>
       <select
         id="tenant-switcher-select"
-        className={`border-input bg-background h-8 max-w-56 rounded-md border px-2 text-sm ${focusRing}`}
+        className={`border-input bg-background h-8 w-52 max-w-full rounded-md border sm:w-72 px-2 text-sm ${focusRing}`}
         value={current ?? ""}
         aria-busy={query.isPending}
         onChange={(e) => {

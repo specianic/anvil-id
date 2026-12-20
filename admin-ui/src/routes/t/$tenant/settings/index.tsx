@@ -3,21 +3,13 @@
 // language, the token claim mapping of roles and permissions, the tenant PAR policy and the
 // headless flow API's allowed browser origins. One form with one Save (C-M12): a field-wise PATCH
 // of the tenant that sends only what changed, and an unsaved-changes guard. Links to the other
-// settings pages follow; deleting the tenant sits in the Danger zone at the bottom (C-M13).
+// settings pages follow. Deleting the tenant lives on the Tenant settings page (/t/$tenant/tenant).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
-import {
-  UNDELETABLE_TENANTS,
-  forgetTenant,
-  tenantQueryKey,
-  useDiscovery,
-  useTenant,
-  useTenantView,
-} from "@/lib/tenant";
+import { tenantQueryKey, useDiscovery, useTenant, useTenantView } from "@/lib/tenant";
 import type { components } from "@/api/schema";
-import { DangerZone } from "@/components/DangerZone";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { TOKEN_TARGETS } from "@/components/AttributeForm";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
@@ -644,47 +636,6 @@ function MoreSettings() {
   );
 }
 
-/** Deleting the tenant removes all its data. `system` and `default` cannot be deleted (the API answers 403). */
-function DeleteTenant({ tenant }: { tenant: TenantView }) {
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const remove = useMutation({
-    mutationFn: async () => {
-      await api.DELETE("/api/admin/v1/tenants/{slug}", { params: { path: { slug: tenant.slug } } });
-    },
-    onSuccess: async () => {
-      forgetTenant(tenant.slug);
-      await navigate({ to: "/tenants" });
-      queryClient.removeQueries({ queryKey: tenantQueryKey(tenant.slug) });
-      await queryClient.invalidateQueries({ queryKey: ["tenants"] });
-    },
-  });
-
-  if (UNDELETABLE_TENANTS.includes(tenant.slug)) {
-    return (
-      <p className="text-muted-foreground text-sm" data-testid="tenant-undeletable">
-        The <code>{tenant.slug}</code> tenant is part of the installation and cannot be deleted.
-      </p>
-    );
-  }
-  return (
-    <DangerZone
-      title="Delete this tenant"
-      description={
-        <p>
-          Deletes <code>{tenant.slug}</code> with all its users, clients, connections, sessions and keys. Relying
-          parties of this tenant stop working. This cannot be undone.
-        </p>
-      }
-      confirmText={tenant.slug}
-      actionLabel="Delete tenant"
-      onConfirm={() => remove.mutate()}
-      pending={remove.isPending}
-      error={remove.error}
-    />
-  );
-}
-
 function LoginSettingsPage() {
   const tenant = useTenant();
   const query = useTenantView(tenant);
@@ -706,7 +657,6 @@ function LoginSettingsPage() {
         <>
           <SettingsForm key={query.data.id} tenant={query.data} />
           <MoreSettings />
-          <DeleteTenant tenant={query.data} />
         </>
       )}
     </section>
