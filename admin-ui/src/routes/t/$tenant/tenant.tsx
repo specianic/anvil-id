@@ -28,10 +28,10 @@ function TenantIdentity({ tenant }: { tenant: TenantView }) {
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
           <dt className="text-muted-foreground">Display name</dt>
           <dd data-testid="tenant-display-name">{tenant.display_name}</dd>
-          <dt className="text-muted-foreground">Slug</dt>
+          <dt className="text-muted-foreground">URL name</dt>
           <dd>
             <code data-testid="tenant-slug">{tenant.slug}</code>{" "}
-            <span className="text-muted-foreground">(cannot be changed)</span>
+            <span className="text-muted-foreground">(the slug, used in URLs; cannot be changed)</span>
           </dd>
         </dl>
       </CardContent>

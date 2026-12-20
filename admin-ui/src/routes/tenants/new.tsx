@@ -79,7 +79,7 @@ function TenantCreated({ tenant }: { tenant: TenantView }) {
       <div className="flex flex-wrap gap-2">
         <Button asChild>
           <Link to="/t/$tenant/clients/new" params={params} data-testid="tenant-created-first-app">
-            Create your first app
+            Create application
           </Link>
         </Button>
         <Button asChild variant="outline">
@@ -156,11 +156,11 @@ function NewTenantPage() {
               data-testid="tenant-display-name"
             />
             <TextField
-              label="Slug"
+              label="URL name"
               name="slug"
               value={slug}
               onChange={(e) => setSlug(e.target.value.toLowerCase())}
-              hint="Filled in from the display name until you edit it. 2-63 characters of a-z, 0-9 and '-'. It cannot be changed later: it is part of the issuer URL."
+              hint="Lowercase letters, digits and hyphens, used in URLs (the slug): 2-63 characters. Filled in from the display name until you edit it. It cannot be changed later: it is part of the issuer URL."
               errors={errors.slug}
               autoComplete="off"
               spellCheck={false}

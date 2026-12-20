@@ -138,7 +138,7 @@ function RecentActivity({ slug }: { slug: string }) {
             ))}
           </ul>
         )}
-        <Link to="/t/$tenant/audit" params={{ tenant: slug }} className="text-link underline underline-offset-4">
+        <Link to="/t/$tenant/audit" params={{ tenant: slug }} className="link">
           View the audit log
         </Link>
       </CardContent>

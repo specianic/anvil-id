@@ -23,9 +23,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTenant } from "@/lib/tenant";
 
-const linkClass =
-  "text-sm underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
-
 function CreatedStep({
   endpoint,
   secret,
@@ -116,12 +113,12 @@ function CreatedStep({
         <Link
           to="/t/$tenant/webhooks/$webhookId"
           params={{ tenant, webhookId: endpoint.id }}
-          className={linkClass}
+          className="link text-sm"
           data-testid="open-webhook"
         >
           Open {endpoint.name}
         </Link>
-        <Link to="/t/$tenant/webhooks" params={{ tenant }} className={linkClass}>
+        <Link to="/t/$tenant/webhooks" params={{ tenant }} className="link text-sm">
           Back to webhooks
         </Link>
       </div>

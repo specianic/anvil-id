@@ -1,9 +1,12 @@
 // The getting-started checklist of a tenant's Overview page (C-M6): the steps from a fresh tenant
 // to a first working app, each linking to the page that does it. Every "done" mark comes from real
 // API state; a step that is a choice rather than a task (the sign-up mode) shows its current value
-// instead of a done mark, and a step whose state could not be read says so. A progress bar counts
-// the steps that can be done ("3 of 5 done"; the sign-up choice is not counted). Each step's state is
-// a pill (StatusBadge) next to its title.
+// instead of a done mark, and a step whose state could not be read says so. One list of steps
+// (`checklist.steps`, each `{ id, state, counted }`) drives both the rendering and the progress
+// (N12, 2026-12-20 re-review): the progress bar counts the required steps ("2 of 3 done"); the
+// optional steps (the sign-up choice, a sign-in connection) show an "Optional" pill instead of
+// "To do" and a line under the progress says they are not counted. Each step's state is a pill
+// (StatusBadge) next to its title.
 //
 //   const checklist = useGettingStarted(tenantView);   // the Overview also reads `checklist.complete`
 //   <GettingStarted tenant={tenantView} checklist={checklist} />
@@ -38,12 +41,22 @@ export const REGISTRATION_LABELS: Record<RegistrationMode, string> = {
   disabled: "Disabled: administrators create users",
 };
 
-type ItemState = "done" | "todo" | "info" | "checking" | "unknown";
+type ItemState = "done" | "todo" | "optional" | "checking" | "unknown";
+
+/** The checklist's steps, in display order. */
+export type StepId = "first-app" | "sign-up" | "logo" | "smtp" | "connection" | "second-admin";
+
+export interface ChecklistStep {
+  id: StepId;
+  state: ItemState;
+  /** Counted in the progress (a required step); optional steps are shown but not counted. */
+  counted: boolean;
+}
 
 const STATE_TEXT: Record<ItemState, string> = {
   done: "Done",
   todo: "To do",
-  info: "Your choice",
+  optional: "Optional",
   checking: "Checking",
   unknown: "Could not be checked",
 };
@@ -51,7 +64,7 @@ const STATE_TEXT: Record<ItemState, string> = {
 const STATE_TONE: Record<ItemState, StatusTone> = {
   done: "success",
   todo: "neutral",
-  info: "info",
+  optional: "neutral",
   checking: "neutral",
   unknown: "warning",
 };
@@ -61,8 +74,8 @@ function StateIcon({ state }: { state: ItemState }) {
   switch (state) {
     case "done":
       return <CircleCheck aria-hidden="true" className={`${cls} text-success`} />;
-    case "info":
-      return <CircleDot aria-hidden="true" className={`${cls} text-link`} />;
+    case "optional":
+      return <CircleDot aria-hidden="true" className={`${cls} text-muted-foreground`} />;
     case "checking":
       return <LoaderCircle aria-hidden="true" className={`${cls} text-muted-foreground animate-spin`} />;
     case "unknown":
@@ -75,12 +88,14 @@ function StateIcon({ state }: { state: ItemState }) {
 function Item({
   id,
   state,
+  counted,
   title,
   detail,
   children,
 }: {
   id: string;
   state: ItemState;
+  counted: boolean;
   /** The link to the page that does the step. */
   title: ReactNode;
   /** What the API says right now ("2 apps", "Open: ..."). */
@@ -88,7 +103,7 @@ function Item({
   children: ReactNode;
 }) {
   return (
-    <li className="flex gap-3 py-3" data-testid={`checklist-${id}`} data-state={state}>
+    <li className="flex gap-3 py-3" data-testid={`checklist-${id}`} data-state={state} data-counted={counted ? "true" : "false"}>
       <StateIcon state={state} />
       <div className="min-w-0 space-y-0.5">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
@@ -107,8 +122,6 @@ function Item({
     </li>
   );
 }
-
-const linkClass = "text-link underline underline-offset-4";
 
 /** Pending → checking, error → unknown, otherwise done/todo from `done`. */
 function stateOf(query: { isPending: boolean; isError: boolean }, done: () => boolean): ItemState {
@@ -172,17 +185,22 @@ export function useGettingStarted(tenant: TenantView) {
   });
   const adminCount = admins.data?.items.length ?? 0;
 
-  const states = {
-    firstApp: stateOf(clients, () => apps.length > 0),
-    logo: stateOf(branding, () => Boolean(branding.data?.logo_url)),
-    smtp: stateOf(delivery, () => smtpNow === "tenant" || smtpNow === "installation"),
-    connection: stateOf(connections, () => enabledConnections.length > 0),
-    secondAdmin: isSystem ? stateOf(admins, () => adminCount >= 2) : null,
-  };
-  // The countable steps (the sign-up choice has no "done").
-  const counted = Object.values(states).filter((s): s is ItemState => s !== null);
-  const done = counted.filter((s) => s === "done").length;
-  const checking = counted.some((s) => s === "checking");
+  // An optional step that is not done shows "Optional", never "To do".
+  const optional = (state: ItemState): ItemState => (state === "todo" ? "optional" : state);
+  const steps: ChecklistStep[] = [
+    { id: "first-app", state: stateOf(clients, () => apps.length > 0), counted: true },
+    // A choice, not a task: it has no "done".
+    { id: "sign-up", state: "optional", counted: false },
+    { id: "logo", state: stateOf(branding, () => Boolean(branding.data?.logo_url)), counted: true },
+    { id: "smtp", state: stateOf(delivery, () => smtpNow === "tenant" || smtpNow === "installation"), counted: true },
+    { id: "connection", state: optional(stateOf(connections, () => enabledConnections.length > 0)), counted: false },
+    ...(isSystem
+      ? [{ id: "second-admin" as const, state: stateOf(admins, () => adminCount >= 2), counted: true }]
+      : []),
+  ];
+  const counted = steps.filter((s) => s.counted);
+  const done = counted.filter((s) => s.state === "done").length;
+  const checking = counted.some((s) => s.state === "checking");
   return {
     slug,
     isSystem,
@@ -195,7 +213,7 @@ export function useGettingStarted(tenant: TenantView) {
     enabledConnections,
     admins,
     adminCount,
-    states,
+    steps,
     done,
     total: counted.length,
     checking,
@@ -206,7 +224,17 @@ export function useGettingStarted(tenant: TenantView) {
 
 export type GettingStartedChecklist = ReturnType<typeof useGettingStarted>;
 
-function Progress({ done, total, checking }: { done: number; total: number; checking: boolean }) {
+function Progress({
+  done,
+  total,
+  checking,
+  hasOptional,
+}: {
+  done: number;
+  total: number;
+  checking: boolean;
+  hasOptional: boolean;
+}) {
   const labelId = useId();
   return (
     <div className="space-y-1.5" data-testid="getting-started-progress">
@@ -225,6 +253,11 @@ function Progress({ done, total, checking }: { done: number; total: number; chec
         {/* Width as a fraction class per step: the console CSP forbids inline styles. */}
         <div className={`bg-success h-full rounded-full ${progressWidth(done, total)}`} />
       </div>
+      {hasOptional ? (
+        <p className="text-muted-foreground text-xs" data-testid="getting-started-optional-note">
+          Optional steps are not counted.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -249,20 +282,95 @@ function progressWidth(done: number, total: number): string {
 }
 
 export function GettingStarted({ tenant, checklist }: { tenant: TenantView; checklist: GettingStartedChecklist }) {
-  const {
-    slug,
-    isSystem,
-    clients,
-    apps,
-    branding,
-    delivery,
-    smtpNow,
-    connections,
-    enabledConnections,
-    admins,
-    adminCount,
-    states,
-  } = checklist;
+  const { slug, clients, apps, branding, delivery, smtpNow, connections, enabledConnections, admins, adminCount, steps } =
+    checklist;
+
+  const content: Record<StepId, { title: ReactNode; detail?: ReactNode; body: ReactNode }> = {
+    "first-app": {
+      title: (
+        <Link to="/t/$tenant/clients/new" params={{ tenant: slug }} className="link">
+          Create application
+        </Link>
+      ),
+      detail:
+        clients.isSuccess && apps.length > 0
+          ? `${count(apps.length, Boolean(clients.data.next_cursor), "app", "apps")} in this tenant.`
+          : undefined,
+      body: (
+        <>
+          Register the application that signs users in with this tenant (a single-page app, web app, native app or
+          service).
+        </>
+      ),
+    },
+    "sign-up": {
+      title: (
+        <Link to="/t/$tenant/settings" hash="sign-up" params={{ tenant: slug }} className="link">
+          Choose who can sign up
+        </Link>
+      ),
+      detail: `Currently: ${REGISTRATION_LABELS[tenant.settings.registration]}.`,
+      body: <>Decide whether anyone may create an account on the sign-in page, only invited people, or nobody.</>,
+    },
+    logo: {
+      title: (
+        <Link to="/t/$tenant/branding" hash="logo" params={{ tenant: slug }} className="link">
+          Add your logo and colours
+        </Link>
+      ),
+      detail: branding.isSuccess
+        ? branding.data.logo_url
+          ? "A logo is set."
+          : branding.data.customized
+            ? "Colours are customised; no logo yet."
+            : "No logo yet; the default theme is used."
+        : undefined,
+      body: <>Make the sign-in and consent pages look like your product.</>,
+    },
+    smtp: {
+      title: (
+        <Link to="/t/$tenant/email/smtp" params={{ tenant: slug }} className="link">
+          Set up email (SMTP)
+        </Link>
+      ),
+      detail: !delivery.isSuccess
+        ? undefined
+        : smtpNow === "tenant"
+          ? "This tenant uses its own SMTP server."
+          : smtpNow === "installation"
+            ? "This tenant uses the installation's SMTP server."
+            : "No SMTP server configured: verification, recovery and invitation emails can't be sent.",
+      body: <>Needed for email verification, password recovery, invitations and email sign-in codes.</>,
+    },
+    connection: {
+      title: (
+        <Link to="/t/$tenant/connections" params={{ tenant: slug }} className="link">
+          Add a sign-in connection
+        </Link>
+      ),
+      detail:
+        connections.isSuccess && connections.data.items.length > 0
+          ? `${count(enabledConnections.length, false, "connection", "connections")} enabled of ${connections.data.items.length}.`
+          : undefined,
+      body: <>Let users sign in with Google, Microsoft, GitHub, Apple or another OpenID provider.</>,
+    },
+    "second-admin": {
+      title: (
+        <Link to="/t/$tenant/roles/$roleName" params={{ tenant: slug, roleName: ADMIN_ROLE }} className="link">
+          Add a second administrator
+        </Link>
+      ),
+      detail: admins.isSuccess
+        ? `${count(adminCount, Boolean(admins.data.next_cursor), "administrator", "administrators")}.`
+        : undefined,
+      body: (
+        <>
+          So that someone else can still sign in to the console if you lose access. Give a user of the system tenant
+          the <code>{ADMIN_ROLE}</code> role.
+        </>
+      ),
+    },
+  };
 
   return (
     <Card data-testid="getting-started" data-complete={checklist.complete ? "true" : "false"}>
@@ -272,121 +380,25 @@ export function GettingStarted({ tenant, checklist }: { tenant: TenantView; chec
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-2">
-        <Progress done={checklist.done} total={checklist.total} checking={checklist.checking} />
+        <Progress
+          done={checklist.done}
+          total={checklist.total}
+          checking={checklist.checking}
+          hasOptional={steps.some((s) => !s.counted)}
+        />
         <ol aria-labelledby="getting-started-heading" className="divide-y">
-          <Item
-            id="first-app"
-            state={states.firstApp}
-            title={
-              <Link to="/t/$tenant/clients/new" params={{ tenant: slug }} className={linkClass}>
-                Create your first app
-              </Link>
-            }
-            detail={
-              clients.isSuccess && apps.length > 0
-                ? `${count(apps.length, Boolean(clients.data.next_cursor), "app", "apps")} in this tenant.`
-                : undefined
-            }
-          >
-            Register the application that signs users in with this tenant (a single-page app, web app, native app
-            or service).
-          </Item>
-
-          <Item
-            id="sign-up"
-            state="info"
-            title={
-              <Link to="/t/$tenant/settings" hash="sign-up" params={{ tenant: slug }} className={linkClass}>
-                Choose who can sign up
-              </Link>
-            }
-            detail={`Currently: ${REGISTRATION_LABELS[tenant.settings.registration]}.`}
-          >
-            Decide whether anyone may create an account on the sign-in page, only invited people, or nobody.
-          </Item>
-
-          <Item
-            id="logo"
-            state={states.logo}
-            title={
-              <Link to="/t/$tenant/branding" hash="logo" params={{ tenant: slug }} className={linkClass}>
-                Add your logo and colours
-              </Link>
-            }
-            detail={
-              branding.isSuccess
-                ? branding.data.logo_url
-                  ? "A logo is set."
-                  : branding.data.customized
-                    ? "Colours are customised; no logo yet."
-                    : "No logo yet; the default theme is used."
-                : undefined
-            }
-          >
-            Make the sign-in and consent pages look like your product.
-          </Item>
-
-          <Item
-            id="smtp"
-            state={states.smtp}
-            title={
-              <Link to="/t/$tenant/email/smtp" params={{ tenant: slug }} className={linkClass}>
-                Set up email (SMTP)
-              </Link>
-            }
-            detail={
-              !delivery.isSuccess
-                ? undefined
-                : smtpNow === "tenant"
-                  ? "This tenant uses its own SMTP server."
-                  : smtpNow === "installation"
-                    ? "This tenant uses the installation's SMTP server."
-                    : "No SMTP server configured: verification, recovery and invitation emails can't be sent."
-            }
-          >
-            Needed for email verification, password recovery, invitations and email sign-in codes.
-          </Item>
-
-          <Item
-            id="connection"
-            state={states.connection}
-            title={
-              <Link to="/t/$tenant/connections" params={{ tenant: slug }} className={linkClass}>
-                Add a sign-in connection
-              </Link>
-            }
-            detail={
-              connections.isSuccess && connections.data.items.length > 0
-                ? `${count(enabledConnections.length, false, "connection", "connections")} enabled of ${connections.data.items.length}.`
-                : undefined
-            }
-          >
-            Optional: let users sign in with Google, Microsoft, GitHub, Apple or another OpenID provider.
-          </Item>
-
-          {isSystem && (
+          {steps.map((step) => (
             <Item
-              id="second-admin"
-              state={states.secondAdmin ?? "todo"}
-              title={
-                <Link
-                  to="/t/$tenant/roles/$roleName"
-                  params={{ tenant: slug, roleName: ADMIN_ROLE }}
-                  className={linkClass}
-                >
-                  Add a second administrator
-                </Link>
-              }
-              detail={
-                admins.isSuccess
-                  ? `${count(adminCount, Boolean(admins.data.next_cursor), "administrator", "administrators")}.`
-                  : undefined
-              }
+              key={step.id}
+              id={step.id}
+              state={step.state}
+              counted={step.counted}
+              title={content[step.id].title}
+              detail={content[step.id].detail}
             >
-              So that someone else can still sign in to the console if you lose access. Give a user of the system
-              tenant the <code>{ADMIN_ROLE}</code> role.
+              {content[step.id].body}
             </Item>
-          )}
+          ))}
         </ol>
       </CardContent>
     </Card>

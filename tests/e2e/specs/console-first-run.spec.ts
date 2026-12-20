@@ -1,8 +1,9 @@
 // J1 first run (07.1-17, review section 4): after setup, the used setup link says setup is complete
 // and links to the console; signing in to the console lands on the default tenant's Overview with
 // the getting-started checklist and the admin's email in the header; the Overview's issuer and
-// discovery URL match the published discovery document; the checklist's "Create your first app"
-// turns done once the tenant has an app, "Add your logo and colours" opens the Logo section of
+// discovery URL match the published discovery document (and wrap, fully readable, at 390 px); the
+// progress counts the required steps only and the optional ones show "Optional" (N12, 2026-12-20
+// re-review); the checklist's "Create application" turns done once the tenant has an app, "Add your logo and colours" opens the Logo section of
 // Branding, the SMTP item follows the instance's real SMTP state, and the system tenant lists
 // "Add a second administrator". Every page visited passes the axe audit.
 //
@@ -63,8 +64,11 @@ test('console first run: setup link, overview landing, checklist from real state
     }
     // The second-administrator step belongs to the system tenant only.
     await expect(item(page, 'second-admin')).toHaveCount(0);
-    // The sign-up mode is a choice: shown with its current value, never as a fake "done".
-    await expect(item(page, 'sign-up')).toHaveAttribute('data-state', 'info');
+    // The sign-up mode is a choice: shown with its current value and an "Optional" pill, never as a
+    // fake "done" or a "To do".
+    await expect(item(page, 'sign-up')).toHaveAttribute('data-state', 'optional');
+    await expect(item(page, 'sign-up-state')).toHaveText('Optional');
+    await expect(item(page, 'sign-up')).not.toContainText('To do');
     await expect(item(page, 'sign-up')).toContainText('Currently:');
     await expectNoA11yViolations(page);
   });
@@ -79,6 +83,33 @@ test('console first run: setup link, overview landing, checklist from real state
     expect(((await res.json()) as { issuer?: string }).issuer).toBe(issuer);
     await expect(page.getByRole('button', { name: 'Copy Issuer' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy Discovery URL' })).toBeVisible();
+
+    // At 390 px the URLs wrap inside their field: nothing scrolls sideways, the whole value is
+    // visible and the copy buttons stay on screen.
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [label, value] of [
+      ['Issuer', issuer],
+      ['Discovery URL', discovery],
+    ] as const) {
+      const field = page.getByLabel(label, { exact: true });
+      await field.scrollIntoViewIfNeeded();
+      await expect(field).toBeVisible();
+      await expect(field).toHaveValue(value);
+      const fit = await field.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        right: el.getBoundingClientRect().right,
+      }));
+      expect(fit.scrollWidth, `${label} does not scroll sideways at 390 px`).toBeLessThanOrEqual(fit.clientWidth);
+      expect(fit.scrollHeight, `${label} shows its whole value at 390 px`).toBeLessThanOrEqual(fit.clientHeight + 1);
+      expect(fit.right, `${label} fits the viewport`).toBeLessThanOrEqual(390);
+      const button = page.getByRole('button', { name: `Copy ${label}` });
+      await expect(button).toBeInViewport();
+      expect((await button.boundingBox())?.x ?? 999).toBeLessThan(390);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
   });
 
   await test.step('the SMTP item follows the instance (tenant or installation SMTP, or none)', async () => {
@@ -105,18 +136,30 @@ test('console first run: setup link, overview landing, checklist from real state
     };
     page.on('response', onResponse);
     await page.reload();
-    const progress = page.getByRole('progressbar', { name: /of 4 done/ });
+    // first-app, logo and smtp are the required steps; the sign-up choice and a sign-in connection
+    // are optional and not counted (was "of 4": the connection step said "Optional" but counted).
+    const progress = page.getByRole('progressbar', { name: /of 3 done/ });
     await expect(progress).toBeVisible();
     await expect(item(page, 'smtp')).not.toHaveAttribute('data-state', 'checking');
     page.off('response', onResponse);
     expect(notFound).toEqual([]);
 
-    // first-app, logo, smtp and connection count; the sign-up choice does not.
+    // The count is the number of counted steps shown; the optional ones show "Optional", not "To do".
     const smtpDone = (await item(page, 'smtp').getAttribute('data-state')) === 'done';
+    const counted = page.locator('[data-testid^="checklist-"][data-counted="true"]');
+    const optional = page.locator('[data-testid^="checklist-"][data-counted="false"]');
+    await expect(counted).toHaveCount(3);
+    await expect(optional).toHaveCount(2);
     await expect(progress).toHaveAttribute('aria-valuenow', smtpDone ? '1' : '0');
-    await expect(progress).toHaveAttribute('aria-valuemax', '4');
-    await expect(page.getByTestId('getting-started-progress')).toContainText(`${smtpDone ? 1 : 0} of 4 done`);
-    await expect(item(page, 'sign-up-state')).toHaveText('Your choice');
+    await expect(progress).toHaveAttribute('aria-valuemax', String(await counted.count()));
+    await expect(page.getByTestId('getting-started-progress')).toContainText(
+      `${smtpDone ? 1 : 0} of ${await counted.count()} done`,
+    );
+    await expect(page.getByTestId('getting-started-optional-note')).toHaveText('Optional steps are not counted.');
+    for (const id of ['sign-up', 'connection']) {
+      await expect(item(page, id)).toHaveAttribute('data-counted', 'false');
+      await expect(item(page, `${id}-state`)).toHaveText('Optional');
+    }
     // Getting started is the first section of the Overview while steps are left.
     await expect(page.getByTestId('tenant-overview').getByRole('heading', { level: 2 }).first()).toHaveText(
       'Getting started',
@@ -124,17 +167,18 @@ test('console first run: setup link, overview landing, checklist from real state
     await expect(page.getByTestId('overview-stats')).toHaveCount(0);
   });
 
-  await test.step('"Create your first app" turns done once the tenant has an app', async () => {
+  await test.step('"Create application" turns done once the tenant has an app', async () => {
     await expect(page.getByRole('heading', { level: 1, name: `E2E ${slug}` })).toBeVisible();
     const firstApp = item(page, 'first-app');
     await expect(firstApp).toHaveAttribute('data-state', 'todo');
     await expect(item(page, 'first-app-state')).toHaveText('To do');
     const before = Number(await page.getByRole('progressbar').getAttribute('aria-valuenow'));
-    await expect(firstApp.getByRole('link', { name: 'Create your first app' })).toHaveAttribute(
+    // 'Create application' (was 'Create your first app'): create entry actions read "Create <noun>".
+    await expect(firstApp.getByRole('link', { name: 'Create application' })).toHaveAttribute(
       'href',
       `/console/t/${slug}/clients/new`,
     );
-    await expect(item(page, 'connection')).toHaveAttribute('data-state', 'todo');
+    await expect(item(page, 'connection')).toHaveAttribute('data-state', 'optional');
     await expectNoA11yViolations(page);
 
     await createClient(

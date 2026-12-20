@@ -108,23 +108,24 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     );
     await expectNoA11yViolations(page);
 
-    // The slug is filled in from the display name (accents folded, spaces to '-').
+    // The slug ("URL name": outcome-first label, the spec term in the help) is filled in from the
+    // display name (accents folded, spaces to '-').
     await page.getByLabel('Display name').fill('Ünïcödé Straße');
-    await expect(page.getByLabel('Slug')).toHaveValue('unicode-strasse');
+    await expect(page.getByLabel('URL name')).toHaveValue('unicode-strasse');
     await page.getByLabel('Display name').fill(`Console ${slug}`);
-    await expect(page.getByLabel('Slug')).toHaveValue(`console-${slug}`);
+    await expect(page.getByLabel('URL name')).toHaveValue(`console-${slug}`);
 
     // One character is below the slug rule (2-63 of a-z, 0-9, '-'): refused before any request.
     // Editing the slug stops the name from overwriting it.
-    await page.getByLabel('Slug').fill('a');
+    await page.getByLabel('URL name').fill('a');
     await page.getByLabel('Display name').fill(`Console ${slug}`);
-    await expect(page.getByLabel('Slug')).toHaveValue('a');
+    await expect(page.getByLabel('URL name')).toHaveValue('a');
     await page.getByTestId('create-tenant').click();
     await expect(page.getByText('The tenant was not created. Fix the errors below.')).toBeVisible();
-    await expect(page.getByLabel('Slug')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByLabel('URL name')).toHaveAttribute('aria-invalid', 'true');
     await expectNoA11yViolations(page);
 
-    await page.getByLabel('Slug').fill(slug);
+    await page.getByLabel('URL name').fill(slug);
     await page.getByLabel('Sign-up').selectOption('invite_only');
     await page.getByTestId('create-tenant').click();
 
@@ -138,7 +139,8 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     );
     await expect(created.getByRole('button', { name: 'Copy Issuer' })).toBeVisible();
     await expect(created.getByRole('button', { name: 'Copy Discovery URL' })).toBeVisible();
-    await expect(created.getByRole('link', { name: 'Create your first app' })).toHaveAttribute(
+    // 'Create application': create entry actions read "Create <noun>" (2026-12-20 re-review).
+    await expect(created.getByRole('link', { name: 'Create application' })).toHaveAttribute(
       'href',
       `/console/t/${slug}/clients/new`,
     );
@@ -220,6 +222,10 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     await expect(page.getByTestId('tenant-undeletable')).toBeVisible();
     await expect(page.getByTestId('tenant-undeletable')).toContainText('Not deletable');
     await expect(page.getByRole('heading', { level: 1, name: 'Tenant settings' })).toBeVisible();
+    // The slug is labelled "URL name" (the spec term in the help), not "Slug".
+    await expect(page.getByRole('term').filter({ hasText: 'URL name' })).toBeVisible();
+    await expect(page.getByRole('term').filter({ hasText: /^Slug$/ })).toHaveCount(0);
+    await expect(page.getByTestId('tenant-slug')).toHaveText('default');
     await expect(page.getByTestId('danger-zone')).toHaveCount(0);
   });
 

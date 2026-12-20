@@ -16,9 +16,6 @@ import { appKind } from "@/lib/app-kind";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { OneTimeSecret } from "@/components/WebhookForm";
 
-const linkClass =
-  "text-sm underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
-
 // One object for the page's lifetime: the form's unsaved-changes baseline compares against it.
 const INITIAL = newClientValues("web");
 
@@ -100,11 +97,11 @@ function NewClientPage() {
             <Link
               to="/t/$tenant/clients/$clientId"
               params={{ tenant, clientId: created.client_id }}
-              className={linkClass}
+              className="link text-sm"
             >
               Open {created.name}
             </Link>
-            <Link to="/t/$tenant/clients" params={{ tenant }} className={linkClass}>
+            <Link to="/t/$tenant/clients" params={{ tenant }} className="link text-sm">
               Back to applications
             </Link>
           </div>

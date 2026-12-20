@@ -18,9 +18,6 @@ import { Checkbox, TextField, fieldErrors } from "@/components/form";
 import { OneTimeSecret } from "@/components/WebhookForm";
 import { SYSTEM_TENANT, useTenant } from "@/lib/tenant";
 
-const linkClass =
-  "text-sm underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
-
 type Preset = "full" | "read" | "custom";
 
 const PRESETS: readonly { id: Preset; title: string; description: string; scopes: readonly string[] }[] = [
@@ -171,7 +168,7 @@ function CreateApiClient() {
           )}
           <TokenRequest clientId={created.client_id} scopes={created.scopes} />
           <div className="flex gap-4">
-            <Link to="/t/$tenant/api-clients" params={{ tenant: SYSTEM_TENANT }} className={linkClass}>
+            <Link to="/t/$tenant/api-clients" params={{ tenant: SYSTEM_TENANT }} className="link text-sm">
               Back to Admin API access
             </Link>
           </div>
@@ -179,8 +176,9 @@ function CreateApiClient() {
       ) : (
         <form onSubmit={submit} noValidate className="max-w-3xl space-y-5" data-testid="api-client-form">
           <p className="text-muted-foreground text-sm">
-            The client is confidential and gets tokens with the <code>client_credentials</code> grant and its secret
-            (HTTP Basic). It has no redirect URIs and cannot sign users in.
+            The client is confidential: it gets tokens with the <code>client_credentials</code> grant and sends its
+            secret in the Authorization header (<code>client_secret_basic</code>). It has no redirect URIs and cannot
+            sign users in.
           </p>
           <TextField
             label="Name"

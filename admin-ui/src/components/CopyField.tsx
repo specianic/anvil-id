@@ -7,8 +7,13 @@
 // The button copies with navigator.clipboard; when the clipboard is unavailable (insecure context,
 // denied permission) it selects the text so the admin can copy it by hand, and says so. The outcome is
 // announced through a polite live region.
+//
+// A `mono` value (URLs, ids, keys) wraps instead of scrolling sideways, so the whole value is
+// readable on a 390 px phone and the copy button stays visible: it is a read-only textarea that
+// breaks anywhere (`break-all`) and grows with its content (`field-sizing: content`; browsers
+// without it get the height set from script through the CSSOM, which the console CSP allows).
 import { Check, Copy } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { controlClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -30,7 +35,7 @@ const STATUS_TEXT: Record<CopyStatus, string> = {
 
 export function CopyField({ label, value, mono }: CopyFieldProps) {
   const id = useId();
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [status, setStatus] = useState<CopyStatus>("idle");
 
   // "Copied" fades after a few seconds; the select-all hint stays until the next attempt.
@@ -39,6 +44,20 @@ export function CopyField({ label, value, mono }: CopyFieldProps) {
     const timer = window.setTimeout(() => setStatus("idle"), 3000);
     return () => window.clearTimeout(timer);
   }, [status]);
+
+  // Height fallback for browsers without field-sizing: fit the wrapped value.
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!mono || !el || typeof CSS === "undefined" || CSS.supports("field-sizing", "content")) return;
+    const fit = () => {
+      el.style.setProperty("height", "auto");
+      el.style.setProperty("height", `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [mono, value]);
 
   const selectAll = () => {
     input.current?.focus();
@@ -65,15 +84,31 @@ export function CopyField({ label, value, mono }: CopyFieldProps) {
         {label}
       </label>
       <div className="flex gap-2">
-        <input
-          ref={input}
-          id={id}
-          readOnly
-          value={value}
-          onFocus={(e) => e.currentTarget.select()}
-          className={cn(controlClass, "bg-muted min-w-0 flex-1", mono && "font-mono")}
-        />
-        <Button type="button" variant="outline" onClick={() => void copy()} aria-label={`Copy ${label}`}>
+        {mono ? (
+          <textarea
+            ref={input}
+            id={id}
+            readOnly
+            rows={1}
+            value={value}
+            spellCheck={false}
+            onFocus={(e) => e.currentTarget.select()}
+            className={cn(
+              controlClass,
+              "bg-muted min-w-0 flex-1 resize-none overflow-hidden font-mono break-all [field-sizing:content]",
+            )}
+          />
+        ) : (
+          <input
+            ref={input}
+            id={id}
+            readOnly
+            value={value}
+            onFocus={(e) => e.currentTarget.select()}
+            className={cn(controlClass, "bg-muted min-w-0 flex-1")}
+          />
+        )}
+        <Button type="button" variant="outline" className="shrink-0 self-start" onClick={() => void copy()} aria-label={`Copy ${label}`}>
           {status === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
           Copy
         </Button>
