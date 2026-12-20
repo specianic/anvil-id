@@ -3,9 +3,12 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useMemo } from "react";
 import { api, unwrap } from "@/api/client";
-import { useTenant } from "@/lib/tenant";
+import { labelFor, useTenant } from "@/lib/tenant";
 import { ConnectionStatusBadges, type ConnectionView, KIND_LABELS } from "@/components/ConnectionForm";
-import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { DataTable, type DataTableFeatures, type RowLink, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -62,7 +65,7 @@ function columnsFor(tenant: string, orgNames: OrgNames) {
     cell: (info) => <code className="text-xs">{info.getValue()}</code>,
   }),
   col.accessor("kind", {
-    header: "Kind",
+    header: "Provider",
     cell: (info) => <Badge variant="secondary">{KIND_LABELS[info.getValue()]}</Badge>,
   }),
   col.accessor("enabled", {
@@ -76,12 +79,38 @@ function columnsFor(tenant: string, orgNames: OrgNames) {
       info.row.original.kind === "saml" ? (
         <span className="text-muted-foreground">None (SAML)</span>
       ) : info.getValue() ? (
-        <Badge variant="secondary">Configured</Badge>
+        <StatusBadge tone="success">Configured</StatusBadge>
       ) : (
-        <Badge variant="outline">Not set</Badge>
+        <StatusBadge tone="warning">Not set</StatusBadge>
       ),
   }),
   ]);
+}
+
+/** A row opens the connection, or for an organization's connection that organization's SSO page. */
+function rowLinkFor(tenant: string) {
+  return (c: ConnectionView): RowLink =>
+    c.organization
+      ? {
+          to: "/t/$tenant/organizations/$orgId/connections",
+          params: { tenant, orgId: c.organization },
+          label: `Open the organization of ${c.display_name}`,
+        }
+      : {
+          to: "/t/$tenant/connections/$connectionId",
+          params: { tenant, connectionId: c.id },
+          label: `Open connection ${c.display_name}`,
+        };
+}
+
+function NewConnectionButton({ tenant, testId = "new-connection" }: { tenant: string; testId?: string }) {
+  return (
+    <Button asChild size="sm">
+      <Link to="/t/$tenant/connections/new" params={{ tenant }} data-testid={testId}>
+        New connection
+      </Link>
+    </Button>
+  );
 }
 
 function ConnectionsPage() {
@@ -125,22 +154,18 @@ function ConnectionsPage() {
   const columns = useMemo(() => columnsFor(tenant, orgNames ?? new Map()), [tenant, orgNames]);
 
   return (
-    <section aria-labelledby="connections-heading" className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 id="connections-heading" className="text-xl font-semibold">
-          Social &amp; enterprise login
-        </h1>
-        <Button asChild size="sm">
-          <Link to="/t/$tenant/connections/new" params={{ tenant }} data-testid="new-connection">
-            New connection
-          </Link>
-        </Button>
-      </div>
-      <p className="text-muted-foreground text-sm">
-        Upstream identity providers users can sign in with (Google, Apple, Microsoft, GitHub, OpenID Connect, OAuth2).
-        Connections of an organization (OpenID Connect, SAML) are listed with their organization and are managed on
-        the organization's page.
-      </p>
+    <section className="space-y-4">
+      <PageHeader
+        title={labelFor("/t/$tenant/connections", tenant)}
+        tenant={tenant}
+        description={
+          <>
+            Let users sign in with Google, Apple, Microsoft, GitHub or any OpenID Connect or OAuth2 provider. A
+            customer's own SSO (OpenID Connect, SAML) is set up under its organization and listed here read-only.
+          </>
+        }
+        actions={<NewConnectionButton tenant={tenant} />}
+      />
       <DataTable
         caption="Connections"
         columns={columns}
@@ -149,9 +174,19 @@ function ConnectionsPage() {
         isPending={query.isPending}
         isFetching={query.isFetching}
         error={query.error}
-        emptyMessage="No connections configured yet."
+        empty={
+          <EmptyState
+            title="No social or enterprise login yet."
+            action={<NewConnectionButton tenant={tenant} testId="connections-empty-new" />}
+            testId="connections-empty"
+          >
+            Add a provider so users can sign in with an account they already have, instead of creating a password.
+          </EmptyState>
+        }
         pager={pager}
         nextCursor={null}
+        rowLink={rowLinkFor(tenant)}
+        itemNoun="connections"
       />
     </section>
   );

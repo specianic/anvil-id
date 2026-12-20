@@ -15,7 +15,10 @@ import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { type Choice, ChoiceCardGroup } from "@/components/ChoiceCard";
 import { CopyField } from "@/components/CopyField";
+import { FormActions } from "@/components/FormActions";
+import { StatusBadge } from "@/components/StatusBadge";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import {
   CheckboxField,
@@ -67,6 +70,89 @@ export const KIND_DESCRIPTIONS: Record<ConnectionKind, string> = {
 
 /** The kinds this form can create. SAML connections get their own form with organizations. */
 export const KINDS = (Object.keys(KIND_LABELS) as ConnectionKind[]).filter((k) => k !== "saml");
+
+/** What an admin has to get from the provider before the form can be completed, per kind. */
+export const KIND_NEEDS: Record<ConnectionKind, readonly string[]> = {
+  google: [
+    "An OAuth client of type \"Web application\" in the Google Cloud console (APIs & Services → Credentials).",
+    "Its client ID and client secret.",
+    "Optional: the Google Workspace domains allowed to sign in.",
+  ],
+  apple: [
+    "A Services ID (it is the client ID) with Sign in with Apple enabled.",
+    "Your Apple Developer team ID and the key ID of a Sign in with Apple key.",
+    "The key's .p8 file.",
+  ],
+  microsoft: [
+    "An app registration in Microsoft Entra ID (platform: Web).",
+    "Its application (client) ID and a client secret.",
+    "Which accounts may sign in: any, work or school only, personal only, or one directory.",
+  ],
+  github: [
+    "An OAuth app in GitHub (Settings → Developer settings → OAuth Apps).",
+    "Its client ID and a client secret.",
+    "For GitHub Enterprise Server: the server's API base URL.",
+  ],
+  oidc: [
+    "The provider's issuer URL (its discovery document is read at sign-in).",
+    "A client ID and client secret registered at the provider.",
+  ],
+  oauth2: [
+    "The provider's authorization, token and profile endpoint URLs.",
+    "A client ID and client secret registered at the provider.",
+    "Where the profile response carries the user ID, email and name.",
+  ],
+  saml: ["The identity provider's metadata (entity ID, sign-in URL and signing certificate)."],
+};
+
+/**
+ * The provider picker of a new connection: the shared choice cards (ChoiceCardGroup, the same as
+ * the app-type picker). `value` is null until a provider is chosen.
+ */
+export function ConnectionKindPicker({
+  value,
+  onChange,
+  kinds = KINDS,
+}: {
+  value: ConnectionKind | null;
+  onChange: (kind: ConnectionKind) => void;
+  kinds?: readonly ConnectionKind[];
+}) {
+  const choices: Choice<ConnectionKind | "">[] = kinds.map((kind) => ({
+    value: kind,
+    title: KIND_LABELS[kind],
+    description: KIND_DESCRIPTIONS[kind],
+    testId: `connection-kind-${kind}`,
+  }));
+  return (
+    <ChoiceCardGroup<ConnectionKind | "">
+      legend="Provider"
+      name="kind"
+      choices={choices}
+      value={value ?? ""}
+      onChange={(next) => {
+        if (next !== "") onChange(next);
+      }}
+      testId="connection-kind-picker"
+    />
+  );
+}
+
+/** The "What you'll need" list of a provider kind. */
+export function ConnectionNeeds({ kind }: { kind: ConnectionKind }) {
+  return (
+    <section aria-labelledby="connection-needs-heading" className="bg-muted/40 space-y-2 rounded-md border p-4" data-testid="connection-needs">
+      <h2 id="connection-needs-heading" className="text-base font-semibold">
+        What you'll need from {KIND_LABELS[kind].replace(/ \(experimental\)$/, "")}
+      </h2>
+      <ul className="list-disc space-y-1 pl-5 text-sm">
+        {KIND_NEEDS[kind].map((need) => (
+          <li key={need}>{need}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 /** The kinds an organization's (enterprise) connection can have; SAML uses SamlConnectionForm. */
 export const ORG_KINDS = ["oidc", "saml"] as const satisfies readonly ConnectionKind[];
@@ -195,21 +281,21 @@ export function ConnectionStatusBadges({ connection }: { connection: ConnectionV
   return (
     <span className="inline-flex flex-wrap items-center gap-1" data-testid="connection-status-badges">
       {connection.enabled ? (
-        <Badge>
+        <StatusBadge tone="success">
           <CircleCheck aria-hidden="true" />
           Enabled
-        </Badge>
+        </StatusBadge>
       ) : (
-        <Badge variant="outline">
+        <StatusBadge tone="neutral">
           <CircleOff aria-hidden="true" />
           Disabled
-        </Badge>
+        </StatusBadge>
       )}
       {isIncomplete(connection) && (
-        <Badge variant="outline" title="No client secret: the connection cannot be enabled yet.">
+        <StatusBadge tone="warning" title="No client secret: the connection cannot be enabled yet.">
           <CircleDashed aria-hidden="true" />
           Incomplete
-        </Badge>
+        </StatusBadge>
       )}
     </span>
   );
@@ -519,20 +605,22 @@ interface ConnectionFormProps {
    * `false` and send the PATCH body with `updateBody(values, false)`.
    */
   showEnabled?: boolean;
+  /** Where Cancel goes (a route) or what it does; no Cancel without it. */
+  cancel?: { to: string; params?: Record<string, string> } | { onClick: () => void };
 }
 
-/** The redirect URI the connection will get, shown before saving (create mode). */
+/** The callback URL the connection will get, shown first (create mode): it is registered at the provider. */
 function RedirectUriPreview({ slug, providerName }: { slug: string; providerName: string }) {
   const view = useTenantView(useTenant());
   const issuer = view.data?.issuer;
   if (!issuer) return null;
   return (
     <div className="space-y-1" data-testid="connection-redirect-uri-preview">
-      <CopyField label="Redirect URI" value={slug.trim() ? redirectUriFor(issuer, slug.trim()) : ""} mono />
+      <CopyField label="Callback URL" value={slug.trim() ? redirectUriFor(issuer, slug.trim()) : ""} mono />
       <p className="text-muted-foreground text-sm">
         {slug.trim()
-          ? `Register this callback URL at ${providerName} (authorized redirect URI / callback URL), then enable the connection.`
-          : "Enter a slug to see the redirect URI to register at the provider."}
+          ? `Register this callback URL at ${providerName} (it may be called "authorized redirect URI"). It follows the slug below.`
+          : "Enter a slug below to see the callback URL to register at the provider."}
       </p>
     </div>
   );
@@ -547,6 +635,7 @@ export function ConnectionForm({
   onSubmit,
   status,
   showEnabled = true,
+  cancel,
 }: ConnectionFormProps) {
   const form = useFormState<ConnectionFormValues>(initial);
   const { values, setValues } = form;
@@ -626,6 +715,8 @@ export function ConnectionForm({
       )}
       {otherError ? <ProblemAlert error={otherError} /> : null}
 
+      {mode === "create" && <RedirectUriPreview slug={values.slug} providerName={KIND_LABELS[kind]} />}
+
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <legend className="mb-2 text-base font-semibold">Connection</legend>
         <TextField
@@ -647,8 +738,8 @@ export function ConnectionForm({
           disabled={mode === "edit"}
           hint={
             mode === "edit"
-              ? "The slug cannot change; it is part of the redirect URI."
-              : "Filled from the display name. Lowercase letters, digits and '-'. Part of the redirect URI; cannot change later."
+              ? "The slug cannot change; it is part of the callback URL."
+              : "Filled from the display name. Lowercase letters, digits and '-'. Part of the callback URL; cannot change later."
           }
           value={values.slug}
           onChange={(e) => {
@@ -714,10 +805,11 @@ export function ConnectionForm({
               errors={errors["config.token_endpoint"]}
             />
             <TextField
-              label="Profile (userinfo) endpoint"
+              label="Profile endpoint"
               name="userinfo_endpoint"
               type="url"
               required
+              hint="Returns the signed-in user's profile (the UserInfo endpoint)."
               value={values.userinfo_endpoint}
               onChange={(e) => set("userinfo_endpoint", e.target.value)}
               errors={errors["config.userinfo_endpoint"]}
@@ -752,11 +844,11 @@ export function ConnectionForm({
         {kind === "google" && (
           <div className="sm:col-span-2">
             <TextareaField
-              label="Hosted domains"
+              label="Allowed Workspace domains"
               name="hosted_domains"
               rows={2}
               optional
-              hint="Google Workspace domains allowed to sign in, one per line. Empty allows any Google account."
+              hint="Google Workspace domains allowed to sign in (hosted domain, hd), one per line. Empty allows any Google account."
               value={values.hosted_domains}
               onChange={(e) => set("hosted_domains", e.target.value)}
               errors={errors["config.hosted_domains"]}
@@ -767,20 +859,20 @@ export function ConnectionForm({
         {kind === "microsoft" && (
           <>
             <TextField
-              label="Microsoft tenant"
+              label="Which accounts can sign in"
               name="microsoft_tenant"
               optional
-              hint="common (default), organizations, consumers or a directory (tenant) id."
+              hint="The Microsoft tenant: common (any account, default), organizations (work or school), consumers (personal) or one directory (tenant) id."
               value={values.microsoft_tenant}
               onChange={(e) => set("microsoft_tenant", e.target.value)}
               errors={errors["config.microsoft_tenant"]}
             />
             <TextareaField
-              label="Allowed tenant ids"
+              label="Only these directories"
               name="allowed_tenants"
               rows={2}
               optional
-              hint="Directory ids (tid) accepted at sign-in, one per line. Empty accepts any."
+              hint="Directory (tenant) ids, the tid claim, accepted at sign-in, one per line. Empty accepts any."
               value={values.allowed_tenants}
               onChange={(e) => set("allowed_tenants", e.target.value)}
               errors={errors["config.allowed_tenants"]}
@@ -848,18 +940,18 @@ export function ConnectionForm({
 
         {(kind === "oidc" || kind === "oauth2") && (
           <CheckboxField
-            label="Use PKCE"
+            label="Protect the sign-in with a code challenge"
             name="use_pkce"
-            hint="Turn off only for providers that reject code_challenge."
+            hint="PKCE (RFC 7636). Turn off only for providers that reject code_challenge."
             checked={values.use_pkce}
             onChange={(e) => set("use_pkce", e.target.checked)}
           />
         )}
         {kind === "oidc" && (
           <CheckboxField
-            label="Fetch UserInfo"
+            label="Load extra profile details"
             name="fetch_userinfo"
-            hint="Also call the UserInfo endpoint after the ID token was validated."
+            hint="Also calls the provider's UserInfo endpoint after the ID token was validated."
             checked={values.fetch_userinfo}
             onChange={(e) => set("fetch_userinfo", e.target.checked)}
           />
@@ -868,12 +960,14 @@ export function ConnectionForm({
 
       {kind === "oauth2" && (
         <fieldset className="grid gap-4 sm:grid-cols-2">
-          <legend className="mb-2 text-base font-semibold">Claim mapping</legend>
+          <legend className="mb-2 text-base font-semibold">Where the profile keeps the user's details</legend>
           <p className="text-muted-foreground text-sm sm:col-span-2">
-            JSON pointers into the profile response, for example <code>/id</code> or <code>/data/email</code>.
+            JSON pointers (claim mapping) into the profile response, for example <code>/id</code> or{" "}
+            <code>/data/email</code>.
           </p>
           <TextField
-            label="Subject"
+            label="User ID"
+            hint="A stable, unique id of the user (the subject)."
             name="mapping_subject"
             required
             value={values.mapping_subject}
@@ -908,12 +1002,12 @@ export function ConnectionForm({
       )}
 
       <fieldset className="grid gap-4 sm:grid-cols-2">
-        <legend className="mb-2 text-base font-semibold">Email trust</legend>
+        <legend className="mb-2 text-base font-semibold">Account linking</legend>
         <div className="sm:col-span-2 space-y-3">
           <CheckboxField
-            label="Trust the provider's verified email"
+            label="Link to an existing account with the same verified email"
             name="trust_email_verified"
-            hint="A trusted, verified email can link to an existing account with the same verified email (if automatic linking is on)."
+            hint="Trusts the provider's email_verified claim, so a verified email can link to an existing account with that email (if automatic linking is on)."
             checked={values.trust_email_verified}
             onChange={(e) => set("trust_email_verified", e.target.checked)}
             errors={errors.trust_email_verified}
@@ -955,12 +1049,13 @@ export function ConnectionForm({
         </fieldset>
       )}
 
-      {mode === "create" && <RedirectUriPreview slug={values.slug} providerName={KIND_LABELS[kind]} />}
-
-      <Button type="submit" disabled={pending} data-testid="connection-submit">
-        {pending ? "Saving…" : submitLabel}
-      </Button>
-      {status !== undefined && <StatusMessage message={status} />}
+      <FormActions
+        submitLabel={submitLabel}
+        pending={pending}
+        cancel={cancel}
+        status={status !== undefined ? { message: status } : undefined}
+        testId="connection-submit"
+      />
     </form>
   );
 }

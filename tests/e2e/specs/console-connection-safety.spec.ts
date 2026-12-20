@@ -1,6 +1,6 @@
 // Upstream connection safety in the console (07.1-09, C-H6, C-M11, C-M12): a new connection is
 // saved disabled, so an incomplete one never puts a "Continue with ..." button on the sign-in page;
-// the redirect URI ({issuer}/ui/login/upstream/{slug}/callback) is shown before saving and equals the
+// the callback URL ({issuer}/ui/login/upstream/{slug}/callback) is shown before saving and equals the
 // saved connection's URI; the slug follows the display name until edited; enabling a connection
 // without its client secret shows the server's refusal; leaving the dirty form asks first.
 //
@@ -67,12 +67,15 @@ test('console: connections start disabled, show the redirect URI first and refus
     const form = page.getByTestId('connection-form');
     await expect(form.getByLabel('Enabled', { exact: true })).not.toBeChecked();
     await expect(form.getByText('Turn on after you registered the redirect URI at the provider.')).toBeVisible();
-    await expect(form.getByLabel('Redirect URI', { exact: true })).toHaveValue(expectedUri);
+    await expect(form.getByLabel('Callback URL', { exact: true })).toHaveValue(expectedUri);
     await expectNoA11yViolations(page);
   });
 
   await test.step('leaving the dirty form asks first', async () => {
-    await page.getByRole('link', { name: '← Connections' }).click();
+    await page
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .getByRole('link', { name: 'Social & enterprise login' })
+      .click();
     const dialog = leaveDialog(page);
     await expect(dialog).toBeVisible();
     await expectNoA11yViolations(page);

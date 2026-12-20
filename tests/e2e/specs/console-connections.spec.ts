@@ -5,7 +5,10 @@
 // the secret, removes it (status "Not set"), sets it again and deletes the connection. The secret
 // is write-only: it never appears on a console page nor in any admin API response the console
 // receives. The secret card is the shared SecretRotation component (06-29), the same one the org
-// connections panel uses. Every console page visited passes the axe WCAG 2.2 AA audit.
+// connections panel uses. The empty list shows its empty state; the new-connection page is guided
+// (intro, enterprise SSO card, provider choice cards, "What you'll need", the callback URL before the
+// fields) and deletion goes through the Danger zone (type the slug). Every console page visited
+// passes the axe WCAG 2.2 AA audit.
 //
 // Runs in a fresh tenant of its own (deleted afterwards), signed in as a console administrator
 // created with createConsoleAdmin. No provider is contacted: a connection is only configuration
@@ -63,17 +66,38 @@ test('admin console: create, edit, rotate and delete a connection', async ({ pag
     await openTenantPage(page, tenantSlug, 'connections');
     await expect(page).toHaveURL((url) => url.pathname === base);
     await expect(page.getByRole('heading', { level: 1, name: 'Social & enterprise login' })).toBeVisible();
-    await expect(page.getByRole('table')).toHaveAttribute('aria-busy', 'false');
+    // A fresh tenant has none: the empty state, not an empty table.
+    await expect(page.getByTestId('connections-empty')).toBeVisible();
+    await expect(page.getByRole('table')).toHaveCount(0);
     await expectNoA11yViolations(page);
   });
 
   await test.step('create a Google connection with a secret', async () => {
     await page.getByTestId('new-connection').click();
     await expect(page.getByRole('heading', { level: 1, name: 'New connection' })).toBeVisible();
-    await expect(page.getByTestId('connection-kind-picker')).toBeVisible();
+    const sso = page.getByTestId('connection-enterprise-sso');
+    await expect(sso).toContainText('Enterprise SSO for one customer?');
+    await expect(sso.getByRole('link', { name: 'Organizations → SSO' })).toHaveAttribute(
+      'href',
+      `/console/t/${tenantSlug}/organizations`,
+    );
+    const picker = page.getByTestId('connection-kind-picker');
+    await expect(picker).toBeVisible();
+    await expect(picker.getByRole('radio')).toHaveCount(6);
+    await expect(page.getByTestId('connection-needs')).toHaveCount(0);
     await page.getByTestId('connection-kind-google').check();
+    await expect(picker.getByRole('radio', { name: 'Google' })).toBeChecked();
+    await expect(page.getByTestId('connection-needs')).toContainText('client ID and client secret');
     const form = page.getByTestId('connection-form');
     await expect(form).toBeVisible();
+    // The callback URL comes before the fields and already follows the preset slug.
+    const order = await form
+      .locator('[data-testid="connection-redirect-uri-preview"], fieldset')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid') ?? el.tagName.toLowerCase()));
+    expect(order[0]).toBe('connection-redirect-uri-preview');
+    await expect(form.getByLabel('Callback URL', { exact: true })).toHaveValue(
+      `${tenantIssuer(tenantSlug)}/ui/login/upstream/google/callback`,
+    );
     await expectNoA11yViolations(page);
 
     await form.getByLabel('Display name').fill(displayName);
@@ -154,26 +178,32 @@ test('admin console: create, edit, rotate and delete a connection', async ({ pag
   });
 
   await test.step('the list shows the renamed connection with a configured secret', async () => {
-    await page.getByRole('link', { name: '← Connections' }).click();
+    await page
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .getByRole('link', { name: 'Social & enterprise login' })
+      .click();
     await expect(page).toHaveURL((url) => url.pathname === base);
-    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: renamed }) });
+    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: renamed, exact: true }) });
     await expect(row).toBeVisible();
     await expect(row).toContainText(slug);
     await expect(row).toContainText('Configured');
     await expectSecretsHidden();
-    await row.getByRole('link', { name: renamed }).click();
+    await row.getByRole('link', { name: renamed, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: renamed })).toBeVisible();
   });
 
-  await test.step('delete the connection', async () => {
-    await page.getByTestId('delete-connection').click();
+  await test.step('delete the connection from the Danger zone by typing its slug', async () => {
+    await page.getByTestId('danger-zone').getByRole('button', { name: 'Delete connection' }).click();
     const dialog = page.getByRole('alertdialog', { name: 'Delete this connection?' });
     await expect(dialog).toBeVisible();
     await expectNoA11yViolations(page);
-    await dialog.getByRole('button', { name: 'Delete connection' }).click();
+    const confirm = dialog.getByRole('button', { name: 'Delete connection' });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByTestId('danger-zone-confirm-input').fill(slug);
+    await confirm.click();
     await expect(page).toHaveURL((url) => url.pathname === base);
-    await expect(page.getByRole('table')).toHaveAttribute('aria-busy', 'false');
-    await expect(page.getByRole('link', { name: renamed })).toHaveCount(0);
+    await expect(page.getByTestId('connections-empty')).toBeVisible();
+    await expect(page.getByRole('link', { name: renamed, exact: true })).toHaveCount(0);
     expect((await listConnections(tok, tenantSlug)).some((c) => c.slug === slug)).toBe(false);
   });
 

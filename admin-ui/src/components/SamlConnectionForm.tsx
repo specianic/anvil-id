@@ -19,7 +19,8 @@ import {
   TextareaField,
   fieldErrors,
 } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
+import { FormActions } from "@/components/FormActions";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { useFormState } from "@/lib/formState";
@@ -53,9 +54,9 @@ export const SAML_DISABLED_NOTE =
 
 export function ExperimentalBadge() {
   return (
-    <Badge variant="outline" data-testid="saml-experimental">
-      Experimental
-    </Badge>
+    <span className="inline-flex" data-testid="saml-experimental">
+      <StatusBadge tone="warning">Experimental</StatusBadge>
+    </span>
   );
 }
 
@@ -729,9 +730,9 @@ export function SamlConnectionForm({
           ))}
           <div className="sm:col-span-2">
             <CheckboxField
-              label="Trust the IdP's email"
+              label="Link to an existing account with the same verified email"
               name="trust_email_verified"
-              hint="A trusted email can link to an existing account with the same verified email (if automatic linking is on)."
+              hint="Trusts the email in the IdP's assertion, so it can link to an existing account with that verified email (if automatic linking is on)."
               checked={values.trust_email_verified}
               onChange={(e) => set("trust_email_verified", e.target.checked)}
               errors={errors.trust_email_verified}
@@ -750,10 +751,12 @@ export function SamlConnectionForm({
           </div>
         </fieldset>
 
-        <Button type="submit" disabled={pending} data-testid="saml-submit">
-          {pending ? "Saving…" : submitLabel}
-        </Button>
-        {status !== undefined && <StatusMessage message={status} />}
+        <FormActions
+          submitLabel={submitLabel}
+          pending={pending}
+          status={status !== undefined ? { message: status } : undefined}
+          testId="saml-submit"
+        />
       </form>
     </div>
   );

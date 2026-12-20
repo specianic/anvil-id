@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, CircleOff, CirclePower } from "lucide-react";
 import { useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
-import { useTenant, useTenantView } from "@/lib/tenant";
+import { labelFor, useTenant, useTenantView } from "@/lib/tenant";
 import {
   ConnectionForm,
   type ConnectionFormValues,
@@ -17,7 +17,8 @@ import {
   updateBody,
   valuesFromConnection,
 } from "@/components/ConnectionForm";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DangerZone } from "@/components/DangerZone";
+import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { StatusMessage } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
@@ -38,21 +39,21 @@ function RedirectUri({ connection }: { connection: ConnectionView }) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(connection.redirect_uri);
-      setStatus("Redirect URI copied.");
+      setStatus("Callback URL copied.");
     } catch {
-      setStatus("Copying failed; select the URI and copy it manually.");
+      setStatus("Copying failed; select the URL and copy it manually.");
     }
   };
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Redirect URI</h2>
+          <h2>Callback URL</h2>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-muted-foreground text-sm">
-          Register this callback URL at {KIND_LABELS[connection.kind]} (authorized redirect URI / callback URL).
+          Register this callback URL at {KIND_LABELS[connection.kind]} (it may be called "authorized redirect URI").
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <code className="bg-muted rounded px-2 py-1 text-sm break-all" data-testid="connection-redirect-uri">
@@ -67,7 +68,7 @@ function RedirectUri({ connection }: { connection: ConnectionView }) {
           <p role="alert" className="text-destructive flex items-start gap-2 text-sm" data-testid="redirect-uri-mismatch">
             <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             <span>
-              This differs from the redirect URI shown before saving ({expected}). Register the URI above at the
+              This differs from the callback URL shown before saving ({expected}). Register the URL above at the
               provider, and check the tenant's issuer settings.
             </span>
           </p>
@@ -248,11 +249,10 @@ function ConnectionSecret({ connection }: { connection: ConnectionView }) {
   );
 }
 
-function DangerZone({ connection }: { connection: ConnectionView }) {
+function DeleteConnection({ connection }: { connection: ConnectionView }) {
   const tenant = useTenant();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [confirm, setConfirm] = useState(false);
   const remove = useMutation({
     mutationFn: async () => {
       await api.DELETE("/api/admin/v1/tenants/{slug}/connections/{id}", {
@@ -260,43 +260,26 @@ function DangerZone({ connection }: { connection: ConnectionView }) {
       });
     },
     onSuccess: async () => {
-      setConfirm(false);
       queryClient.removeQueries({ queryKey: queryKey(tenant, connection.id) });
       await queryClient.invalidateQueries({ queryKey: ["connections"] });
       await navigate({ to: "/t/$tenant/connections", params: { tenant } });
     },
   });
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>Removal</h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <Button variant="destructive" onClick={() => setConfirm(true)} data-testid="delete-connection">
-          Delete connection
-        </Button>
-      </CardContent>
-      <ConfirmDialog
-        open={confirm}
-        title="Delete this connection?"
-        description={
-          <p>
-            The connection is removed and every account link to it is deleted. Users who signed in only through it
-            can no longer sign in with it. This cannot be undone.
-          </p>
-        }
-        confirmLabel="Delete connection"
-        onConfirm={() => remove.mutate()}
-        onCancel={() => {
-          remove.reset();
-          setConfirm(false);
-        }}
-        pending={remove.isPending}
-        error={remove.error}
-      />
-    </Card>
+    <DangerZone
+      title="Delete this connection"
+      description={
+        <p>
+          The connection is removed and every account link to it is deleted. Users who signed in only through it can no
+          longer sign in with it. This cannot be undone.
+        </p>
+      }
+      confirmText={connection.slug}
+      actionLabel="Delete connection"
+      onConfirm={() => remove.mutate()}
+      pending={remove.isPending}
+      error={remove.error}
+    />
   );
 }
 
@@ -318,25 +301,23 @@ function ConnectionPage() {
   const connection = query.data;
 
   return (
-    <section aria-labelledby="connection-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/connections"
-        params={{ tenant }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        ← Connections
-      </Link>
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 id="connection-heading" className="text-xl font-semibold break-all">
-          {connection?.display_name ?? "Connection"}
-        </h1>
-        {connection && (
-          <>
-            <Badge variant="secondary">{KIND_LABELS[connection.kind]}</Badge>
-            <ConnectionStatusBadges connection={connection} />
-          </>
-        )}
-      </div>
+    <section className="space-y-4">
+      <PageHeader
+        title={connection?.display_name ?? "Connection"}
+        tenant={tenant}
+        crumbs={[
+          { label: labelFor("/t/$tenant/connections", tenant), to: "/t/$tenant/connections", params: { tenant } },
+          { label: connection?.display_name ?? "Connection" },
+        ]}
+        description={
+          connection ? (
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <Badge variant="secondary">{KIND_LABELS[connection.kind]}</Badge>
+              <ConnectionStatusBadges connection={connection} />
+            </span>
+          ) : undefined
+        }
+      />
       {query.isPending ? (
         <div role="status" aria-label="Loading connection" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />
@@ -351,7 +332,7 @@ function ConnectionPage() {
           <EnableConnection connection={query.data} />
           <EditConnection connection={query.data} />
           <ConnectionSecret connection={query.data} />
-          <DangerZone connection={query.data} />
+          <DeleteConnection connection={query.data} />
         </>
       )}
     </section>

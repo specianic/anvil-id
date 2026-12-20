@@ -1,25 +1,32 @@
-// Password hash profiles of a tenant (07-17 API): the Firebase scrypt parameters that imported
-// Firebase password hashes reference by id. The signer key is a write-only secret: it is sent once
-// on create and the API never returns it, so the console never shows it.
+// Password import (password hash profiles of a tenant, 07-17 API): the Firebase scrypt parameters that
+// imported Firebase password hashes reference by id, so imported users keep their password. The signer
+// key is a write-only secret: it is sent once on create and the API never returns it, so the console
+// never shows it.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { createColumnHelper } from "@tanstack/react-table";
+import { type FormEvent, useMemo, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog, Modal } from "@/components/ConfirmDialog";
+import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { FormActions } from "@/components/FormActions";
+import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { type FieldErrors, StatusMessage, TextField, fieldErrors } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
-import { useTenant } from "@/lib/tenant";
+import { labelFor, useTenant } from "@/lib/tenant";
 
 type HashProfileView = components["schemas"]["HashProfileView"];
 type CreateHashProfile = components["schemas"]["CreateHashProfile"];
 
 /** The only profile kind today. */
 const FIREBASE_SCRYPT = "firebase_scrypt";
+
+/** Human names of the profile kinds. */
+const KIND_NAMES: Record<string, string> = { [FIREBASE_SCRYPT]: "Firebase (scrypt)" };
 
 interface FormValues {
   name: string;
@@ -106,8 +113,8 @@ function CreateProfileDialog({ open, onClose, onCreated }: { open: boolean; onCl
     <Modal open={open} onClose={close} title="New Firebase hash profile">
       <form onSubmit={submit} noValidate className="space-y-4" aria-label="New Firebase hash profile" data-testid="profile-form">
         <p className="text-muted-foreground text-sm">
-          The values from the Firebase console's password hash parameters. Imported Firebase records name this profile
-          by its id.
+          Copy the values from the Firebase console (Authentication → Users → ⋮ → Password hash parameters). Imported
+          Firebase records name this profile by its id.
         </p>
         {otherError ? <ProblemAlert error={otherError} /> : null}
         <TextField
@@ -115,7 +122,7 @@ function CreateProfileDialog({ open, onClose, onCreated }: { open: boolean; onCl
           required
           value={values.name}
           onChange={(e) => set("name", e.target.value)}
-          hint="Unique in this tenant, 1-64 characters."
+          hint="For you to recognise it, e.g. the Firebase project. Unique in this tenant, 1-64 characters."
           errors={errors.name}
           autoComplete="off"
           data-testid="profile-name"
@@ -159,17 +166,60 @@ function CreateProfileDialog({ open, onClose, onCreated }: { open: boolean; onCl
           spellCheck={false}
           data-testid="profile-signer-key"
         />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={close} disabled={create.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={create.isPending} data-testid="profile-submit">
-            {create.isPending ? "Creating…" : "Create profile"}
-          </Button>
-        </div>
+        <FormActions submitLabel="Create profile" pending={create.isPending} cancel={{ onClick: close }} testId="profile-submit" />
       </form>
     </Modal>
   );
+}
+
+const col = createColumnHelper<DataTableFeatures, HashProfileView>();
+
+function columnsFor(onDelete: (p: HashProfileView) => void) {
+  return col.columns([
+    col.accessor("name", {
+      header: "Name",
+      // The row marker for specs (profile-row, data-name) sits on the name: DataTable owns the <tr>.
+      cell: (info) => (
+        <span className="font-medium" data-testid="profile-row" data-name={info.getValue()}>
+          {info.getValue()}
+        </span>
+      ),
+    }),
+    col.accessor("id", {
+      header: "Profile ID (used in import files)",
+      cell: (info) => <code className="text-xs break-all">{info.getValue()}</code>,
+    }),
+    col.accessor("kind", {
+      header: "Hash type",
+      cell: (info) => KIND_NAMES[info.getValue()] ?? info.getValue(),
+    }),
+    col.accessor("rounds", { header: "Rounds" }),
+    col.accessor("mem_cost", { header: "Memory cost" }),
+    col.accessor("salt_separator", {
+      header: "Salt separator",
+      cell: (info) => <code className="text-xs">{info.getValue()}</code>,
+    }),
+    col.accessor("created_at", {
+      header: "Created",
+      cell: (info) => formatDateTime(info.getValue()),
+    }),
+    col.display({
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      cell: (info) => (
+        <div className="text-right">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Delete ${info.row.original.name}`}
+            onClick={() => onDelete(info.row.original)}
+          >
+            Delete
+          </Button>
+        </div>
+      ),
+    }),
+  ]);
 }
 
 function PasswordProfilesPage() {
@@ -205,98 +255,64 @@ function PasswordProfilesPage() {
   });
 
   const inUse = remove.error instanceof ApiError && remove.error.status === 409;
+  // The API returns every profile in one list (no cursor).
+  const pager = useCursorPager();
+  const resetRemove = remove.reset;
+  const columns = useMemo(
+    () =>
+      columnsFor((p) => {
+        setStatus(null);
+        resetRemove();
+        setDeleting(p);
+      }),
+    [resetRemove],
+  );
+  const openCreate = () => {
+    setStatus(null);
+    setCreating(true);
+  };
 
   return (
-    <section aria-labelledby="profiles-heading" className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 id="profiles-heading" className="text-xl font-semibold">
-          Password import
-        </h1>
-        <Button
-          size="sm"
-          onClick={() => {
-            setStatus(null);
-            setCreating(true);
-          }}
-          data-testid="new-profile"
-        >
-          New profile
-        </Button>
-      </div>
-      <p className="text-muted-foreground text-sm">
-        Firebase scrypt parameters for{" "}
-        <Link to="/t/$tenant/users/import" params={{ tenant }} className="underline underline-offset-4">
-          imported users
-        </Link>
-        . A user's Firebase hash is replaced by an Argon2id hash at their first sign-in; a profile can be deleted once no
-        imported hash references it.
-      </p>
+    <section className="space-y-4">
+      <PageHeader
+        title={labelFor("/t/$tenant/password-profiles", tenant)}
+        tenant={tenant}
+        description={
+          <>
+            Keep the passwords of users you import from Firebase: add the hash settings of your Firebase project, then
+            reference the profile ID in the{" "}
+            <Link to="/t/$tenant/users/import" params={{ tenant }} className="text-link underline underline-offset-4">
+              user import
+            </Link>
+            . At each user's first sign-in the imported hash is replaced by an Argon2id hash; a profile can be deleted
+            once no imported hash uses it.
+          </>
+        }
+        actions={
+          <Button size="sm" onClick={openCreate} data-testid="new-profile">
+            New profile
+          </Button>
+        }
+      />
       <StatusMessage message={status} />
-      {query.isPending ? (
-        <div role="status" aria-label="Loading profiles" className="space-y-2">
-          <Skeleton className="h-6 w-1/2" />
-          <Skeleton className="h-6 w-2/3" />
-        </div>
-      ) : query.isError ? (
-        <ProblemAlert error={query.error} />
-      ) : (
-        <Table data-testid="profiles-table">
-          <TableCaption className="sr-only">Password hash profiles</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Id</TableHead>
-              <TableHead>Kind</TableHead>
-              <TableHead>Rounds</TableHead>
-              <TableHead>Memory cost</TableHead>
-              <TableHead>Salt separator</TableHead>
-              <TableHead>Created</TableHead>
-              <TableHead>
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {query.data.items.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={8} className="text-muted-foreground">
-                  No profiles yet.
-                </TableCell>
-              </TableRow>
-            ) : (
-              query.data.items.map((p) => (
-                <TableRow key={p.id} data-testid="profile-row" data-name={p.name}>
-                  <TableCell className="font-medium">{p.name}</TableCell>
-                  <TableCell>
-                    <code className="text-xs break-all">{p.id}</code>
-                  </TableCell>
-                  <TableCell>{p.kind}</TableCell>
-                  <TableCell>{p.rounds}</TableCell>
-                  <TableCell>{p.mem_cost}</TableCell>
-                  <TableCell>
-                    <code className="text-xs">{p.salt_separator}</code>
-                  </TableCell>
-                  <TableCell>{formatDateTime(p.created_at)}</TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label={`Delete ${p.name}`}
-                      onClick={() => {
-                        setStatus(null);
-                        remove.reset();
-                        setDeleting(p);
-                      }}
-                    >
-                      Delete
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      )}
+      <DataTable
+        caption="Password hash profiles"
+        columns={columns}
+        data={query.data?.items}
+        getRowId={(p) => p.id}
+        isPending={query.isPending}
+        isFetching={query.isFetching}
+        error={query.error}
+        empty={
+          <EmptyState title="No password hash profiles yet." testId="profiles-empty">
+            Only needed when you import users with Firebase password hashes, so they can keep signing in with their
+            current password.
+          </EmptyState>
+        }
+        pager={pager}
+        nextCursor={null}
+        itemNoun="profiles"
+      />
       <CreateProfileDialog
         open={creating}
         onClose={() => setCreating(false)}
