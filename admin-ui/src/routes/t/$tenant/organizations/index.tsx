@@ -6,7 +6,9 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { useMemo } from "react";
 import { api, unwrap } from "@/api/client";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
 import { type OrganizationView, orgMfaLabel } from "@/components/OrgForm";
+import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { SYSTEM_TENANT, useTenant } from "@/lib/tenant";
@@ -29,7 +31,7 @@ function columnsFor(tenant: string) {
         </Link>
       ),
     }),
-    col.accessor("slug", { header: "Slug", cell: (info) => <code className="text-xs">{info.getValue()}</code> }),
+    col.accessor("slug", { header: "URL name", cell: (info) => <code className="text-xs">{info.getValue()}</code> }),
     col.accessor("mfa_policy", { header: "MFA", cell: (info) => orgMfaLabel(info.getValue()) }),
     col.accessor("created_at", { header: "Created", cell: (info) => formatDateTime(info.getValue()) }),
   ]);
@@ -72,9 +74,30 @@ function OrganizationsList({ tenant }: { tenant: string }) {
       isPending={query.isPending}
       isFetching={query.isFetching}
       error={query.error}
-      emptyMessage="No organizations yet."
+      empty={
+        <EmptyState
+          title="No organizations yet"
+          testId="orgs-empty"
+          action={
+            <Button asChild>
+              <Link to="/t/$tenant/organizations/new" params={{ tenant }} data-testid="new-org-empty">
+                Create organization
+              </Link>
+            </Button>
+          }
+        >
+          An organization is a business customer of your application: its members sign in to it and get its roles,
+          MFA policy and enterprise SSO.
+        </EmptyState>
+      }
       pager={pager}
       nextCursor={query.data?.next_cursor}
+      rowLink={(o) => ({
+        to: "/t/$tenant/organizations/$orgId",
+        params: { tenant, orgId: o.id },
+        label: `Open organization ${o.display_name}`,
+      })}
+      itemNoun="organizations"
     />
   );
 }
@@ -83,31 +106,27 @@ function OrganizationsPage() {
   const tenant = useTenant();
   const system = tenant === SYSTEM_TENANT;
   return (
-    <section aria-labelledby="orgs-heading" className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 id="orgs-heading" className="text-xl font-semibold">
-          Organizations
-        </h1>
-        {!system && (
-          <Button asChild size="sm">
-            <Link to="/t/$tenant/organizations/new" params={{ tenant }} data-testid="new-org">
-              New organization
-            </Link>
-          </Button>
-        )}
-      </div>
-      {system ? (
-        <SystemTenantNotice />
-      ) : (
-        <>
-          <p className="text-muted-foreground text-sm">
-            Business customers of this tenant. Members sign in to an organization; its roles, MFA policy and enterprise
-            connections then apply.
-          </p>
-          <OrganizationsList tenant={tenant} />
-        </>
-      )}
-    </section>
+    <div className="space-y-4">
+      <PageHeader
+        title="Organizations"
+        tenant={tenant}
+        description={
+          system
+            ? undefined
+            : "Business customers of this tenant. Members sign in to an organization; its roles, MFA policy and enterprise SSO then apply."
+        }
+        actions={
+          system ? undefined : (
+            <Button asChild size="sm">
+              <Link to="/t/$tenant/organizations/new" params={{ tenant }} data-testid="new-org">
+                New organization
+              </Link>
+            </Button>
+          )
+        }
+      />
+      {system ? <SystemTenantNotice /> : <OrganizationsList tenant={tenant} />}
+    </div>
   );
 }
 

@@ -22,6 +22,20 @@ export function domainsQueryKey(tenant: string, org: string) {
   return ["org-domains", tenant, org] as const;
 }
 
+/** The domains of one organization (domains tab and the overview's summary). */
+export function useOrgDomains(tenant: string, org: string) {
+  return useQuery({
+    queryKey: domainsQueryKey(tenant, org),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/api/admin/v1/tenants/{slug}/organizations/{org}/domains", {
+          params: { path: { slug: tenant, org } },
+          signal,
+        }),
+      ),
+  });
+}
+
 /** The trade-off behind "Allow local password" (default on). */
 const ALLOW_PASSWORD_HINT =
   "On (default): users of this domain can choose single sign-on or their password here, so a broken or " +
@@ -375,16 +389,7 @@ function AddDomain({ tenant, org }: { tenant: string; org: string }) {
 
 /** The domains section of an organization. */
 export function DomainPanel({ tenant, org }: { tenant: string; org: string }) {
-  const domains = useQuery({
-    queryKey: domainsQueryKey(tenant, org),
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await api.GET("/api/admin/v1/tenants/{slug}/organizations/{org}/domains", {
-          params: { path: { slug: tenant, org } },
-          signal,
-        }),
-      ),
-  });
+  const domains = useOrgDomains(tenant, org);
   const connections = useOrgConnections(tenant, org);
 
   return (

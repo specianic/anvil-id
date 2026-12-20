@@ -1,7 +1,7 @@
 // Organization forms (06-12 API): the organization itself (slug, display name, MFA policy and, once
 // it exists, the default roles for just-in-time members) and an org-owned role. Client-side rules
 // mirror the API's; the API decides.
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -10,7 +10,7 @@ import { ProblemAlert } from "@/components/ProblemAlert";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { MAX_PERMISSIONS, PERMISSION_PATTERN, ROLE_NAME_PATTERN } from "@/components/RoleForm";
 import { type FieldErrors, SelectField, TextField, TextareaField, fieldErrors, tokens } from "@/components/form";
-import { Button } from "@/components/ui/button";
+import { FormActions } from "@/components/FormActions";
 import { useFormState } from "@/lib/formState";
 import { useSlugFromName } from "@/lib/slug";
 import { SLUG_PATTERN } from "@/lib/tenant";
@@ -36,6 +36,31 @@ export function useOrganization(tenant: string, org: string) {
           signal,
         }),
       ),
+  });
+}
+
+/** Members are listed 50 per page (members tab and the overview's count). */
+export const ORG_MEMBERS_PAGE_SIZE = 50;
+
+export function orgMembersQueryKey(tenant: string, org: string) {
+  return ["org-members", tenant, org] as const;
+}
+
+/**
+ * One page of an organization's members (`after` = cursor, undefined for the first page). The
+ * members tab and the overview's summary share the first page's cache entry.
+ */
+export function useOrgMembersPage(tenant: string, org: string, after: string | undefined) {
+  return useQuery({
+    queryKey: [...orgMembersQueryKey(tenant, org), after],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/api/admin/v1/tenants/{slug}/organizations/{org}/members", {
+          params: { path: { slug: tenant, org }, query: { limit: ORG_MEMBERS_PAGE_SIZE, after } },
+          signal,
+        }),
+      ),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -102,6 +127,10 @@ interface OrgFormProps {
   pending: boolean;
   error: unknown;
   onSubmit: (values: OrgFormValues) => void;
+  /** Where Cancel goes (the create page); the edit form has none. */
+  cancel?: { to: string; params?: Record<string, string> };
+  /** Save feedback ("Organization saved."), shown under the buttons. */
+  status?: string | null;
 }
 
 function DefaultRoles({
@@ -130,7 +159,7 @@ function DefaultRoles({
   );
 }
 
-export function OrgForm({ editing, initial, submitLabel, pending, error, onSubmit }: OrgFormProps) {
+export function OrgForm({ editing, initial, submitLabel, pending, error, onSubmit, cancel, status }: OrgFormProps) {
   const form = useFormState<OrgFormValues>(initial);
   const { values, setValues } = form;
   const blocker = useUnsavedChanges(form.isDirty && !pending);
@@ -179,14 +208,18 @@ export function OrgForm({ editing, initial, submitLabel, pending, error, onSubmi
           data-testid="org-display-name"
         />
         <TextField
-          label="Slug"
+          label="URL name"
           name="slug"
           value={values.slug}
           onChange={(e) => {
             set("slug", e.target.value);
             slugFill.setSlug(e.target.value);
           }}
-          hint="Unique in the tenant. Applications may pass it as the organization authorization parameter."
+          hint={
+            editing
+              ? "The organization's slug: unique in the tenant. Applications may pass it as the organization authorization parameter."
+              : "The organization's slug, filled in from the display name until you change it. Unique in the tenant; applications may pass it as the organization authorization parameter."
+          }
           errors={local.slug ?? server.slug}
           autoComplete="off"
           data-testid="org-slug"
@@ -222,9 +255,13 @@ export function OrgForm({ editing, initial, submitLabel, pending, error, onSubmi
             Default roles for just-in-time members can be chosen once the organization exists.
           </p>
         )}
-        <Button type="submit" disabled={pending} data-testid="org-submit">
-          {pending ? "Saving…" : submitLabel}
-        </Button>
+        <FormActions
+          submitLabel={submitLabel}
+          pending={pending}
+          cancel={cancel}
+          status={status === undefined ? undefined : { message: status }}
+          testId="org-submit"
+        />
       </form>
     </>
   );
@@ -328,14 +365,7 @@ export function OrgRoleForm({
         autoComplete="off"
         data-testid="org-role-permissions"
       />
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={pending} data-testid="org-role-submit">
-          {pending ? "Saving…" : submitLabel}
-        </Button>
-      </div>
+      <FormActions submitLabel={submitLabel} pending={pending} cancel={{ onClick: onCancel }} testId="org-role-submit" />
     </form>
   );
 }

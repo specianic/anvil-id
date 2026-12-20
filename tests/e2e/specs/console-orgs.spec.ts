@@ -62,7 +62,9 @@ test('console: organizations with members, org roles, invitations and client pol
   await test.step('the Organizations page is in the navigation and starts empty', async () => {
     await openTenantPage(page, slug, 'users');
     await openSectionFromNav(page, slug, 'Organizations', 'organizations');
-    await expect(page.getByText('No organizations yet.')).toBeVisible();
+    const empty = page.getByTestId('orgs-empty');
+    await expect(empty.getByRole('heading', { name: 'No organizations yet' })).toBeVisible();
+    await expect(empty.getByRole('link', { name: 'Create organization' })).toBeVisible();
     await expectNoA11yViolations(page);
   });
 
@@ -70,6 +72,10 @@ test('console: organizations with members, org roles, invitations and client pol
   await test.step('create the organization acme', async () => {
     await page.getByTestId('new-org').click();
     await expect(page.getByRole('heading', { level: 1, name: 'New organization' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Organizations' })).toBeVisible();
+    // The URL name (slug) is filled in from the display name.
+    await page.getByTestId('org-display-name').fill('Acme Corp');
+    await expect(page.getByLabel('URL name')).toHaveValue('acme-corp');
     // A bad slug is refused before anything is sent.
     await page.getByTestId('org-display-name').fill('Acme Corp');
     await page.getByTestId('org-slug').fill('Acme!');
@@ -89,12 +95,17 @@ test('console: organizations with members, org roles, invitations and client pol
     expect(stored?.id).toBe(orgId);
     expect(stored?.mfa_policy).toBe('optional');
     await expect(sectionNav.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+    // The summary strip: nothing set up yet.
+    await expect(page.getByTestId('org-summary-members')).toContainText('0 members');
+    await expect(page.getByTestId('org-summary-domains')).toContainText('0 verified domains');
+    await expect(page.getByTestId('org-summary-sso')).toContainText('Not configured');
     await expectNoA11yViolations(page);
   });
 
   await test.step('the list shows the organization', async () => {
     await openTenantPage(page, slug, 'organizations');
     await expect(page.getByTestId('open-org-acme')).toHaveText('Acme Corp');
+    await expect(page.getByTestId('data-table-count')).toHaveText('1 organization');
     await page.getByTestId('open-org-acme').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Acme Corp' })).toBeVisible();
   });

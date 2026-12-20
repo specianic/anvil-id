@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { api, unwrap } from "@/api/client";
 import { NEW_ORG, OrgForm, type OrgFormValues, createOrgBody } from "@/components/OrgForm";
+import { PageHeader } from "@/components/PageHeader";
 import { useTenant } from "@/lib/tenant";
 
 function NewOrganizationPage() {
@@ -18,32 +19,43 @@ function NewOrganizationPage() {
       ),
     onSuccess: async (org) => {
       queryClient.setQueryData(["organization", tenant, org.id], org);
-      await queryClient.invalidateQueries({ queryKey: ["organizations", tenant] });
-      await navigate({ to: "/t/$tenant/organizations/$orgId", params: { tenant, orgId: org.id } });
+      await queryClient.invalidateQueries({
+        queryKey: ["organizations", tenant],
+      });
+      await navigate({
+        to: "/t/$tenant/organizations/$orgId",
+        params: { tenant, orgId: org.id },
+      });
     },
   });
 
   return (
-    <section aria-labelledby="new-org-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/organizations"
-        params={{ tenant }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        ← Organizations
-      </Link>
-      <h1 id="new-org-heading" className="text-xl font-semibold">
-        New organization
-      </h1>
+    <div className="space-y-4">
+      <PageHeader
+        title="New organization"
+        tenant={tenant}
+        crumbs={[
+          {
+            label: "Organizations",
+            to: "/t/$tenant/organizations",
+            params: { tenant },
+          },
+          { label: "New organization" },
+        ]}
+        description="A business customer of your application. Members, roles, SSO and branding are set up once it exists."
+      />
       <OrgForm
         initial={NEW_ORG}
         submitLabel="Create organization"
         pending={create.isPending}
         error={create.error}
         onSubmit={(values) => create.mutate(values)}
+        cancel={{ to: "/t/$tenant/organizations", params: { tenant } }}
       />
-    </section>
+    </div>
   );
 }
 
-export const Route = createFileRoute("/t/$tenant/organizations/new")({ component: NewOrganizationPage });
+export const Route = createFileRoute("/t/$tenant/organizations/new")({
+  component: NewOrganizationPage,
+});
