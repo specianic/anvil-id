@@ -1,16 +1,15 @@
 // Delivery log of one webhook endpoint (newest first, cursor pages) with redelivery. Refreshes on
 // its own while a delivery is pending, so a test send shows its outcome without a reload.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { createColumnHelper } from "@tanstack/react-table";
+import { useMemo, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
-import { useCursorPager } from "@/components/DataTable";
+import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
 import { ProblemAlert } from "@/components/ProblemAlert";
+import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { StatusMessage } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 
 type Delivery = components["schemas"]["WebhookDeliveryDto"];
@@ -25,9 +24,68 @@ const STATUS_LABELS: Record<DeliveryStatus, string> = {
   failed: "Failed",
 };
 
-function StatusBadge({ status }: { status: DeliveryStatus }) {
-  const variant = status === "delivered" ? "secondary" : status === "failed" ? "destructive" : "outline";
-  return <Badge variant={variant}>{STATUS_LABELS[status]}</Badge>;
+const STATUS_TONES: Record<DeliveryStatus, StatusTone> = {
+  pending: "warning",
+  delivered: "success",
+  failed: "danger",
+};
+
+const col = createColumnHelper<DataTableFeatures, Delivery>();
+
+function columnsFor(redeliver: (d: Delivery) => void, redelivering: boolean) {
+  return col.columns([
+    col.accessor("created_at", {
+      header: "Created",
+      cell: (info) => formatDateTime(info.getValue()),
+    }),
+    col.accessor("event_type", {
+      header: "Event",
+      cell: (info) => <code className="text-xs">{info.getValue()}</code>,
+    }),
+    col.accessor("status", {
+      header: "Status",
+      cell: (info) => <StatusBadge tone={STATUS_TONES[info.getValue()]}>{STATUS_LABELS[info.getValue()]}</StatusBadge>,
+    }),
+    col.accessor("attempts", { header: "Attempts" }),
+    col.accessor("last_http_status", {
+      header: "Last response",
+      cell: (info) => {
+        const d = info.row.original;
+        return (
+          <span>
+            {d.last_http_status ? <code className="text-xs">HTTP {d.last_http_status}</code> : null}
+            {d.error_class ? <code className="text-destructive block text-xs">{d.error_class}</code> : null}
+            {!d.last_http_status && !d.error_class ? "—" : null}
+          </span>
+        );
+      },
+    }),
+    col.accessor("completed_at", {
+      header: "Next attempt / completed",
+      cell: (info) => {
+        const d = info.row.original;
+        return d.status === "pending" ? formatDateTime(d.next_attempt_at) : formatDateTime(d.completed_at);
+      },
+    }),
+    col.display({
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      cell: (info) => {
+        const d = info.row.original;
+        return (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={redelivering}
+            onClick={() => redeliver(d)}
+            aria-label={`Redeliver ${d.event_type} from ${formatDateTime(d.created_at)}`}
+          >
+            Redeliver
+          </Button>
+        );
+      },
+    }),
+  ]);
 }
 
 export function deliveriesQueryKey(tenant: string, endpointId: string) {
@@ -65,7 +123,9 @@ export function DeliveryLog({ tenant, endpointId }: { tenant: string; endpointId
     },
   });
 
-  const items = query.data?.items ?? [];
+  const redeliverRow = redeliver.mutate;
+  const columns = useMemo(() => columnsFor(redeliverRow, redeliver.isPending), [redeliverRow, redeliver.isPending]);
+
   return (
     <div className="space-y-3" data-testid="delivery-log">
       <div className="flex items-center justify-between gap-2">
@@ -82,91 +142,20 @@ export function DeliveryLog({ tenant, endpointId }: { tenant: string; endpointId
         </Button>
       </div>
       {redeliver.error ? <ProblemAlert error={redeliver.error} /> : null}
-      {query.isError ? (
-        <ProblemAlert error={query.error} />
-      ) : (
-        <div className="rounded-md border">
-          <Table aria-busy={query.isFetching}>
-            <TableCaption className="sr-only">Deliveries, newest first</TableCaption>
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">Created</TableHead>
-                <TableHead scope="col">Event</TableHead>
-                <TableHead scope="col">Status</TableHead>
-                <TableHead scope="col">Attempts</TableHead>
-                <TableHead scope="col">Last response</TableHead>
-                <TableHead scope="col">Next attempt / completed</TableHead>
-                <TableHead scope="col">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {query.isPending ? (
-                <TableRow>
-                  <TableCell colSpan={7}>
-                    <Skeleton className="h-5 w-full" />
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="text-muted-foreground h-20 text-center">
-                    No deliveries yet.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((d) => (
-                  <TableRow key={d.id} data-testid={`delivery-${d.id}`} data-status={d.status} data-event={d.event_type}>
-                    <TableCell>{formatDateTime(d.created_at)}</TableCell>
-                    <TableCell>
-                      <code className="text-xs">{d.event_type}</code>
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge status={d.status} />
-                    </TableCell>
-                    <TableCell>{d.attempts}</TableCell>
-                    <TableCell>
-                      {d.last_http_status ? <code className="text-xs">HTTP {d.last_http_status}</code> : null}
-                      {d.error_class ? <code className="text-destructive block text-xs">{d.error_class}</code> : null}
-                      {!d.last_http_status && !d.error_class ? "—" : null}
-                    </TableCell>
-                    <TableCell>
-                      {d.status === "pending" ? formatDateTime(d.next_attempt_at) : formatDateTime(d.completed_at)}
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={redeliver.isPending}
-                        onClick={() => redeliver.mutate(d)}
-                        aria-label={`Redeliver ${d.event_type} from ${formatDateTime(d.created_at)}`}
-                      >
-                        Redeliver
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      )}
-      <nav aria-label="Delivery pages" className="flex items-center justify-end gap-2">
-        <span className="text-muted-foreground mr-auto text-sm" aria-live="polite">
-          Page {pager.page}
-        </span>
-        <Button variant="outline" size="sm" onClick={pager.previous} disabled={!pager.hasPrevious || query.isFetching}>
-          Previous
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => query.data?.next_cursor && pager.next(query.data.next_cursor)}
-          disabled={!query.data?.next_cursor || query.isFetching}
-        >
-          Next
-        </Button>
-      </nav>
+      <DataTable
+        caption="Deliveries, newest first"
+        columns={columns}
+        data={query.data?.items}
+        getRowId={(d) => d.id}
+        rowAttributes={(d) => ({ "data-testid": `delivery-${d.id}`, "data-status": d.status, "data-event": d.event_type })}
+        isPending={query.isPending}
+        isFetching={query.isFetching}
+        error={query.error}
+        emptyMessage="No deliveries yet."
+        pager={pager}
+        nextCursor={query.data?.next_cursor}
+        itemNoun="deliveries"
+      />
     </div>
   );
 }

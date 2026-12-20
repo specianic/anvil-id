@@ -1,21 +1,22 @@
 // One webhook endpoint: settings, enable/disable, secret rotation (new secret shown once), test
 // send and the delivery log with redelivery.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DeliveryLog, deliveriesQueryKey } from "@/components/DeliveryLog";
+import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import {
   OneTimeSecret,
   type WebhookEndpoint,
   WebhookForm,
   type WebhookFormValues,
+  WebhookStatusBadge,
   valuesFromEndpoint,
 } from "@/components/WebhookForm";
 import { StatusMessage } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -75,13 +76,7 @@ function Overview({ endpoint }: { endpoint: WebhookEndpoint }) {
         <dl className="divide-y">
           <Field label="Status">
             <span data-testid="webhook-status">
-              {endpoint.enabled ? (
-                <Badge>Enabled</Badge>
-              ) : (
-                <Badge variant="outline">
-                  {endpoint.disabled_reason ? `Disabled (${endpoint.disabled_reason})` : "Disabled"}
-                </Badge>
-              )}
+              <WebhookStatusBadge endpoint={endpoint} />
             </span>
           </Field>
           <Field label="URL">
@@ -273,18 +268,15 @@ function WebhookPage() {
       ),
   });
 
+  const title = query.data?.name ?? "Webhook endpoint";
   return (
-    <section aria-labelledby="webhook-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/webhooks"
-        params={{ tenant }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        ← Webhooks
-      </Link>
-      <h1 id="webhook-heading" className="font-mono text-xl font-semibold break-all">
-        {query.data?.name ?? "Webhook endpoint"}
-      </h1>
+    <section className="space-y-4">
+      <PageHeader
+        title={title}
+        tenant={tenant}
+        crumbs={[{ label: "Webhooks", to: "/t/$tenant/webhooks", params: { tenant } }, { label: title }]}
+        description={query.data ? <code className="text-xs break-all">{query.data.url}</code> : undefined}
+      />
       {query.isPending ? (
         <div role="status" aria-label="Loading endpoint" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />
