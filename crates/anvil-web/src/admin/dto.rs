@@ -23,9 +23,12 @@ use anvil_core::model::{
     StandardClaims as CoreStandardClaims, Tenant, TenantSettings as CoreTenantSettings,
     TokenFormat as CoreTokenFormat, User, UserStatus as CoreUserStatus,
 };
+use anvil_core::ports::RenderedSample;
 use anvil_core::service::client::{ClientInput, ClientOptions, ClientOptionsPatch, ClientPatch};
 use anvil_core::service::connection::{ConnectionPatch, NewConnectionInput};
-use anvil_core::service::mail_settings::{SmtpInput, SmtpView as CoreSmtpView, TemplateInput};
+use anvil_core::service::mail_settings::{
+    EmailDelivery, SmtpInput, SmtpView as CoreSmtpView, TemplateInput,
+};
 use anvil_core::service::session::SessionInfo;
 use anvil_core::service::tenant::{
     CaptchaChange, CaptchaInput as CoreCaptchaInput, NewTenantInput, TenantPatch,
@@ -1955,6 +1958,84 @@ impl From<CoreSmtpView> for SmtpSettingsView {
             from: v.from,
             tls: v.tls.into(),
             updated_at: ts(v.updated_at),
+        }
+    }
+}
+
+/// Which SMTP server delivers a tenant's email.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EmailDeliverySource {
+    /// The tenant's own SMTP settings.
+    Tenant,
+    /// The installation SMTP server (`smtp_url`).
+    Installation,
+    /// No SMTP server: emails wait in the outbox.
+    None,
+}
+
+/// A tenant's email delivery status. "Not configured" is `source: none`, not an error.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmailDeliveryView {
+    pub source: EmailDeliverySource,
+    /// The tenant's SMTP settings (never the password) when `source` is `tenant`, else `null`.
+    pub smtp: Option<SmtpSettingsView>,
+}
+
+impl From<EmailDelivery> for EmailDeliveryView {
+    fn from(d: EmailDelivery) -> Self {
+        match d {
+            EmailDelivery::Tenant(view) => Self {
+                source: EmailDeliverySource::Tenant,
+                smtp: Some(view.into()),
+            },
+            EmailDelivery::Installation => Self {
+                source: EmailDeliverySource::Installation,
+                smtp: None,
+            },
+            EmailDelivery::None => Self {
+                source: EmailDeliverySource::None,
+                smtp: None,
+            },
+        }
+    }
+}
+
+/// Body of `POST …/email-templates/{kind}/preview`: the template to render (not stored).
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EmailPreviewRequest {
+    /// One line.
+    pub subject: String,
+    pub body_html: String,
+    pub body_text: String,
+}
+
+impl From<EmailPreviewRequest> for TemplateInput {
+    fn from(p: EmailPreviewRequest) -> Self {
+        Self {
+            subject: p.subject,
+            body_html: p.body_html,
+            body_text: p.body_text,
+        }
+    }
+}
+
+/// A template rendered with the fixed sample values of its kind (the values the save check
+/// uses). `body_html` is autoescaped like a delivered email.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmailPreviewView {
+    pub subject: String,
+    pub body_html: String,
+    pub body_text: String,
+}
+
+impl From<RenderedSample> for EmailPreviewView {
+    fn from(r: RenderedSample) -> Self {
+        Self {
+            subject: r.subject,
+            body_html: r.body_html,
+            body_text: r.body_text,
         }
     }
 }

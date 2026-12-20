@@ -3795,6 +3795,90 @@
         ]
       }
     },
+    "/api/admin/v1/tenants/{slug}/email-delivery": {
+      "get": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Which SMTP server delivers the tenant's email: `tenant` (with its settings, never the\npassword), `installation` (the operator's `smtp_url`, as `/system/info` reports\n`smtp_configured`) or `none`. Always 200 for a known tenant.",
+        "operationId": "getEmailDelivery",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Tenant slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The delivery status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailDeliveryView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown tenant",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "admin:settings:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "admin:settings:write"
+            ]
+          },
+          {
+            "oauth2": [
+              "admin:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "admin:write"
+            ]
+          }
+        ]
+      }
+    },
     "/api/admin/v1/tenants/{slug}/email-templates": {
       "get": {
         "tags": [
@@ -4137,6 +4221,119 @@
           {
             "oauth2": [
               "admin:settings:write"
+            ]
+          },
+          {
+            "oauth2": [
+              "admin:write"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/admin/v1/tenants/{slug}/email-templates/{kind}/preview": {
+      "post": {
+        "tags": [
+          "email"
+        ],
+        "summary": "Render a submitted template with the fixed sample values the save check uses. Runs the same\nchecks as saving (an invalid template is the same 422); stores, sends and audits nothing.",
+        "operationId": "previewEmailTemplate",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Tenant slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "Email kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EmailKind"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The template rendered with sample values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailPreviewView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown tenant or kind",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid template (errors carry field and line)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "admin:settings:read"
+            ]
+          },
+          {
+            "oauth2": [
+              "admin:settings:write"
+            ]
+          },
+          {
+            "oauth2": [
+              "admin:read"
             ]
           },
           {
@@ -14696,6 +14893,38 @@
           }
         }
       },
+      "EmailDeliverySource": {
+        "type": "string",
+        "description": "Which SMTP server delivers a tenant's email.",
+        "enum": [
+          "tenant",
+          "installation",
+          "none"
+        ]
+      },
+      "EmailDeliveryView": {
+        "type": "object",
+        "description": "A tenant's email delivery status. \"Not configured\" is `source: none`, not an error.",
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "smtp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SmtpSettingsView",
+                "description": "The tenant's SMTP settings (never the password) when `source` is `tenant`, else `null`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/EmailDeliverySource"
+          }
+        }
+      },
       "EmailKind": {
         "type": "string",
         "description": "Kind of a transactional email.",
@@ -14710,6 +14939,48 @@
           "email_changed",
           "org_invitation"
         ]
+      },
+      "EmailPreviewRequest": {
+        "type": "object",
+        "description": "Body of `POST …/email-templates/{kind}/preview`: the template to render (not stored).",
+        "required": [
+          "subject",
+          "body_html",
+          "body_text"
+        ],
+        "properties": {
+          "body_html": {
+            "type": "string"
+          },
+          "body_text": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string",
+            "description": "One line."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EmailPreviewView": {
+        "type": "object",
+        "description": "A template rendered with the fixed sample values of its kind (the values the save check\nuses). `body_html` is autoescaped like a delivered email.",
+        "required": [
+          "subject",
+          "body_html",
+          "body_text"
+        ],
+        "properties": {
+          "body_html": {
+            "type": "string"
+          },
+          "body_text": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
       },
       "EmailTemplateList": {
         "type": "object",

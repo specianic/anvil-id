@@ -21,7 +21,8 @@ use crate::model::{
     SMTP_PASSWORD_PURPOSE, SmtpSettings, SmtpTls, TenantId, normalize_email, truncate_to_ms,
 };
 use crate::ports::{
-    Clock, EmailTemplateCheck, SmtpConnection, SmtpTester, Storage, StorageError, TemplateIssue,
+    Clock, EmailTemplateCheck, RenderedSample, SmtpConnection, SmtpTester, Storage, StorageError,
+    TemplateIssue,
 };
 use crate::service::audit::AuditService;
 
@@ -168,6 +169,17 @@ impl From<&SmtpSettings> for SmtpView {
     }
 }
 
+/// Which SMTP server delivers a tenant's email.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EmailDelivery {
+    /// The tenant's own SMTP settings (without the password).
+    Tenant(SmtpView),
+    /// No tenant settings; the installation SMTP server (`smtp_url`) delivers.
+    Installation,
+    /// Neither: emails stay in the outbox until an SMTP server is configured.
+    None,
+}
+
 /// Outcome of a test send. `error` is the SMTP error text (never the password).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestSendResult {
@@ -282,6 +294,35 @@ impl MailSettingsService {
             .await?
             .as_ref()
             .map(SmtpView::from))
+    }
+
+    /// Which server delivers the tenant's email: its own settings first, else the installation
+    /// SMTP server when `installation_smtp` (the operator's `smtp_url` is set), else none.
+    /// Reads only; "not configured" is a value, not an error.
+    pub async fn delivery(
+        &self,
+        tenant: TenantId,
+        installation_smtp: bool,
+    ) -> Result<EmailDelivery, CoreError> {
+        Ok(match self.get_smtp(tenant).await? {
+            Some(view) => EmailDelivery::Tenant(view),
+            None if installation_smtp => EmailDelivery::Installation,
+            None => EmailDelivery::None,
+        })
+    }
+
+    /// Renders a submitted template of `kind` with the fixed sample values the save check
+    /// uses, after the same validation as [`put_template`](Self::put_template) (length limits,
+    /// then the checker). Stores, sends and audits nothing.
+    pub fn preview_template(
+        &self,
+        kind: EmailKind,
+        input: &TemplateInput,
+    ) -> Result<RenderedSample, TemplateError> {
+        check_lengths(input)?;
+        self.checker
+            .render_sample(kind, &input.subject, &input.body_html, &input.body_text)
+            .map_err(issue_to_error)
     }
 
     /// Validates and stores the tenant's SMTP settings (password sealed with the KEK), then
@@ -412,6 +453,21 @@ pub(crate) fn plan_template(
     input: TemplateInput,
     now: OffsetDateTime,
 ) -> Result<EmailTemplate, TemplateError> {
+    check_lengths(&input)?;
+    checker
+        .check(kind, &input.subject, &input.body_html, &input.body_text)
+        .map_err(issue_to_error)?;
+    Ok(EmailTemplate {
+        kind,
+        subject: input.subject,
+        body_html: input.body_html,
+        body_text: input.body_text,
+        updated_at: now,
+    })
+}
+
+/// The template length limits, checked before the checker runs (save and preview).
+fn check_lengths(input: &TemplateInput) -> Result<(), TemplateError> {
     let too_long = |field: &'static str, max: usize| TemplateError::Invalid {
         field,
         line: None,
@@ -426,16 +482,7 @@ pub(crate) fn plan_template(
     if input.body_text.len() > MAX_BODY_LEN {
         return Err(too_long("body_text", MAX_BODY_LEN));
     }
-    checker
-        .check(kind, &input.subject, &input.body_html, &input.body_text)
-        .map_err(issue_to_error)?;
-    Ok(EmailTemplate {
-        kind,
-        subject: input.subject,
-        body_html: input.body_html,
-        body_text: input.body_text,
-        updated_at: now,
-    })
+    Ok(())
 }
 
 /// Maps a checker issue to a field error. The checker prefixes messages with the part name

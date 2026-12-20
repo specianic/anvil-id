@@ -4,6 +4,10 @@
 //!   transactional email, or the theme default (`customized: false`). An override is compiled,
 //!   checked for unknown variables and sample-rendered before it is saved; a failure is a 422
 //!   problem whose errors name the part (`subject`, `body_html`, `body_text`) and the line.
+//! - `POST …/email-templates/{kind}/preview`: renders a submitted template with the fixed sample
+//!   values the save check uses (same checks, same 422 problem); stores and sends nothing.
+//! - `GET …/email-delivery`: which SMTP server delivers the tenant's email (`tenant`,
+//!   `installation` or `none`); always 200 for a known tenant.
 //! - `GET|PUT|DELETE …/smtp`: the tenant's SMTP server. The password is write-only (sealed with
 //!   the KEK by `MailSettingsService`); reads report `password_set`.
 //! - `POST …/smtp/test`: a synchronous test send with the stored settings. SMTP failures are a
@@ -26,8 +30,9 @@ use serde_json::json;
 
 use super::auth::{AdminAuth, AdminJson, AdminResult, json, no_content};
 use super::dto::{
-    EmailKind, EmailTemplateList, EmailTemplateView, Problem, PutEmailTemplate, PutSmtpSettings,
-    SmtpSettingsView, SmtpTestRequest, SmtpTestResult,
+    EmailDeliveryView, EmailKind, EmailPreviewRequest, EmailPreviewView, EmailTemplateList,
+    EmailTemplateView, Problem, PutEmailTemplate, PutSmtpSettings, SmtpSettingsView,
+    SmtpTestRequest, SmtpTestResult,
 };
 use crate::request_context::AuditContext;
 use crate::state::AppState;
@@ -281,6 +286,54 @@ pub(crate) async fn put_email_template(
     }
 }
 
+/// Render a submitted template with the fixed sample values the save check uses. Runs the same
+/// checks as saving (an invalid template is the same 422); stores, sends and audits nothing.
+#[utoipa::path(
+    post,
+    path = "/api/admin/v1/tenants/{slug}/email-templates/{kind}/preview",
+    tag = "email",
+    operation_id = "previewEmailTemplate",
+    params(
+        ("slug" = String, Path, description = "Tenant slug"),
+        ("kind" = EmailKind, Path, description = "Email kind"),
+    ),
+    request_body = EmailPreviewRequest,
+    responses(
+        (status = 200, description = "The template rendered with sample values", body = EmailPreviewView),
+        (status = 401, description = "Missing or invalid access token", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Insufficient scope", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "Unknown tenant or kind", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Invalid template (errors carry field and line)", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(
+        ("oauth2" = ["admin:settings:read"]),
+        ("oauth2" = ["admin:settings:write"]),
+        ("oauth2" = ["admin:read"]),
+        ("oauth2" = ["admin:write"]),
+    )
+)]
+pub(crate) async fn preview_email_template(
+    auth: AdminAuth,
+    State(state): State<AppState>,
+    Path((slug, kind)): Path<(String, String)>,
+    AdminJson(body): AdminJson<EmailPreviewRequest>,
+) -> AdminResult<Response> {
+    let _tenant = authorize(&state, &auth, &slug, Access::Read).await?;
+    let kind = kind_of(&kind)?;
+    match state
+        .admin_mail_settings()
+        .preview_template(kind, &body.into())
+    {
+        Ok(rendered) => Ok(json(StatusCode::OK, &EmailPreviewView::from(rendered))),
+        Err(TemplateError::Invalid {
+            field,
+            line,
+            message,
+        }) => Ok(template_problem(field, line, &message)),
+        Err(TemplateError::Core(e)) => Err(e.into()),
+    }
+}
+
 /// Remove the tenant override (back to the theme default). Idempotent.
 #[utoipa::path(
     delete,
@@ -315,6 +368,41 @@ pub(crate) async fn reset_email_template(
         .reset_template(tenant.id, kind, auth.actor(), &ctx)
         .await?;
     Ok(no_content())
+}
+
+/// Which SMTP server delivers the tenant's email: `tenant` (with its settings, never the
+/// password), `installation` (the operator's `smtp_url`, as `/system/info` reports
+/// `smtp_configured`) or `none`. Always 200 for a known tenant.
+#[utoipa::path(
+    get,
+    path = "/api/admin/v1/tenants/{slug}/email-delivery",
+    tag = "email",
+    operation_id = "getEmailDelivery",
+    params(("slug" = String, Path, description = "Tenant slug")),
+    responses(
+        (status = 200, description = "The delivery status", body = EmailDeliveryView),
+        (status = 401, description = "Missing or invalid access token", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Insufficient scope", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "Unknown tenant", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(
+        ("oauth2" = ["admin:settings:read"]),
+        ("oauth2" = ["admin:settings:write"]),
+        ("oauth2" = ["admin:read"]),
+        ("oauth2" = ["admin:write"]),
+    )
+)]
+pub(crate) async fn get_email_delivery(
+    auth: AdminAuth,
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> AdminResult<Response> {
+    let tenant = authorize(&state, &auth, &slug, Access::Read).await?;
+    let delivery = state
+        .admin_mail_settings()
+        .delivery(tenant.id, state.config().installation_smtp)
+        .await?;
+    Ok(json(StatusCode::OK, &EmailDeliveryView::from(delivery)))
 }
 
 /// Get the tenant's SMTP settings (never the password). 404 when the tenant uses the

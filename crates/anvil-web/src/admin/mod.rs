@@ -217,6 +217,8 @@ fn api_router() -> OpenApiRouter<AppState> {
             email::put_smtp,
             email::delete_smtp
         ))
+        .routes(routes!(email::preview_email_template))
+        .routes(routes!(email::get_email_delivery))
         .routes(routes!(email::test_smtp))
         .routes(routes!(
             connections::list_connections,

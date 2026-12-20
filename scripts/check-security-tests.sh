@@ -361,6 +361,14 @@ admin v0.2: new routes reject other tenants' tokens|$W/security_admin_v02.rs|eve
 admin v0.2: new routes require their scope|$W/security_admin_v02.rs|every_new_route_requires_its_scope
 admin v0.2: tenant signing/captcha need tenants write|$W/security_admin_v02.rs|tenant_signing_and_captcha_settings_need_the_tenants_write_scope
 admin v0.2: write-only secrets never disclosed|$W/security_admin_v02.rs|captcha_secret_and_smtp_password_are_never_disclosed
+admin 1.3: email delivery/preview need a token|$W/security_admin_email_v13.rs|email_delivery_and_preview_reject_a_missing_token
+admin 1.3: email delivery/preview reject other tenants' tokens|$W/security_admin_email_v13.rs|email_delivery_and_preview_reject_tokens_of_another_tenant
+admin 1.3: email delivery/preview require a settings scope|$W/security_admin_email_v13.rs|email_delivery_and_preview_require_a_settings_scope
+admin 1.3: email delivery/preview reject an unknown tenant|$W/security_admin_email_v13.rs|email_delivery_and_preview_reject_an_unknown_tenant
+admin 1.3: email preview rejects an unknown kind|$W/security_admin_email_v13.rs|preview_rejects_an_unknown_kind
+admin 1.3: email preview rejects an invalid template (field, line)|$W/security_admin_email_v13.rs|preview_rejects_an_invalid_template_with_field_and_line
+admin 1.3: email preview rejects unknown and missing fields|$W/security_admin_email_v13.rs|preview_rejects_unknown_and_missing_fields
+admin 1.3: email delivery never discloses the SMTP password|$W/admin_email_delivery.rs|email_delivery_reports_tenant_settings_without_the_password
 admin v0.2: write-only secrets never disclosed|$W/admin_api_v02.rs|captcha_secret_is_write_only
 admin v0.2: disabling an algorithm in use refused|$W/admin_api_v02.rs|disabling_a_signing_algorithm_in_use_is_refused_with_the_client_ids
 admin audit: failed actions record nothing|$W/admin_audit.rs|failed_admin_actions_record_nothing
