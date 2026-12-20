@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 09.3-18-PLAN.md
-last_updated: "2026-12-20T21:47:22.593Z"
+stopped_at: Completed 09.3-19-PLAN.md
+last_updated: "2026-12-20T22:14:46.463Z"
 last_activity: "2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)"
 progress:
   total_phases: 13
   completed_phases: 7
   total_plans: 271
-  completed_plans: 260
+  completed_plans: 261
 ---
 
 # Project State
@@ -288,6 +288,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.3 P16 | ~3h 20m | 2 tasks | 60 files |
 | Phase 09.3 P20 | 70min | 3 tasks | 27 files |
 | Phase 09.3 P18 | ~3h | 3 tasks | 60 files |
+| Phase 09.3 P19 | 3h | 3 tasks | 45 files |
 
 ## Accumulated Context
 
@@ -706,6 +707,9 @@ Recent decisions affecting current work:
 - [Phase 09.3]: 09.3-20: CopyField mono values are a wrapping read-only textarea
 - [Phase 09.3]: 09.3-20: webhook delete uses DangerZone; delete-webhook test id dropped
 - [Phase 09.3]: 09.3-18: .anvil-actions is the one action row (forms display:contents); phone account nav shows Overview + current group (CSS :has, no JS); account_method_row.html macro; two_step_warning only in the system tenant
+- [Phase 09.3]: 09.3-19: DataTable column roles via ColumnMeta augmentation of @tanstack/table-core (mobile, truncate, fit); listIsEmpty is the one empty condition
+- [Phase 09.3]: 09.3-19: EmptyState renders the create action from data (EmptyAction); while empty the header create action and search are hidden and the empty action reuses the header test id
+- [Phase 09.3]: 09.3-19: UX gate gained controls, clipped (>=1280 px) and empty checks
 
 ### Roadmap Evolution
 
@@ -728,6 +732,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-20T21:47:22.589Z
-Stopped at: Completed 09.3-18-PLAN.md
+Last session: 2026-12-20T22:14:46.427Z
+Stopped at: Completed 09.3-19-PLAN.md
 Resume file: None
