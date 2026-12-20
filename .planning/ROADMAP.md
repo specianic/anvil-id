@@ -482,7 +482,7 @@ Plans:
 - [ ] 09.3-03-PLAN.md — End-user design primitives (button variants, form controls, B3) and the account layout frame (wave 1)
 - [ ] 09.3-04-PLAN.md — Additive admin API: email-delivery status and template preview, negatives, OpenAPI/schema regeneration, useEmailDelivery (wave 1)
 - [ ] 09.3-05-PLAN.md — Tour extraction into lib/ux-tour.ts and expectWayBack (wave 1)
-- [ ] 09.3-06-PLAN.md — Console shell: account menu (B1), sticky bar + drawer, route announcer, shell specs (wave 2)
+- [ ] 09.3-06-PLAN.md — Console shell: account menu (B1), sticky bar + drawer, route announcer, shell specs (wave 3)
 - [ ] 09.3-07-PLAN.md — Applications: minimal create, .env CodeBlock (B5), next steps per kind (B6), app-kind column, empty state (B7) (wave 2)
 - [ ] 09.3-08-PLAN.md — Users, roles, sessions, attributes (type picker) on the primitives (wave 2)
 - [ ] 09.3-09-PLAN.md — Organizations on the primitives, SSO tab, summary strip (wave 2)
@@ -490,10 +490,10 @@ Plans:
 - [ ] 09.3-11-PLAN.md — Email (status, test send, preview) and webhooks (grouped events, test after create) (wave 2)
 - [ ] 09.3-12-PLAN.md — Branding (contrast, preview error), connections (guided, ChoiceCard), password import (wave 2)
 - [ ] 09.3-13-PLAN.md — Account overview at /ui/account/ (B2), return_to allowlist, Back to console, security rows (wave 2)
-- [ ] 09.3-14-PLAN.md — Sessions relative times, connected apps, profile layout, invitation landing (wave 2)
-- [ ] 09.3-15-PLAN.md — Signed-in page (B4), failed sign-in, error/logout pages, registration order, monogram, system label, language switcher (wave 2)
-- [ ] 09.3-16-PLAN.md — ux-gate.spec.ts in the default suite, cross-plan leftovers, full suite green (wave 3)
-- [ ] 09.3-17-PLAN.md — Phase gate: docs labels, 1.3.0, CHANGELOG/UPGRADING, tour re-run + AFTER review, owner push/tag checkpoint (wave 4)
+- [ ] 09.3-14-PLAN.md — Sessions relative times, connected apps, profile layout, invitation landing (wave 3)
+- [ ] 09.3-15-PLAN.md — Signed-in page (B4), failed sign-in, error/logout pages, registration order, monogram, system label, language switcher (wave 3)
+- [ ] 09.3-16-PLAN.md — ux-gate.spec.ts in the default suite, cross-plan leftovers, full suite green (wave 4)
+- [ ] 09.3-17-PLAN.md — Phase gate: docs labels, 1.3.0, CHANGELOG/UPGRADING, tour re-run + AFTER review, owner push/tag checkpoint (wave 5)
 
 ## Progress
 
