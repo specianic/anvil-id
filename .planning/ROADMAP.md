@@ -474,7 +474,7 @@ Plans:
 5. No-JS end-user flows, existing e2e and conformance keep passing; a re-run of the tour and a fresh critical review record before/after.
 **Requirements**: UI-09, UI-10, UI-11, UI-12, UI-13, UI-14
 **Depends on:** Phase 09.2
-**Plans:** 13/17 plans executed
+**Plans:** 14/17 plans executed
 
 Plans:
 - [x] 09.3-01-PLAN.md — Console primitives: PageHeader (titles, breadcrumb), EmptyState, StatusBadge, FormActions, ChoiceCard, CodeBlock, DataTable upgrade (wave 1)
@@ -491,7 +491,7 @@ Plans:
 - [x] 09.3-12-PLAN.md — Branding (contrast, preview error), connections (guided, ChoiceCard), password import (wave 2)
 - [x] 09.3-13-PLAN.md — Account overview at /ui/account/ (B2), return_to allowlist, Back to console, security rows (wave 2)
 - [x] 09.3-14-PLAN.md — Sessions relative times, connected apps, profile layout, invitation landing (wave 3)
-- [ ] 09.3-15-PLAN.md — Signed-in page (B4), failed sign-in, error/logout pages, registration order, monogram, system label, language switcher (wave 3)
+- [x] 09.3-15-PLAN.md — Signed-in page (B4), failed sign-in, error/logout pages, registration order, monogram, system label, language switcher (wave 3)
 - [ ] 09.3-16-PLAN.md — ux-gate.spec.ts in the default suite, cross-plan leftovers, full suite green (wave 4)
 - [ ] 09.3-17-PLAN.md — Phase gate: docs labels, 1.3.0, CHANGELOG/UPGRADING, tour re-run + AFTER review, owner push/tag checkpoint (wave 5)
 
