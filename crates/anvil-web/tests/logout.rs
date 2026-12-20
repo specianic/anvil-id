@@ -159,6 +159,22 @@ async fn no_parameters_confirm_then_sign_out() {
     let html = page.html();
     assert!(html.contains(">Sign out</button>"), "{html}");
     assert!(html.contains(r#"id="logout-cancel""#), "{html}");
+    // 1.3: the heading names the account; Sign out is the primary action, "Stay signed in" a
+    // secondary one.
+    assert!(
+        html.contains("<h1 id=\"page-heading\">Sign out ada@example.test?</h1>"),
+        "{html}"
+    );
+    assert!(
+        html.contains(
+            "<button type=\"submit\" id=\"logout-confirm-submit\" class=\"anvil-button-primary\">Sign out</button>"
+        ),
+        "{html}"
+    );
+    assert!(
+        html.contains("<a id=\"logout-cancel\" class=\"anvil-button-secondary\" href="),
+        "{html}"
+    );
     let (action, csrf) = confirm_form(&f.app, &page);
     assert!(action.starts_with("/ui/logout?flow="), "{action}");
 
@@ -662,9 +678,13 @@ async fn logout_errors_keep_the_contract_and_offer_a_way_forward() {
     assert!(html.contains(
         "role=\"alert\">The sign-out request is invalid: the post_logout_redirect_uri is not registered for this client.</p>"
     ), "{html}");
-    // Signed in: back to the app first, then the account page and the sign-out form.
+    // Signed in: back to the app first, then the account overview and the sign-out form.
     assert_eq!(href(&html, "link-back-to-app").as_deref(), Some(APP_HOME));
-    assert!(href(&html, "link-account").is_some(), "{html}");
+    assert_eq!(
+        href(&html, "link-account"),
+        Some(format!("{}/ui/account/", f.iss)),
+        "{html}"
+    );
     assert!(html.contains("id=\"form-sign-out\""), "{html}");
     assert!(f.session_active().await, "nothing changed");
 

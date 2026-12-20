@@ -263,7 +263,7 @@ async fn request(
         factor_token: token,
         ..Extras::default()
     };
-    drive_response(&state, &tenant, &loc, &nav, outcome, &extras, None)
+    drive_response(&state, &tenant, &loc, &nav, outcome, &extras, None).await
 }
 
 /// `POST /ui/login/email-code/verify?flow=`: the code from the email (module docs). 404 unless
@@ -327,6 +327,7 @@ async fn verify(
         &extras,
         Some(posted_token),
     )
+    .await
 }
 
 /// `Cache-Control: no-store` and `Referrer-Policy: no-referrer` (the page URL carries the token).
@@ -454,7 +455,7 @@ async fn link_submit(
         };
     match outcome {
         EmailLinkOutcome::Done(outcome) => {
-            outcome_response_with(&state, &tenant, &loc, &nav, outcome, &Extras::default())
+            outcome_response_with(&state, &tenant, &loc, &nav, outcome, &Extras::default()).await
         }
         EmailLinkOutcome::Continue(started) => {
             let extras = Extras {

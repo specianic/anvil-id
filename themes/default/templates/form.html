@@ -1,5 +1,7 @@
 {#- Renders a FormDescription. Usage: import "form.html" as forms, then call forms.render(form).
-    `submit_label` defaults to the translated "Continue". Labels and message texts arrive localized. -#}
+    `submit_label` defaults to the translated "Continue". Labels and message texts arrive localized.
+    Form-level messages sit above the fields (`anvil-form-error` when one is an error); field
+    messages (errors and hints such as the minimum password length) follow their input. -#}
 {% macro messages(list, prefix) -%}
 {% for m in list %}
 <p class="anvil-message anvil-message-{{ m.level }}" id="{{ prefix }}-msg-{{ loop.index }}" data-message-key="{{ m.key }}"{% if m.level == "error" %} role="alert"{% endif %}>{{ m.text }}</p>
@@ -9,6 +11,11 @@
 {% macro render(form, submit_label=none) -%}
 <form id="{{ form.id }}" method="post" action="{{ form.action }}" novalidate>
 <input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
+{% if form.messages %}
+<div class="anvil-form-messages{% if "error" in form.messages|map(attribute="level")|list %} anvil-form-error{% endif %}">
+{{ messages(form.messages, form.id) }}
+</div>
+{% endif %}
 {% for field in form.fields %}
 {% if field.kind == "hidden" %}
 <input type="hidden" id="{{ field.name }}" name="{{ field.name }}"{% if field.value is not none %} value="{{ field.value }}"{% endif %}>
@@ -26,11 +33,6 @@
 </div>
 {% endif %}
 {% endfor %}
-{% if form.messages %}
-<div class="anvil-form-messages">
-{{ messages(form.messages, form.id) }}
-</div>
-{% endif %}
 <button type="submit" id="{{ form.id }}-submit">{% if submit_label is none %}{{ t("form.continue") }}{% else %}{{ submit_label }}{% endif %}</button>
 </form>
 {%- endmacro %}

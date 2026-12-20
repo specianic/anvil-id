@@ -329,3 +329,126 @@ async fn pages_after_sign_in_have_no_language_switcher() {
     let html = app.get("/ui/account/").await.html();
     assert!(!html.contains("language-switcher"), "{html}");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Signed-in page, failed sign-in, error page, logout confirmation
+// ---------------------------------------------------------------------------------------------
+
+/// Audit B4: the signed-in page says who is signed in and where, offers "Manage your account"
+/// as the primary action and Sign out as a secondary one, and lists no apps (no service lists
+/// the apps a user can open).
+#[tokio::test]
+async fn signed_in_page_names_the_account_and_leads_to_it() {
+    let app = TestApp::new().await;
+    register(&app, "", ALICE, PASSWORD).await;
+    let resp = login(&app, "", ALICE, PASSWORD).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let html = resp.html();
+    assert!(
+        html.contains("<h1 id=\"page-heading\">You&#x27;re signed in</h1>"),
+        "{html}"
+    );
+    assert_eq!(html.matches("<h1").count(), 1, "{html}");
+    assert_eq!(
+        text_of(&html, "message-body"),
+        format!("Signed in as {ALICE} at Default.")
+    );
+    assert!(
+        tag(&html, "message-body").contains("data-message-key=\"login.signed_in\""),
+        "the message key stays the contract"
+    );
+    let account = tag(&html, "link-account");
+    assert!(
+        account.contains("class=\"anvil-button-primary\""),
+        "{account}"
+    );
+    assert_eq!(
+        attr(&html, "link-account", "href"),
+        Some(format!("{}/ui/account/", app.issuer(None)))
+    );
+    assert_eq!(text_of(&html, "link-account"), "Manage your account");
+    assert!(
+        tag(&html, "sign-out-submit").contains("class=\"anvil-button-secondary\""),
+        "{html}"
+    );
+    // The primary action comes before Sign out; no app list, no Back to app without an app.
+    assert!(html.find("link-account") < html.find("form-sign-out"));
+    assert!(!html.contains("id=\"link-back-to-app\""), "{html}");
+}
+
+#[tokio::test]
+async fn signed_in_page_in_the_system_tenant_says_anvilid_console() {
+    let app = TestApp::new().await;
+    let tenant = system_tenant(&app);
+    let mut settings = tenant.settings.clone();
+    settings.registration = anvil_core::model::RegistrationMode::Open;
+    set_settings(&app, tenant.id, settings).await;
+    register(&app, "/t/system", ALICE, PASSWORD).await;
+    let html = login(&app, "/t/system", ALICE, PASSWORD).await.html();
+    assert_eq!(
+        text_of(&html, "message-body"),
+        format!("Signed in as {ALICE} at AnvilID console.")
+    );
+    assert!(html.contains("id=\"link-console\""), "{html}");
+}
+
+/// After a failed sign-in the error is above the fields and the password field has focus.
+#[tokio::test]
+async fn failed_sign_in_puts_the_error_first_and_focuses_the_password() {
+    let app = TestApp::new().await;
+    register(&app, "", ALICE, PASSWORD).await;
+    let resp = submit_form(
+        &app,
+        "/ui/login",
+        &[("identifier", ALICE), ("password", "wrong password here")],
+    )
+    .await;
+    let resp = follow_prg(&app, resp).await;
+    assert_eq!(resp.status, 400, "{}", resp.text());
+    let html = resp.html();
+    let error = html
+        .find("data-message-key=\"login.invalid_credentials\"")
+        .expect("credential error");
+    assert!(
+        error < html.find("id=\"identifier\"").expect("field"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<div class=\"anvil-form-messages anvil-form-error\">"),
+        "{html}"
+    );
+    let password = tag(&html, "password");
+    assert!(password.contains("autofocus"), "{password}");
+    assert!(!tag(&html, "identifier").contains("autofocus"), "{html}");
+    assert_eq!(html.matches("autofocus").count(), 1, "{html}");
+
+    // A fresh sign-in page focuses the first field.
+    app.clear_cookies();
+    let html = app.get("/ui/login").await.html();
+    assert!(tag(&html, "identifier").contains("autofocus"), "{html}");
+    assert!(!tag(&html, "password").contains("autofocus"), "{html}");
+}
+
+/// Error pages: one heading, the status code as the small label, the contract sentence and the
+/// way forward as buttons (first primary).
+#[tokio::test]
+async fn error_page_has_one_heading_a_status_label_and_button_links() {
+    let app = TestApp::new().await;
+    let resp = app.get("/ui/does-not-exist").await;
+    assert_eq!(resp.status, 404);
+    let html = resp.html();
+    assert_eq!(html.matches("<h1").count(), 1, "{html}");
+    assert_eq!(text_of(&html, "error-label"), "Error 404");
+    assert_eq!(text_of(&html, "error-message"), "Page not found.");
+    assert!(
+        !html.contains("anvil-status\""),
+        "no second status line: {html}"
+    );
+    let first = html.find("id=\"link-").expect("a way forward");
+    let first_tag = &html[html[..first].rfind('<').expect("tag")..];
+    assert!(
+        first_tag.starts_with("<a id=\"link-")
+            && first_tag.contains("class=\"anvil-button-primary\""),
+        "{html}"
+    );
+}

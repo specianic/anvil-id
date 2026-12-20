@@ -307,6 +307,22 @@ async fn confirm_page(
         Some(home) => home.href,
         None => nav.url(tenant, loc, UiPage::Account(AccountSection::Sessions)),
     };
+    // The account being signed out, named in the heading. The confirmation only starts with a
+    // session; a user that cannot be loaded leaves the plain heading (the sign-out still works).
+    let account_email = match session {
+        Some(session) => match state
+            .ui_account_service()
+            .profile(tenant.tenant.id, session)
+            .await
+        {
+            Ok(profile) => Some(profile.email),
+            Err(e) => {
+                tracing::warn!(error = %e, "loading the account for the sign-out confirmation failed");
+                None
+            }
+        },
+        None => None,
+    };
     let jar = CookieJar::new().add(
         state
             .cookies()
@@ -314,6 +330,7 @@ async fn confirm_page(
     );
     let ctx = minijinja::context! {
         page => PageContext::for_tenant(state, tenant, loc, "title.logout_confirm").into_value(),
+        account_email => account_email,
         client_name => client_name,
         csrf_token => flow.csrf_token.expose_secret(),
         action => carry_ui_locales(

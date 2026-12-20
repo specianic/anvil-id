@@ -1,15 +1,20 @@
 {% extends "base.html" %}
 {#- Message page. Variables besides `page`: heading, body_key, body, sent_to (optional: the address
-    a confirmation email went to). The way forward comes from page.links (ui::nav::NavContext):
-    link-continue ("Continue to <app>"), link-login, link-account, link-console and the sign-out
-    form form-sign-out (POST to the end-session endpoint, which asks for confirmation). -#}
+    a confirmation email went to), signed_in_as (optional, signed-in page: the signed-in address).
+    The way forward comes from page.links (ui::nav::NavContext): link-continue ("Continue to
+    <app>"), link-login, link-account, link-back-to-app, link-console and the sign-out form
+    form-sign-out (POST to the end-session endpoint, which asks for confirmation).
+    The signed-in page (body_key `login.signed_in`) says who is signed in and where
+    ("Signed in as {email} at {tenant}." in message-body), offers "Manage your account"
+    (link-account, the primary action) and Sign out as a secondary button. -#}
 {% block heading %}{{ heading }}{% endblock %}
 {% block content %}
-<p class="anvil-lead" id="message-body" data-message-key="{{ body_key }}">{{ body }}</p>
+{% set signed_in = body_key == "login.signed_in" %}
+<p class="anvil-lead" id="message-body" data-message-key="{{ body_key }}">{% if signed_in and signed_in_as %}{{ t("signin_ux.signed_in_as", email=signed_in_as, tenant=page.tenant_name) }}{% else %}{{ body }}{% endif %}</p>
 {% if sent_to -%}
 <p id="message-sent-to">{{ t("nav.check_email_sent_to", email=sent_to) }}</p>
 {% endif -%}
-{% if page.links.continue_to or page.links.login or page.links.account or page.links.console -%}
+{% if page.links.continue_to or page.links.login or page.links.account or page.links.app_home or page.links.console -%}
 <nav class="anvil-links" aria-label="{{ t("nav.next_steps") }}">
 {% if page.links.continue_to -%}
 <a id="link-continue" href="{{ page.links.continue_to.href }}">{{ t("nav.continue_to", app=page.links.continue_to.app_name) }}</a>
@@ -18,7 +23,11 @@
 <a id="link-login" href="{{ page.links.login }}">{{ t("message.go_to_sign_in") }}</a>
 {% endif -%}
 {% if page.links.account -%}
-<a id="link-account" href="{{ page.links.account }}">{{ t("nav.go_to_account") }}</a>
+{% if signed_in %}<a id="link-account" class="anvil-button-primary" href="{{ page.links.account }}">{{ t("signin_ux.manage_account") }}</a>
+{% else %}<a id="link-account" href="{{ page.links.account }}">{{ t("nav.go_to_account") }}</a>
+{% endif %}{% endif -%}
+{% if page.links.app_home -%}
+<a id="link-back-to-app" href="{{ page.links.app_home.href }}">{{ t("errors_friendly.back_to_app", app=page.links.app_home.app_name) }}</a>
 {% endif -%}
 {% if page.links.console -%}
 <a id="link-console" href="{{ page.links.console }}">{{ t("nav.open_console") }}</a>

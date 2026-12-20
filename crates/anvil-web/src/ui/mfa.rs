@@ -203,7 +203,7 @@ async fn submit(
                 factor_token: token.clone(),
                 ..Extras::default()
             };
-            drive_response(&state, &tenant, &loc, &nav, outcome, &extras, token)
+            drive_response(&state, &tenant, &loc, &nav, outcome, &extras, token).await
         }
     }
 }

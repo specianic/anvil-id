@@ -447,7 +447,7 @@ async fn submit(
             if let FlowOutcome::Render(form) = &outcome {
                 extras.upstream = identify_buttons(&state, &tenant, &loc, form).await;
             }
-            outcome_response_with(&state, &tenant, &loc, &nav, outcome, &extras)
+            outcome_response_with(&state, &tenant, &loc, &nav, outcome, &extras).await
         }
         other => sign_in_gate_page(&state, &tenant, &loc, &nav, other).await,
     }
@@ -525,7 +525,7 @@ async fn sign_in_gate_page(
             if let FlowOutcome::Render(form) = &outcome {
                 extras.upstream = identify_buttons(state, tenant, loc, form).await;
             }
-            outcome_response_with(state, tenant, loc, nav, outcome, &extras)
+            outcome_response_with(state, tenant, loc, nav, outcome, &extras).await
         }
         DriveOutcome::Locked {
             form, retry_after, ..
@@ -623,7 +623,7 @@ async fn identify(
                 extras.upstream = identify_buttons(&state, &tenant, &loc, f).await;
                 extras.captcha = tenant.tenant.settings.captcha.as_ref().filter(|_| captcha);
             }
-            outcome_response_with(&state, &tenant, &loc, &nav, *outcome, &extras)
+            outcome_response_with(&state, &tenant, &loc, &nav, *outcome, &extras).await
         }
         Ok(Identified::StartIdp(idp)) => {
             let current = match current_browser_session(&state, &tenant, &jar).await {
@@ -1089,7 +1089,7 @@ async fn flow_passkey_finish(
         factor_token: form.factor_token.clone().filter(|t| !t.is_empty()),
         ..Extras::default()
     };
-    outcome_response_with(state, tenant, loc, &nav, outcome, &extras)
+    outcome_response_with(state, tenant, loc, &nav, outcome, &extras).await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1870,7 +1870,7 @@ fn message_heading(key: &str) -> &'static str {
         "verification.done" => "heading.email_confirmed",
         "registration.disabled" => "heading.registration_unavailable",
         OTHER_BROWSER | LINK_INVALID => "title.magic_link",
-        SIGNED_IN => "heading.signed_in",
+        SIGNED_IN => "signin_ux.heading_signed_in",
         CODES_GONE => "heading.recovery_codes_gone",
         _ => "heading.done",
     }
@@ -1909,6 +1909,34 @@ fn message_page_with(
     sent_to: Option<&str>,
     jar: CookieJar,
 ) -> Response {
+    let extras = MessageExtras {
+        sent_to,
+        signed_in_as: None,
+    };
+    render_message(state, tenant, loc, key, nav, extras, jar)
+}
+
+/// Values of `message.html` besides the message itself.
+struct MessageExtras<'a> {
+    /// The address a confirmation email was sent to (`message-sent-to`).
+    sent_to: Option<&'a str>,
+    /// The signed-in address of the signed-in page.
+    signed_in_as: Option<&'a str>,
+}
+
+fn render_message(
+    state: &AppState,
+    tenant: &ResolvedTenant,
+    loc: &Locale,
+    key: &str,
+    nav: &NavContext,
+    extras: MessageExtras<'_>,
+    jar: CookieJar,
+) -> Response {
+    let MessageExtras {
+        sent_to,
+        signed_in_as,
+    } = extras;
     let mut page = PageContext::for_tenant(state, tenant, loc, message_heading(key));
     page.links = nav
         .way_forward(state, tenant, loc, key == SIGNED_IN || key == CODES_GONE)
@@ -1920,6 +1948,7 @@ fn message_page_with(
         body_key => key,
         body => state.renderer().text(loc, key),
         sent_to => sent_to,
+        signed_in_as => signed_in_as,
     };
     match state.renderer().page("message.html", ctx) {
         Ok(html) => (StatusCode::OK, jar, html).into_response(),
@@ -2169,13 +2198,13 @@ pub(super) async fn submit_page(
         let jar = CookieJar::new().add(state.cookies().clear_flow(&tenant.tenant));
         return message_page_with(state, tenant, loc, CHECK_EMAIL, &nav, Some(&shown), jar);
     }
-    drive_response(state, tenant, loc, &nav, outcome, &Extras::default(), None)
+    drive_response(state, tenant, loc, &nav, outcome, &Extras::default(), None).await
 }
 
 /// Encodes a [`DriveOutcome`] of a page that shows no sign-in extras of its own beyond
 /// `extras` (the factor token of the email-code and second-factor pages). `locked_token` is the
 /// factor token a locked form keeps.
-pub(super) fn drive_response(
+pub(super) async fn drive_response(
     state: &AppState,
     tenant: &ResolvedTenant,
     loc: &Locale,
@@ -2186,7 +2215,7 @@ pub(super) fn drive_response(
 ) -> Response {
     match outcome {
         DriveOutcome::Flow { outcome, .. } => {
-            outcome_response_with(state, tenant, loc, nav, outcome, extras)
+            outcome_response_with(state, tenant, loc, nav, outcome, extras).await
         }
         DriveOutcome::Locked {
             form, retry_after, ..
@@ -2225,11 +2254,12 @@ fn continue_url(tenant: &ResolvedTenant, loc: &Locale, next: Continue) -> String
 /// allowlisted return target on the tenant's own UI origin (303), or show the signed-in page.
 /// Recovery codes of a second factor enrolled in the flow are never part of this answer: they
 /// go through [`recovery_codes_redirect`] first.
-pub(super) fn signed_in_response(
+pub(super) async fn signed_in_response(
     state: &AppState,
     tenant: &ResolvedTenant,
     loc: &Locale,
     continue_to: Option<Continue>,
+    session: Option<&BrowserSession>,
     jar: CookieJar,
 ) -> Response {
     // Every sign-in can switch away from another user's session in this browser (the flow
@@ -2241,8 +2271,52 @@ pub(super) fn signed_in_response(
             (StatusCode::SEE_OTHER, jar, [(header::LOCATION, location)]).into_response()
         }
         // Without a continuation there is no live request: the way forward is the account.
-        None => message_page(state, tenant, loc, SIGNED_IN, &NavContext::none(), jar),
+        None => signed_in_page(state, tenant, loc, session, jar).await,
     }
+}
+
+/// The signed-in page ([`SIGNED_IN`]): who is signed in and where ("Signed in as {email} at
+/// {tenant}", from the new session's user through [`AccountService::profile`]), "Manage your
+/// account" as the primary action and Sign out as a secondary one. It lists no applications:
+/// the only existing listing (`ConsentService::list`) holds consent grants, not the apps a
+/// user can open (no home URL, first-party apps without consent missing), so a list would be
+/// incomplete. Without a session, or when the user cannot be loaded (logged), the page keeps
+/// the plain "You are signed in." sentence: the sign-in itself succeeded and its cookie goes out.
+///
+/// [`AccountService::profile`]: anvil_core::service::account::AccountService::profile
+async fn signed_in_page(
+    state: &AppState,
+    tenant: &ResolvedTenant,
+    loc: &Locale,
+    session: Option<&BrowserSession>,
+    jar: CookieJar,
+) -> Response {
+    let email = match session {
+        Some(session) => match state
+            .ui_account_service()
+            .profile(tenant.tenant.id, session)
+            .await
+        {
+            Ok(profile) => Some(profile.email),
+            Err(e) => {
+                tracing::warn!(error = %e, "loading the signed-in user for the signed-in page failed");
+                None
+            }
+        },
+        None => None,
+    };
+    render_message(
+        state,
+        tenant,
+        loc,
+        SIGNED_IN,
+        &NavContext::none(),
+        MessageExtras {
+            sent_to: None,
+            signed_in_as: email.as_deref(),
+        },
+        jar,
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2454,7 +2528,7 @@ async fn recovery_codes_confirm(
 
 /// Maps a flow outcome of a tenant self-service page to a response, with sign-in page extras
 /// for a rendered form.
-pub(super) fn outcome_response_with(
+pub(super) async fn outcome_response_with(
     state: &AppState,
     tenant: &ResolvedTenant,
     loc: &Locale,
@@ -2544,12 +2618,13 @@ pub(super) fn outcome_response_with(
             let jar = CookieJar::new()
                 .add(cookies.clear_flow(&tenant.tenant))
                 .add(cookies.session_cookie(&tenant.tenant, cookie.token.expose_secret()));
-            signed_in_response(state, tenant, loc, continue_to, jar)
+            signed_in_response(state, tenant, loc, continue_to, Some(&cookie.session), jar).await
         }
         FlowOutcome::SteppedUp { continue_to, .. } => {
-            // The session was upgraded in place: its cookie stays.
+            // The session was upgraded in place: its cookie stays. The outcome does not carry
+            // it, so a signed-in page here does not name the account.
             let jar = CookieJar::new().add(cookies.clear_flow(&tenant.tenant));
-            signed_in_response(state, tenant, loc, continue_to, jar)
+            signed_in_response(state, tenant, loc, continue_to, None, jar).await
         }
         FlowOutcome::SetupSubmitted { .. } => core_error_page_in(
             state,
