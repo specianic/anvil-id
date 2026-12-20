@@ -453,7 +453,8 @@ function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
               data-testid="iat-uses"
             />
           </div>
-          <Button type="submit" disabled={create.isPending} data-testid="create-iat">
+          {/* Secondary: the page's primary action is "Save registration settings" (one primary per page). */}
+          <Button type="submit" variant="outline" disabled={create.isPending} data-testid="create-iat">
             {create.isPending ? "Creating…" : "Create token"}
           </Button>
         </form>

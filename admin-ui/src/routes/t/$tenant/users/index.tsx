@@ -32,12 +32,6 @@ const col = createColumnHelper<DataTableFeatures, UserView>();
 
 function columnsFor(tenant: string) {
   return col.columns([
-    col.accessor((u) => userName(u) ?? "", {
-      id: "name",
-      header: "Name",
-      meta: { mobile: "subtitle" },
-      cell: (info) => info.getValue() || <span className="text-muted-foreground">—</span>,
-    }),
     col.accessor("email", {
       header: "Email",
       meta: { mobile: "title", truncate: true },
@@ -50,6 +44,12 @@ function columnsFor(tenant: string) {
           {info.getValue()}
         </Link>
       ),
+    }),
+    col.accessor((u) => userName(u) ?? "", {
+      id: "name",
+      header: "Name",
+      meta: { mobile: "subtitle" },
+      cell: (info) => info.getValue() || <span className="text-muted-foreground">—</span>,
     }),
     col.accessor("email_verified", {
       header: "Verified",

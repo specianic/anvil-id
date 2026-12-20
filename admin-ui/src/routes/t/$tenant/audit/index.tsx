@@ -269,7 +269,13 @@ function RefCell({
   const resolved = useResolved(target);
   if (target && resolved) {
     return (
-      <span className="text-xs break-all" data-testid="audit-ref" data-resolved="true" data-kind={target.kind}>
+      <span
+        className="block text-xs max-md:break-all md:truncate"
+        title={resolved.name}
+        data-testid="audit-ref"
+        data-resolved="true"
+        data-kind={target.kind}
+      >
         {prefix ? <span className="text-muted-foreground">{prefix} </span> : null}
         {/* Paths come from lookup() above; the typed route union cannot express the switch. */}
         <Link to={resolved.to as never} params={resolved.params as never} className="link">
@@ -281,16 +287,16 @@ function RefCell({
   if (!raw) return <span className="text-xs">{prefix ?? "—"}</span>;
   if (carried) {
     return (
-      <span className="text-xs break-all" data-testid="audit-ref" data-resolved="false" title={raw}>
+      <span className="block text-xs max-md:break-all md:truncate" data-testid="audit-ref" data-resolved="false" title={raw}>
         {prefix ? <span className="text-muted-foreground">{prefix} </span> : null}
         {carried}
       </span>
     );
   }
   return (
-    <span className="text-xs" data-testid="audit-ref" data-resolved="false">
+    <span className="block text-xs md:truncate" data-testid="audit-ref" data-resolved="false" title={raw}>
       {prefix ? <span className="text-muted-foreground">{prefix} </span> : null}
-      <span className="font-mono" title={raw}>
+      <span className="font-mono">
         {shortId(raw)}
       </span>
       {raw.length > 12 && <span className="sr-only"> (shortened; the full id is in the details)</span>}
@@ -439,6 +445,7 @@ function AuditTable({ search, filters }: { search: AuditSearch; filters: ReactNo
         }),
         col.accessor("actor", {
           header: "Actor",
+          meta: { truncate: true },
           cell: (info) => (
             <RefCell
               target={actorRef(info.getValue(), tenant)}
@@ -449,6 +456,7 @@ function AuditTable({ search, filters }: { search: AuditSearch; filters: ReactNo
         }),
         col.accessor("target", {
           header: "Target",
+          meta: { truncate: true },
           cell: (info) => (
             <RefCell
               target={targetRef(info.row.original, tenant)}
