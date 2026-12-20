@@ -518,7 +518,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
 | 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
 | 9.2 Operator UX (1.2.0) | 8/8 | Complete (v1.2.0) | 2026-12-19 |
-| 9.3 UI/UX overhaul (1.3.0) | 16/21 | In progress (gap closure 18-21 after the 2026-12-20 re-review; 17 checkpoint pending) | - |
+| 9.3 UI/UX overhaul (1.3.0) | 19/21 | Gap closure: awaiting re-review and owner checkpoint | - |
 
 ---
 *Roadmap created: 2026-11-25*

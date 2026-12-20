@@ -39,7 +39,18 @@ The registration form's field order changed (headless clients select fields by n
 - **Info message `password.min_length`** (`args.min`) on the new-password field of registration and
   password reset, in the HTML pages and the headless API.
 - **UX gate in the default e2e suite:** axe at 1440 and 390 px, no horizontal overflow at 390 px,
-  no console errors on healthy pages, unique page titles and a way back on every account page.
+  no console errors on healthy pages, unique page titles and a way back on every account page. It
+  also checks styled form controls, unclipped console tables at desktop width, the one empty-state
+  rule, and (at 390 px, with JavaScript on and off) that the current account navigation item is
+  visible.
+- **Theme:** `account_method_row.html`, one macro for the security page's method rows (passkeys,
+  authenticator app, recovery codes), importable by theme overrides; `#two-step-cta` (links to the
+  authenticator app row); `#two-step-warning` on the security page and the overview for console
+  administrators without 2-step verification; `#passkey-name-hint`; the `.anvil-actions` row with
+  the ids `message-actions`, `error-actions`, `logout-actions` and `root-actions`; the classes
+  `.anvil-divider`, `.anvil-error-sentence` and `.anvil-method-*`.
+- **Console:** an attribute's schema `title` is its Label (new Label field); titled choice
+  attributes open in the type picker instead of as Custom JSON Schema.
 
 ### Changed
 
@@ -59,6 +70,38 @@ The registration form's field order changed (headless clients select fields by n
   logout confirmation names the account.
 - Console pages share one page header (breadcrumb, title, description, actions), data table, empty
   state, status badge, form actions and code block implementation.
+- **Sign-in-side ways forward and Sign out share one action row** on the signed-in, signed-out,
+  root, logout confirmation and error pages: the first link is primary, the rest secondary; equal
+  widths in the card, stacked at full width on a phone.
+- **Error pages:** the contract sentence (`#error-message`) is plain body text and no longer
+  `role="alert"`; the sentence and `data-error-key` are unchanged. Signed in, an error page offers
+  "Go to your account" next to Sign out.
+- **Account area on phones:** the navigation shows Overview and the current section's group as
+  wrapping items and never scrolls sideways; Overview sits above the navigation groups.
+  `#account-nav-linked` is no longer shown on `/ui/account/linked` when the tenant has no
+  connections.
+- **Account pages** no longer repeat their heading as a second heading (the ids `profile-heading`,
+  `email-heading`, `email-confirm-heading`, `password-heading`, `sessions-heading` and
+  `linked-heading` are removed). The security page shows each method once with one status and one
+  action; "This device" Sign out is a secondary button; the password page states the policy's
+  minimum length; the Email page's "Verified" is a badge; the sign-in "or" is a divider.
+- **Console controls:** checkboxes, radios and selects use one styled look; file inputs share one
+  style. Page actions stay on the page title's row; on a phone the top bar shows the current
+  tenant.
+- **Console tables** no longer scroll sideways on desktop; long values are cut to one line with
+  the full text on hover. Phone cards show the title, subtitle and status first.
+- **Console empty lists** show one "Create <thing>" button and no search; create buttons read
+  "Create <thing>" throughout.
+- **Console labels:** "URL name" (slug), "Unpublished on" (signing keys), "Options", "Export all
+  users", "JSON Lines"; client authentication methods read "Client secret in the Authorization
+  header", "Client secret in the request body" and "Signed JWT (private key)"; the template syntax
+  hint names MiniJinja. The audit log names users, applications, organizations, connections and
+  webhook endpoints.
+- **Console pages:** the Applications list dropped the "Created by" column (dynamically registered
+  apps keep a badge); the application header shows Type, Authentication, Created and Updated, and
+  "Created by" only for self-registered apps. Getting started counts only the required steps; the
+  sign-up choice and sign-in connections are marked Optional. Webhook endpoint deletion moved into
+  the Danger zone (type the name to confirm).
 
 ### Fixed
 
@@ -68,6 +111,12 @@ The registration form's field order changed (headless clients select fields by n
 - Code blocks in the console have one focusable scroll region instead of two nested ones.
 - The console no longer probes `GET …/smtp` (and logs a `404`) to find out whether email is
   configured.
+- The console's email template preview shows the HTML version at email width (600 px), scaled to
+  fit its column on desktop and phone, instead of a cut-off frame.
+- Issuer and other copyable URLs wrap instead of being cut off on phones.
+- Email addresses no longer break mid-word on the end-user pages; links inside small text use the
+  body size; the branding preview's sample error is a sentence; the account header on a phone keeps
+  the address on one line.
 
 ### Known limitations
 
@@ -78,6 +127,11 @@ The registration form's field order changed (headless clients select fields by n
 - In the email template preview, inline `style=` in an override is not applied and logs a CSP
   message (the preview frame inherits the console's `style-src 'self'`); the sent email is not
   affected.
+- The audit log shows a name only for users, applications, organizations, connections and webhook
+  endpoints. Sessions and tokens, signing keys, roles and organization roles, invitations,
+  organization domains, tenants, settings, templates, attributes, password profiles and initial
+  access tokens show the name the event carries or a shortened id (no admin lookup by id returns
+  their name).
 
 ## [1.2.0] - 2026-12-19
 

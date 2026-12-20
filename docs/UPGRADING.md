@@ -932,6 +932,13 @@ moved to a new page (see below). Renamed pages and controls:
 | Back-channel logout (section) | Sign-out notifications |
 | Organization tab Connections | SSO |
 | "Login settings saved." | "Sign-in settings saved." |
+| Slug (tenants, connections, organization SSO) | URL name |
+| Client authentication: Client secret (HTTP Basic), Client secret (in the request body), Private key (signed JWT assertion) | Client secret in the Authorization header, Client secret in the request body, Signed JWT (private key) |
+| Signing keys column: Leaves JWKS | Unpublished on |
+| Attributes column: Flags | Options |
+| Users: Export all (NDJSON) | Export all users |
+| New attribute, New connection, New role, New organization, New endpoint | Create attribute, Create connection, Create role, Create organization, Create endpoint |
+| Webhook endpoint: Delete button | Danger zone: type the name, then "Delete endpoint" |
 
 Protocol terms (client ID, client secret, PKCE, PAR, `client_credentials`) stay in the help text
 next to the new labels. The admin API, the tenant configuration document and the CLI keep their
@@ -976,8 +983,8 @@ The OpenAPI document lists both new operations. Additions are compatible under t
   to the overview instead of the profile page.
 - **Account navigation:** the first entry is the new `account-nav-overview`, followed by profile,
   email, password, security, sessions, apps, linked, attributes, in three labelled groups.
-  `account-nav-linked` is shown only when the tenant has at least one upstream connection (or on
-  the Linked accounts page itself). System-tenant users get `link-console` ("Back to console") in
+  `account-nav-linked` is shown only when the tenant has at least one upstream connection (also
+  on the Linked accounts page itself: without connections that page marks no item current). System-tenant users get `link-console` ("Back to console") in
   the account header. Theme overrides and tests that select account ids should check the
   [theme README](https://github.com/specianic/anvil-id/blob/main/themes/default/README.md) selector
   contract, which lists every new id and class.
@@ -986,6 +993,48 @@ The OpenAPI document lists both new operations. Additions are compatible under t
   card.
 - Session times read as relative times ("5 minutes ago"), with the UTC time next to them; the
   current session is marked "This device".
+- **Phone navigation:** below 48rem the account navigation shows Overview and the group that holds
+  the current page (`aria-current="page"`) as wrapping items; the other groups are hidden with CSS
+  `:has()` and stay reachable from the overview's section links. It never scrolls sideways and
+  needs no JavaScript.
+- **Console administrators without 2-step verification** (system-tenant users with no passkey and
+  no authenticator app) see `#two-step-warning` on the security page and the overview, and the
+  2-step status uses `anvil-status-warn`. `#two-step-cta` links to the authenticator app row
+  (`#totp`).
+
+### Theme overrides
+
+Operators who override templates of the default theme should compare their copies with 1.3.0.
+What changed in the selector contract (the
+[theme README](https://github.com/specianic/anvil-id/blob/main/themes/default/README.md) lists
+every id and class):
+
+- **New `account_method_row.html`:** the security page renders its passkeys, authenticator app and
+  recovery code rows through this macro (title, one-line description, one status, one action). An
+  `account_security.html` override can import it (`{% call %}` with the row's status markup).
+  "You have no passkeys yet." is no longer rendered; `passkeys-empty` is now the "Not set
+  up" status mark. New ids `two-step-cta`, `two-step-warning` and `passkey-name-hint`; new classes
+  `anvil-method-title`, `anvil-method-desc`, `anvil-method-status`, `anvil-method-action`.
+- **Removed duplicate headings:** account pages no longer repeat their h1 as an h2. The ids
+  `profile-heading`, `email-heading`, `email-confirm-heading`, `password-heading`,
+  `sessions-heading` and `linked-heading` are gone; select `#page-heading` instead. Sections that
+  lost their h2 are no longer `aria-labelledby` a heading.
+- **One action row:** `message.html`, `error.html`, `logged_out.html`, `logout_confirm.html` and
+  `root.html` put their ways forward and the sign-out form in one `.anvil-actions` row with the ids
+  `message-actions`, `error-actions`, `logout-actions` and `root-actions` (a `<nav aria-label="Next
+  steps">` with links only, a `<div role="group">` when it holds a form). A form inside the row is
+  `display: contents`. Way-forward links render `id`, `href`, `class` in that order.
+- **`#error-message`** is plain body text with the class `anvil-error-sentence` and no longer has
+  `role="alert"`; the sentence and `data-error-key` are unchanged. Signed in, `error.html` offers
+  "Go to your account" in `#error-actions`.
+- **`account_base.html`:** Overview (`account-nav-overview`) sits above the navigation groups
+  (`.anvil-account-nav-top`); the header renders `brand-monogram` and the signed-in line
+  (`.anvil-account-identity`); `account-nav-linked` no longer depends on the current page (the
+  `or current == "linked"` condition is gone). The phone rule above is CSS in `anvil.css`, so an
+  override of `account_base.html` that keeps the `.anvil-account-nav-group` wrappers keeps it.
+- **Other markup:** `#login-passkey-or` has the classes `anvil-divider anvil-passkey-companion`;
+  `#email-verified` is an `anvil-badge` ("Verified"); the current session's Sign out is
+  `anvil-button-secondary`; new class `anvil-divider`.
 
 ### Sign-in pages
 
