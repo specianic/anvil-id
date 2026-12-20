@@ -1,10 +1,12 @@
 // One webhook endpoint: settings, enable/disable, secret rotation (new secret shown once), test
-// send and the delivery log with redelivery.
+// send and the delivery log with redelivery. Deleting the endpoint is in the Danger zone at the end
+// of the page (type the endpoint's name to confirm), as on the other detail pages.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DangerZone } from "@/components/DangerZone";
 import { DeliveryLog, deliveriesQueryKey } from "@/components/DeliveryLog";
 import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
@@ -99,7 +101,8 @@ function Overview({ endpoint }: { endpoint: WebhookEndpoint }) {
         {toggle.error ? <ProblemAlert error={toggle.error} /> : null}
         {test.error ? <ProblemAlert error={test.error} /> : null}
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => test.mutate()} disabled={test.isPending} data-testid="send-webhook-test">
+          {/* Outline: the settings form's Save is the page's one primary action (one empty-state rule). */}
+          <Button variant="outline" onClick={() => test.mutate()} disabled={test.isPending} data-testid="send-webhook-test">
             {test.isPending ? "Sending…" : "Send test event"}
           </Button>
           <Button
@@ -163,8 +166,7 @@ function EditEndpoint({ endpoint }: { endpoint: WebhookEndpoint }) {
 function Credentials({ endpoint }: { endpoint: WebhookEndpoint }) {
   const tenant = useTenant();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const [confirm, setConfirm] = useState<"rotate" | "delete" | null>(null);
+  const [confirm, setConfirm] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
 
   const rotate = useMutation({
@@ -179,31 +181,16 @@ function Credentials({ endpoint }: { endpoint: WebhookEndpoint }) {
       return rotated.endpoint;
     },
     onSuccess: (saved) => {
-      setConfirm(null);
+      setConfirm(false);
       queryClient.setQueryData(["webhook", tenant, endpoint.id], saved);
     },
   });
-  const remove = useMutation({
-    mutationFn: async () => {
-      await api.DELETE("/api/admin/v1/tenants/{slug}/webhooks/{id}", {
-        params: { path: { slug: tenant, id: endpoint.id } },
-      });
-    },
-    onSuccess: async () => {
-      setConfirm(null);
-      queryClient.removeQueries({ queryKey: ["webhook", tenant, endpoint.id] });
-      queryClient.removeQueries({ queryKey: deliveriesQueryKey(tenant, endpoint.id) });
-      await queryClient.invalidateQueries({ queryKey: ["webhooks", tenant] });
-      await navigate({ to: "/t/$tenant/webhooks", params: { tenant } });
-    },
-  });
-  const active = confirm === "rotate" ? rotate : remove;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Secret and removal</h2>
+          <h2>Signing secret</h2>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -222,35 +209,56 @@ function Credentials({ endpoint }: { endpoint: WebhookEndpoint }) {
           </OneTimeSecret>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setConfirm("rotate")} data-testid="rotate-webhook-secret">
+          <Button variant="outline" onClick={() => setConfirm(true)} data-testid="rotate-webhook-secret">
             Rotate secret
-          </Button>
-          <Button variant="destructive" onClick={() => setConfirm("delete")} data-testid="delete-webhook">
-            Delete endpoint
           </Button>
         </div>
       </CardContent>
       <ConfirmDialog
-        open={confirm !== null}
-        title={confirm === "rotate" ? "Rotate the signing secret?" : "Delete this endpoint?"}
-        description={
-          <p>
-            {confirm === "rotate"
-              ? "A new secret is generated. Deliveries are signed with both secrets for 24 hours."
-              : "The endpoint and its delivery log are removed. Pending deliveries are dropped."}
-          </p>
-        }
-        confirmLabel={confirm === "rotate" ? "Rotate secret" : "Delete endpoint"}
-        onConfirm={() => active.mutate()}
+        open={confirm}
+        title="Rotate the signing secret?"
+        description={<p>A new secret is generated. Deliveries are signed with both secrets for 24 hours.</p>}
+        confirmLabel="Rotate secret"
+        onConfirm={() => rotate.mutate()}
         onCancel={() => {
           rotate.reset();
-          remove.reset();
-          setConfirm(null);
+          setConfirm(false);
         }}
-        pending={active.isPending}
-        error={active.error}
+        pending={rotate.isPending}
+        error={rotate.error}
       />
     </Card>
+  );
+}
+
+/** Deleting the endpoint, in the Danger zone at the end of the page (as on the other detail pages). */
+function DeleteEndpoint({ endpoint }: { endpoint: WebhookEndpoint }) {
+  const tenant = useTenant();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const remove = useMutation({
+    mutationFn: async () => {
+      await api.DELETE("/api/admin/v1/tenants/{slug}/webhooks/{id}", {
+        params: { path: { slug: tenant, id: endpoint.id } },
+      });
+    },
+    onSuccess: async () => {
+      queryClient.removeQueries({ queryKey: ["webhook", tenant, endpoint.id] });
+      queryClient.removeQueries({ queryKey: deliveriesQueryKey(tenant, endpoint.id) });
+      await queryClient.invalidateQueries({ queryKey: ["webhooks", tenant] });
+      await navigate({ to: "/t/$tenant/webhooks", params: { tenant } });
+    },
+  });
+  return (
+    <DangerZone
+      title="Delete this endpoint"
+      description="The endpoint and its delivery log are removed. Pending deliveries are dropped. This cannot be undone."
+      confirmText={endpoint.name}
+      actionLabel="Delete endpoint"
+      onConfirm={() => remove.mutate()}
+      pending={remove.isPending}
+      error={remove.error}
+    />
   );
 }
 
@@ -299,6 +307,7 @@ function WebhookPage() {
           </Card>
           <EditEndpoint endpoint={query.data} />
           <Credentials endpoint={query.data} />
+          <DeleteEndpoint endpoint={query.data} />
         </>
       )}
     </section>

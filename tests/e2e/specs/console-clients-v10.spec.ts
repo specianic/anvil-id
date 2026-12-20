@@ -4,6 +4,8 @@
 // allowed origins (a wildcard origin refused next to the field), and creates and deletes a
 // Firebase password hash profile whose signer key is never shown back. DX-09 (09.1-05): the
 // "Also put email and profile claims in the ID token" option is saved, persists and is cleared again.
+// 2026-12-20 re-review: the client page header (`client-facts`) shows what differs between apps
+// (type, authentication, created, updated); "Created by" only for a self-registered app.
 //
 // Runs in a tenant of its own, deleted afterwards, signed in as a console administrator created
 // with createConsoleAdmin.
@@ -27,6 +29,7 @@ import { expect, test } from '@playwright/test';
 import { expectNoA11yViolations } from '../fixtures/axe';
 import { adminCall, tenantPath } from '../lib/admin-api';
 import { createClient } from '../lib/anvil';
+import { tenantIssuer } from '../lib/upstream';
 import { openSectionFromNav, openTenantPage, setUpConsoleTenant, type ConsoleTenant } from '../lib/console-v10';
 
 let tenant: ConsoleTenant | undefined;
@@ -104,6 +107,14 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     await expect(form.getByTestId('client-id-token-scope-claims')).not.toBeChecked();
     await expect(form.getByTestId('client-id-token-scope-claims')).toBeEnabled();
     await expectNoA11yViolations(page);
+  });
+
+  await test.step('the header shows what differs between apps; no "Created by" for an admin-created app', async () => {
+    const facts = page.getByTestId('client-facts');
+    const terms = facts.getByRole('term');
+    await expect(terms).toHaveText(['Type', 'Authentication', 'Created', 'Updated']);
+    await expect(facts.getByTestId('client-facts-auth')).toHaveText('None (public client, PKCE)');
+    await expect(facts.getByTestId('client-facts-auth')).toHaveAttribute('data-auth-method', 'none');
   });
 
   await test.step('an agent that skips consent is refused on the consent field', async () => {
@@ -252,5 +263,28 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     await expect(page.locator(`[data-testid="profile-row"][data-name="${profileName}"]`)).toHaveCount(0);
     const list = await adminCall<{ items: HashProfile[] }>(token, 'GET', tenantPath(slug, '/password-hash-profiles'));
     expect(list.items.map((p) => p.name)).not.toContain(profileName);
+  });
+
+  await test.step('a self-registered app shows "Created by" and its plain authentication label', async () => {
+    await adminCall(token, 'PATCH', tenantPath(slug), { settings: { dcr: { policy: 'open' } } });
+    const res = await fetch(`${tenantIssuer(slug)}/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        redirect_uris: ['https://v10-dcr.example.test/callback'],
+        client_name: 'e2e v10 self-registered',
+        grant_types: ['authorization_code'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'client_secret_post',
+        scope: 'openid',
+      }),
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const registered = (await res.json()) as { client_id: string };
+    await openTenantPage(page, slug, `clients/${encodeURIComponent(registered.client_id)}`);
+    const facts = page.getByTestId('client-facts');
+    await expect(facts.getByRole('term')).toHaveText(['Type', 'Authentication', 'Created by', 'Created', 'Updated']);
+    await expect(facts).toContainText('The app itself (dynamic registration)');
+    await expect(facts.getByTestId('client-facts-auth')).toHaveText('Client secret in the request body');
   });
 });

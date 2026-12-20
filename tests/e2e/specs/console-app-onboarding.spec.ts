@@ -202,15 +202,26 @@ test('console: guided app creation by type, integration values, safe client dele
     return clientId;
   }
 
-  await test.step('Web app: confidential, client secret (HTTP Basic), code + refresh, PKCE, consent skipped', async () => {
+  await test.step('Web app: confidential, client secret in the Authorization header, code + refresh, PKCE, consent skipped', async () => {
     const form = newForm(page);
     await pick(page, 'Web app');
     await openAdvanced(page);
     await expect(form.getByLabel('Client type')).toHaveValue('confidential');
     await expect(form.getByLabel('How the app proves its identity')).toHaveValue('client_secret_basic');
+    // Outcome-first label (2026-12-20 re-review; was 'Client secret (HTTP Basic)'); the help names
+    // the spec values.
     await expect(form.getByLabel('How the app proves its identity').locator('option:checked')).toHaveText(
-      'Client secret (HTTP Basic)',
+      'Client secret in the Authorization header',
     );
+    expect(await form.getByLabel('How the app proves its identity').locator('option').allTextContents()).toEqual([
+      'Client secret in the Authorization header',
+      'Client secret in the request body',
+      'Signed JWT (private key)',
+    ]);
+    const authHelp = form.getByText('The token endpoint authentication method:');
+    for (const value of ['client_secret_basic', 'client_secret_post', 'private_key_jwt']) {
+      await expect(authHelp).toContainText(value);
+    }
     await expect(form.getByRole('checkbox', { name: 'User sign-in (authorization code)' })).toBeChecked();
     await expect(form.getByRole('checkbox', { name: 'Stay signed in (refresh token)' })).toBeChecked();
     await expect(form.getByRole('checkbox', { name: 'Service credentials (client credentials)' })).not.toBeChecked();
@@ -369,6 +380,10 @@ test('console: guided app creation by type, integration values, safe client dele
     await openTenantPage(page, slug, `clients/${encodeURIComponent(id)}`);
     await expect(page.getByRole('heading', { level: 1, name: 'e2e Single-page app' })).toBeVisible();
     await expectIntegrationCard(page, view, id);
+    // The client ID appears once as a labelled copy field on the page (the .env block and the
+    // snippets hold it as file content).
+    await expect(page.getByRole('textbox', { name: 'Client ID', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Copy Client ID' })).toHaveCount(1);
     await expect(page.getByTestId('integration-card').getByRole('textbox', { name: 'Redirect URI' })).toHaveValue(
       'http://localhost:5173/callback',
     );
@@ -447,7 +462,7 @@ test('console: guided app creation by type, integration values, safe client dele
     expect(stored.initiate_login_uri).toBe('https://onboarding-home.example.test/login');
   });
 
-  await test.step('the clients list shows each kind, ids, who created each client; a row click opens it', async () => {
+  await test.step('the clients list shows each kind and ids, no source badge for admin-created apps; a row click opens it', async () => {
     await openTenantPage(page, slug, 'clients');
     await expect(page.getByRole('heading', { level: 1, name: 'Applications' })).toBeVisible();
     await expect(page.getByTestId('clients-empty')).toHaveCount(0);
@@ -457,9 +472,11 @@ test('console: guided app creation by type, integration values, safe client dele
     await expect(link).toHaveAccessibleName(`Open e2e Web app (${id})`);
     const row = page.getByRole('row').filter({ has: link });
     await expect(row).toContainText(id);
-    await expect(page.getByRole('columnheader', { name: 'Created by' })).toBeVisible();
+    // Plan 19 (2026-12-20 re-review) dropped the "Created by" column: almost every app is created by
+    // an administrator, so only self-registered apps carry a source badge next to the name.
+    await expect(page.getByRole('columnheader', { name: 'Created by' })).toHaveCount(0);
     await expect(page.getByRole('columnheader', { name: 'Type' })).toBeVisible();
-    await expect(page.getByTestId(`client-source-${id}`)).toHaveText('Admin');
+    await expect(page.getByTestId(`client-source-${id}`)).toHaveCount(0);
     const kinds: [AppTypeTitle, string][] = [
       ['Web app', 'Web app'],
       ['Single-page app', 'Single-page app'],

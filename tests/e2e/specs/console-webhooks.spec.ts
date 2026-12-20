@@ -4,7 +4,7 @@
 // verification snippet of docs/WEBHOOKS.md and "Send test event", whose delivery shows Delivered
 // inline; the sink verifies the Standard Webhooks signature with node:crypto (lib/webhook-sink.ts).
 // Redelivery, secret rotation (the new secret signs; the old one is gone from the page),
-// disable/enable and deletion are driven from the same pages.
+// disable/enable and deletion (in the page's Danger zone) are driven from the same pages.
 //
 // The e2e instance runs in development mode (loopback public URL), so the outbound policy lets
 // the endpoint point at http://127.0.0.1. Runs in a tenant of its own, deleted afterwards.
@@ -163,9 +163,21 @@ test('console: webhook endpoint, signed test delivery, redelivery, rotation and 
     await expect(page.getByTestId('webhook-status')).toContainText('Enabled');
   });
 
-  await test.step('delete the endpoint', async () => {
-    await page.getByTestId('delete-webhook').click();
-    await page.getByRole('alertdialog', { name: 'Delete this endpoint?' }).getByRole('button', { name: 'Delete endpoint' }).click();
+  await test.step('delete the endpoint from the Danger zone at the end of the page', async () => {
+    // Deletion moved into the shared Danger zone (2026-12-20 re-review), as on the other detail
+    // pages: the last section of the page, confirmed by typing the endpoint's name.
+    const zone = page.getByTestId('danger-zone');
+    await expect(zone.getByRole('heading', { name: 'Danger zone' })).toBeVisible();
+    expect(await zone.evaluate((el) => el.nextElementSibling === null), 'the Danger zone is the last section').toBe(true);
+    // Rotating the secret stays outside it, in the main section.
+    await expect(zone.getByTestId('rotate-webhook-secret')).toHaveCount(0);
+    await expect(page.getByTestId('rotate-webhook-secret')).toBeVisible();
+    await zone.getByRole('button', { name: 'Delete endpoint' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Delete this endpoint?' });
+    await expect(dialog.getByRole('button', { name: 'Delete endpoint' })).toBeDisabled();
+    await dialog.getByTestId('danger-zone-confirm-input').fill('sink');
+    await expectNoA11yViolations(page);
+    await dialog.getByRole('button', { name: 'Delete endpoint' }).click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/webhooks`);
     await expect(page.getByText('No webhook endpoints yet.')).toBeVisible();
   });

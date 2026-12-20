@@ -244,11 +244,14 @@ const GRANT_OPTIONS: readonly { value: GrantType; label: string }[] = [
   { value: "client_credentials", label: "Service credentials (client credentials)" },
 ];
 
-/** Human labels of the token endpoint authentication methods; the raw value is shown as a hint. */
+/**
+ * Outcome-first labels of the token endpoint authentication methods; the spec values
+ * (client_secret_basic, client_secret_post, private_key_jwt) are named in the field's help.
+ */
 export const AUTH_METHOD_LABELS: Record<ClientAuthMethod, string> = {
-  client_secret_basic: "Client secret (HTTP Basic)",
-  client_secret_post: "Client secret (in the request body)",
-  private_key_jwt: "Private key (signed JWT assertion)",
+  client_secret_basic: "Client secret in the Authorization header",
+  client_secret_post: "Client secret in the request body",
+  private_key_jwt: "Signed JWT (private key)",
   none: "None (public client, PKCE)",
 };
 
@@ -542,7 +545,9 @@ export function ClientForm({
         }))}
         hint={
           <>
-            Token endpoint authentication method: <code className="font-mono">{values.auth_method}</code>
+            The token endpoint authentication method: <code className="font-mono">client_secret_basic</code>,{" "}
+            <code className="font-mono">client_secret_post</code> or <code className="font-mono">private_key_jwt</code>{" "}
+            (this app: <code className="font-mono">{values.auth_method}</code>).
           </>
         }
         errors={errors.auth_method}

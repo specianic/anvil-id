@@ -12,7 +12,6 @@ import { type ClientView, api, unwrap } from "@/api/client";
 import { useTenant, useTenantView } from "@/lib/tenant";
 import {
   AUTH_METHOD_LABELS,
-  CLIENT_TYPE_LABELS,
   CREATED_BY_HINTS,
   ClientForm,
   type ClientFormValues,
@@ -58,19 +57,26 @@ function usesSecret(client: ClientView): boolean {
   return client.auth_method === "client_secret_basic" || client.auth_method === "client_secret_post";
 }
 
-/** Facts the form cannot change: kind, type, authentication, origin and dates. */
+/**
+ * Facts the form cannot change and that differ between apps: kind of app, authentication and
+ * dates. "Created by" only for apps that registered themselves (dynamic registration, metadata
+ * document): for the apps an administrator created it says the same on every page.
+ */
 function ClientFacts({ client }: { client: ClientView }) {
+  const selfRegistered = client.registration_source !== "static";
   return (
-    <dl className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6" data-testid="client-facts">
+    <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5" data-testid="client-facts">
       <Meta label="Type">{APP_KIND_LABELS[appKind(client)]}</Meta>
-      <Meta label="Client type">{CLIENT_TYPE_LABELS[client.client_type]}</Meta>
       <Meta label="Authentication">
-        {AUTH_METHOD_LABELS[client.auth_method]}{" "}
-        <code className="text-muted-foreground font-mono text-xs">{client.auth_method}</code>
+        <span data-testid="client-facts-auth" data-auth-method={client.auth_method}>
+          {AUTH_METHOD_LABELS[client.auth_method]}
+        </span>
       </Meta>
-      <Meta label="Created by">
-        <span title={CREATED_BY_HINTS[client.registration_source]}>{CREATED_BY_TEXT[client.registration_source]}</span>
-      </Meta>
+      {selfRegistered ? (
+        <Meta label="Created by">
+          <span title={CREATED_BY_HINTS[client.registration_source]}>{CREATED_BY_TEXT[client.registration_source]}</span>
+        </Meta>
+      ) : null}
       <Meta label="Created">{formatDateTime(client.created_at)}</Meta>
       <Meta label="Updated">{formatDateTime(client.updated_at)}</Meta>
     </dl>
