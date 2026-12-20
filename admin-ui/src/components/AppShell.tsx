@@ -4,21 +4,75 @@ import { Menu, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { useAuth } from "@/auth/AuthProvider";
+import { ACCOUNT_LINKS, AccountMenu, accountLinkClass } from "@/components/AccountMenu";
+import { Modal } from "@/components/ConfirmDialog";
 import { TenantSwitcher } from "@/components/TenantSwitcher";
 import { Button } from "@/components/ui/button";
 import { INSTALLATION_PAGES, lastTenant, navGroupsFor, useOptionalTenant } from "@/lib/tenant";
 
-// The main navigation is rendered from TENANT_PAGES (lib/tenant.ts), grouped under eyebrow headings,
-// for the tenant of the route; on the tenant list and create pages it is the installation navigation
-// (INSTALLATION_PAGES). Below 768px the
-// navigation collapses behind a "Menu" button (aria-expanded / aria-controls).
+// The console shell. The main navigation is rendered from TENANT_PAGES (lib/tenant.ts), grouped
+// under eyebrow headings, for the tenant of the route; on the tenant list and create pages it is the
+// installation navigation (INSTALLATION_PAGES).
+//
+// Desktop (768px and wider): header with brand, tenant switcher and the account menu (AccountMenu);
+// the navigation and the running version in a sidebar.
+// Phone: one sticky 56px bar (brand, "Menu" with aria-expanded / aria-controls="main-nav") and an
+// off-canvas drawer on the native-<dialog> Modal holding the tenant switcher, the same navigation,
+// the account entries and the version. The navigation is rendered in one place only (sidebar or
+// drawer), so the id main-nav exists once.
+//
+// After every route change a polite live region announces the new document.title and focus moves
+// to <main> (unless the page already put focus inside it).
 
 const NAV_ID = "main-nav";
+const DESKTOP_QUERY = "(min-width: 768px)";
+
+/** True while the viewport matches `query`; follows changes (rotation, resizing). */
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const onChange = () => setMatches(list.matches);
+    onChange();
+    list.addEventListener("change", onChange);
+    return () => list.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
+/**
+ * The route announcer: on every pathname change (not the first render) the polite live region
+ * reads the new document.title and focus moves to #main, so screen reader and keyboard users land
+ * on the new page. A page that moved focus into <main> itself (an autofocused field) keeps it.
+ */
+function RouteAnnouncer({ pathname }: { pathname: string }) {
+  const [message, setMessage] = useState("");
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    // Page titles are set in the pages' effects (PageHeader); read it on the next frame.
+    const frame = requestAnimationFrame(() => {
+      setMessage(document.title);
+      const main = document.getElementById("main");
+      if (main && !main.contains(document.activeElement)) main.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pathname]);
+  return (
+    <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="route-announcer">
+      {message}
+    </div>
+  );
+}
 const focusRing = "focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
 
 // The running server version, from the admin-only GET /api/admin/v1/system/info. The shell renders
 // only for a signed-in administrator, so the version never reaches the unauthenticated console;
-// on any error (e.g. a token without admin scopes) the footer shows nothing.
+// on any error (e.g. a token without admin scopes) it shows nothing. Placed at the bottom of the
+// sidebar (desktop) or the drawer (phone).
 function VersionFooter() {
   const { data } = useQuery({
     queryKey: ["system", "info"],
@@ -28,11 +82,9 @@ function VersionFooter() {
   });
   if (!data?.version) return null;
   return (
-    <footer className="mx-auto max-w-7xl px-4 pb-6">
-      <p className="text-muted-foreground text-xs" data-testid="console-version">
-        AnvilID {data.version}
-      </p>
-    </footer>
+    <p className="text-muted-foreground px-3 text-xs" data-testid="console-version">
+      AnvilID {data.version}
+    </p>
   );
 }
 
@@ -115,18 +167,38 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { user, signOut } = useAuth();
   const who = adminLabel(user.profile);
   const tenant = useOptionalTenant() ?? lastTenant();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   // The tenant list and create pages belong to the installation, not to a tenant.
   const installation = pathname === "/tenants" || pathname.startsWith("/tenants/");
-  const navClass = `${menuOpen ? "block" : "hidden"} border-b px-1 py-4 md:block md:w-60 md:shrink-0 md:border-r md:border-b-0`;
+  const nav = (className: string) =>
+    installation ? (
+      <InstallationNav id={NAV_ID} className={className} />
+    ) : (
+      <MainNav tenant={tenant} id={NAV_ID} className={className} />
+    );
 
-  // Following a link closes the mobile menu.
+  // Following a link closes the drawer (focus then goes to <main>, see RouteAnnouncer); so does
+  // growing to the desktop layout.
   useEffect(() => {
-    setMenuOpen(false);
-  }, [pathname]);
+    setDrawerOpen(false);
+  }, [pathname, desktop]);
+
+  // Closed by Escape or its close button: focus returns to Menu (after the dialog has closed).
+  useEffect(() => {
+    if (!drawerOpen && returnFocus.current) {
+      returnFocus.current = false;
+      menuButton.current?.focus();
+    }
+  }, [drawerOpen]);
+  const closeDrawer = () => {
+    returnFocus.current = true;
+    setDrawerOpen(false);
+  };
 
   return (
     <div className="min-h-screen">
@@ -136,52 +208,93 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <header className="border-b">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <span className="font-semibold tracking-[0.14em] uppercase">AnvilID</span>
-          <TenantSwitcher />
-          <div className="ml-auto flex items-center gap-3">
-            <span className="text-muted-foreground max-w-64 truncate text-sm" data-testid="console-admin" title={who}>
-              {who}
-            </span>
-            <Button variant="outline" size="sm" onClick={() => void signOut()}>
-              Sign out
-            </Button>
+      <RouteAnnouncer pathname={pathname} />
+      {desktop ? (
+        <header className="border-b">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+            <span className="font-semibold tracking-[0.14em] uppercase">AnvilID</span>
+            <TenantSwitcher />
+            <div className="ml-auto">
+              <AccountMenu label={who} onSignOut={() => void signOut()} />
+            </div>
           </div>
+        </header>
+      ) : (
+        <header className="bg-background sticky top-0 z-40 flex h-14 items-center justify-between border-b px-4">
+          <span className="font-semibold tracking-[0.14em] uppercase">AnvilID</span>
           <Button
             ref={menuButton}
             variant="outline"
             size="sm"
-            className="md:hidden"
-            aria-expanded={menuOpen}
+            aria-expanded={drawerOpen}
             aria-controls={NAV_ID}
-            onClick={() => setMenuOpen((open) => !open)}
+            onClick={() => setDrawerOpen(true)}
           >
-            {menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+            <Menu aria-hidden="true" />
             Menu
           </Button>
-        </div>
-      </header>
-      <div className="mx-auto flex max-w-7xl flex-col md:flex-row">
-        <div
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && menuOpen) {
-              setMenuOpen(false);
-              menuButton.current?.focus();
-            }
-          }}
+        </header>
+      )}
+      {!desktop && (
+        <Modal
+          open={drawerOpen}
+          onClose={closeDrawer}
+          title="Menu"
+          placement="side"
+          className="max-w-xs p-4"
+          titleAction={
+            <Button variant="ghost" size="icon-sm" aria-label="Close menu" onClick={closeDrawer}>
+              <X aria-hidden="true" />
+            </Button>
+          }
         >
-          {installation ? (
-            <InstallationNav id={NAV_ID} className={navClass} />
-          ) : (
-            <MainNav tenant={tenant} id={NAV_ID} className={navClass} />
-          )}
-        </div>
+          <div className="space-y-5">
+            <TenantSwitcher layout="stacked" />
+            {nav("")}
+            <section aria-labelledby="drawer-account-heading" className="space-y-1 border-t pt-4">
+              <h2
+                id="drawer-account-heading"
+                className="text-muted-foreground mb-1 px-3 text-xs font-semibold tracking-[0.14em] uppercase"
+              >
+                Account
+              </h2>
+              <p className="truncate px-3 text-sm" title={who} data-testid="drawer-admin">
+                {who}
+              </p>
+              <ul className="space-y-0.5">
+                {ACCOUNT_LINKS.map((link) => (
+                  <li key={link.href}>
+                    <a href={link.href} className={accountLinkClass}>
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+                <li>
+                  <button
+                    type="button"
+                    className={`${accountLinkClass} w-full text-left`}
+                    onClick={() => void signOut()}
+                  >
+                    Sign out
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <VersionFooter />
+          </div>
+        </Modal>
+      )}
+      <div className="mx-auto flex max-w-7xl flex-col md:flex-row">
+        {desktop && (
+          <aside className="flex w-60 shrink-0 flex-col justify-between gap-6 border-r px-1 py-4">
+            {nav("")}
+            <VersionFooter />
+          </aside>
+        )}
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 focus:outline-none md:px-8">
           {children}
         </main>
       </div>
-      <VersionFooter />
     </div>
   );
 }

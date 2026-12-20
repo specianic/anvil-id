@@ -69,7 +69,9 @@ export function tenantOptionLabel(slug: string, displayName: string | undefined)
 
 const focusRing = "focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
 
-export function TenantSwitcher() {
+/** `inline` in the desktop header; `stacked` (label above a full-width select) in the phone drawer. */
+export function TenantSwitcher({ layout = "inline" }: { layout?: "inline" | "stacked" }) {
+  const stacked = layout === "stacked";
   const current = useOptionalTenant();
   const section = useCurrentSection();
   const navigate = useNavigate();
@@ -84,13 +86,13 @@ export function TenantSwitcher() {
   const label = (slug: string) => tenantOptionLabel(slug, tenants.find((x) => x.slug === slug)?.display_name);
 
   return (
-    <div className="flex items-center gap-2" data-testid="tenant-switcher">
-      <label htmlFor="tenant-switcher-select" className="text-muted-foreground text-sm">
+    <div className={stacked ? "flex flex-wrap items-center gap-2 px-3" : "flex items-center gap-2"} data-testid="tenant-switcher">
+      <label htmlFor="tenant-switcher-select" className={stacked ? "text-muted-foreground w-full text-sm" : "text-muted-foreground text-sm"}>
         Tenant
       </label>
       <select
         id="tenant-switcher-select"
-        className={`border-input bg-background h-8 w-52 max-w-full rounded-md border sm:w-72 px-2 text-sm ${focusRing}`}
+        className={`border-input bg-background h-8 max-w-full rounded-md border px-2 text-sm ${stacked ? "w-full" : "w-52 sm:w-72"} ${focusRing}`}
         value={current ?? ""}
         aria-busy={query.isPending}
         onChange={(e) => {
