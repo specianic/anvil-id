@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use anvil_web::i18n::{Catalogs, Locale, LocaleInputs, direction, negotiate};
+use anvil_web::i18n::{Catalogs, Locale, LocaleInputs, direction, language_links, negotiate};
 use anvil_web::render::Renderer;
 use fluent_bundle::FluentValue;
 use minijinja::context;
@@ -133,6 +133,43 @@ fn missing_messages_fall_back_to_english_then_to_the_key() {
         "Sign in",
         "an unknown locale reads English"
     );
+}
+
+/// The language switcher: one link per catalog, named by that catalog's own `language-name`
+/// (the tag when an operator locale lacks it), carrying only the given ids and `ui_locales`.
+#[test]
+fn language_links_name_each_catalog_in_its_own_language() {
+    let dir = theme(&[
+        ("fr", "main.ftl", "title-login = Se connecter\n"),
+        ("pt-BR", "main.ftl", "language-name = Português (Brasil)\n"),
+    ]);
+    let c = Catalogs::load(Some(dir.path())).expect("catalogs load");
+    let links = language_links(
+        &c,
+        &Locale::new("de"),
+        "https://op.test/ui/login",
+        &[("request", "a b&c")],
+    );
+    let named: Vec<(&str, &str, bool)> = links
+        .iter()
+        .map(|l| (l.tag.as_str(), l.name.as_str(), l.current))
+        .collect();
+    assert_eq!(
+        named,
+        vec![
+            ("de", "Deutsch", true),
+            ("en", "English", false),
+            ("fr", "fr", false),
+            ("pt-BR", "Português (Brasil)", false),
+        ]
+    );
+    assert_eq!(
+        links[3].href,
+        "https://op.test/ui/login?request=a+b%26c&ui_locales=pt-BR"
+    );
+    let bare = language_links(&c, &Locale::fallback(), "/ui/recovery", &[]);
+    assert_eq!(bare[1].href, "/ui/recovery?ui_locales=en");
+    assert!(bare[1].current);
 }
 
 #[test]

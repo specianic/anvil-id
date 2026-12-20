@@ -572,6 +572,60 @@ pub fn carry_ui_locales(url: &str, locale: &Locale) -> String {
     }
 }
 
+/// Message key of a catalog's own language name (`language-name`: "English", "Deutsch"). A
+/// locale an operator adds should define it; without it the switcher shows the tag.
+pub const LANGUAGE_NAME_KEY: &str = "language.name";
+
+/// One entry of the language switcher (`#language-switcher`, link `#language-{tag}`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct LanguageLink {
+    /// The catalog's tag (`hreflang`, `lang`).
+    pub tag: String,
+    /// The language's name in that language ([`LANGUAGE_NAME_KEY`] of its own catalog).
+    pub name: String,
+    /// `path?{keep}&ui_locales={tag}`.
+    pub href: String,
+    /// The page is in this language (`aria-current`).
+    pub current: bool,
+}
+
+/// The language switcher of a page before sign-in: one GET link per available catalog, labelled
+/// by the catalog's own [`LANGUAGE_NAME_KEY`], to `path` with `keep` and `ui_locales={tag}`.
+/// `ui_locales` wins the negotiation ([`negotiate`]), so the link works without JavaScript or a
+/// cookie. `keep` holds only ids the caller already validated (a live request, its own flow);
+/// raw query values are never echoed. Values are URL-encoded.
+pub fn language_links(
+    catalogs: &Catalogs,
+    current: &Locale,
+    path: &str,
+    keep: &[(&str, &str)],
+) -> Vec<LanguageLink> {
+    let id = fluent_id(LANGUAGE_NAME_KEY);
+    catalogs
+        .bundles
+        .iter()
+        .map(|(tag, bundle)| {
+            let own = bundle.has_message(&id);
+            let name = if own {
+                catalogs.text(&Locale::new(tag), LANGUAGE_NAME_KEY, &[])
+            } else {
+                tag.clone()
+            };
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            for (k, v) in keep {
+                query.append_pair(k, v);
+            }
+            query.append_pair("ui_locales", tag);
+            LanguageLink {
+                tag: tag.clone(),
+                name,
+                href: format!("{path}?{}", query.finish()),
+                current: *tag == current.tag,
+            }
+        })
+        .collect()
+}
+
 /// Fills every field `label` (from `label_key`) and every message `text` (from `key` and
 /// `args`) of `form` in `locale`.
 pub fn localize_form(catalogs: &Catalogs, locale: &Locale, form: &mut FormDescription) {

@@ -11,9 +11,14 @@
     `change_email` ({action, email} or none): the entered email, shown read-only
     (`login-email-locked`) with the form `login-change-email-form` / button `login-change-email`
     (posts `choice=change`) back to the email page.
+    `continue_app` (or none): the application a live request signs in to ("to continue to {app}",
+    `continue-to`). Form messages sit above the fields.
     Every control is a plain form post: no JavaScript is needed. -#}
 {% block heading %}{{ t("title.login") }}{% endblock %}
 {% block content %}
+{% if continue_app %}
+<p class="anvil-continue-to" id="continue-to">{{ t("signin_ux.continue_to", app=continue_app) }}</p>
+{% endif %}
 {% if form.id == "login-sso-choice" %}
 {% if change_email %}
 <p class="anvil-muted" id="login-email-locked">{{ t("hrd.signing_in_as", email=change_email.email) }}</p>
@@ -43,6 +48,11 @@
 {% else %}
 <form id="login-identify-form" method="post" action="{{ form.action }}" novalidate>
 <input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
+{% if form.messages %}
+<div class="anvil-form-messages{% if "error" in form.messages|map(attribute="level")|list %} anvil-form-error{% endif %}">
+{{ forms.messages(form.messages, form.id) }}
+</div>
+{% endif %}
 {% for field in form.fields %}
 {% set invalid = "error" in field.messages|map(attribute="level")|list %}
 <div class="anvil-field{% if invalid %} anvil-field-invalid{% endif %}">
@@ -57,11 +67,6 @@
 {{ forms.messages(field.messages, field.name) }}
 </div>
 {% endfor %}
-{% if form.messages %}
-<div class="anvil-form-messages">
-{{ forms.messages(form.messages, form.id) }}
-</div>
-{% endif %}
 <button type="submit" id="login-identify-submit">{{ t("form.continue") }}</button>
 </form>
 {% if upstream %}
@@ -79,6 +84,7 @@
 <form id="login-passkey" class="anvil-passkey" method="post" action="{{ passkey.action }}" data-webauthn="authenticate" data-options-url="{{ passkey.options_url }}" data-webauthn-msg-cancelled="{{ t("login.webauthn.cancelled") }}" data-webauthn-msg-failed="{{ t("login.webauthn.failed") }}">
 <input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
 <input type="hidden" name="response" value="">
+<p class="anvil-muted anvil-passkey-name" id="login-passkey-or">{{ t("signin_ux.or") }}</p>
 <button type="button" id="login-passkey-submit" class="anvil-secondary" data-webauthn-trigger hidden>{{ t("login.passkey_button") }}</button>
 <p id="login-passkey-status" class="anvil-muted" data-webauthn-status aria-live="polite"></p>
 </form>

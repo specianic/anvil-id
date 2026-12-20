@@ -20,31 +20,33 @@ expression: html
 <h1 id="page-heading">Sign in</h1>
 
 
+
 <form id="login" method="post" action="&#x2f;t&#x2f;acme&#x2f;ui&#x2f;login?flow=f1" novalidate>
 <input type="hidden" name="csrf_token" value="csrf-sample-token">
 
-
-<div class="anvil-field">
-<label for="identifier">Email</label>
-<input id="identifier" name="identifier" type="email" required autofocus>
-
-</div>
-
-
-<div class="anvil-field">
-<label for="password">Password</label>
-<input id="password" name="password" type="password" required>
-
-</div>
-
-
-<div class="anvil-form-messages">
+<div class="anvil-form-messages anvil-form-error">
 
 <p class="anvil-message anvil-message-error" id="login-msg-1" data-message-key="login.too_many_attempts" role="alert">Too many attempts. Try again in 30 seconds.</p>
 
 <p class="anvil-message anvil-message-error" id="login-msg-2" data-message-key="login.invalid_credentials" role="alert">The email address or password is incorrect.</p>
 
 </div>
+
+
+
+<div class="anvil-field">
+<label for="identifier">Email</label>
+<input id="identifier" name="identifier" type="email" required>
+
+</div>
+
+
+<div class="anvil-field">
+<label for="password">Password</label>
+<input id="password" name="password" type="password" required autofocus>
+
+</div>
+
 
 <button type="submit" id="login-submit">Sign in</button>
 
@@ -55,6 +57,7 @@ expression: html
 <form id="login-passkey" class="anvil-passkey" method="post" action="&#x2f;t&#x2f;acme&#x2f;ui&#x2f;login&#x2f;passkey?flow=f1" data-webauthn="authenticate" data-options-url="&#x2f;t&#x2f;acme&#x2f;ui&#x2f;login&#x2f;passkey&#x2f;options?flow=f1" data-webauthn-msg-cancelled="The passkey request was cancelled or timed out. Try again, or sign in with your password." data-webauthn-msg-failed="Your passkey could not be used. Try again, or sign in with your password.">
 <input type="hidden" name="csrf_token" value="csrf-sample-token">
 <input type="hidden" name="response" value="">
+<p class="anvil-muted anvil-passkey-name" id="login-passkey-or">or</p>
 <button type="button" id="login-passkey-submit" class="anvil-secondary" data-webauthn-trigger hidden>Sign in with a passkey</button>
 <p id="login-passkey-status" class="anvil-muted" data-webauthn-status aria-live="polite"></p>
 </form>

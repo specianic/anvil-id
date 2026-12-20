@@ -1644,6 +1644,14 @@ pub(super) fn render_tenant_form_with(
     let (template, title) = form_template(&form.id);
     let mut page = PageContext::for_tenant(state, tenant, loc, title);
     page.links = nav.links(tenant, loc, &form.id);
+    page.languages = switcher(state, tenant, loc, form, nav);
+    // "to continue to <app>" under the sign-in heading while a live request names the app.
+    let continue_app = matches!(
+        form.id.as_str(),
+        "login" | IDENTIFY_FORM_ID | SSO_CHOICE_FORM_ID
+    )
+    .then(|| nav.request().map(|r| r.client_name.clone()))
+    .flatten();
     let base = ui_base(tenant);
     // The sign-in choices come from the one list of methods (`flow_driver::login_methods`).
     let methods = login_methods(form, tenant, &extras.upstream);
@@ -1791,6 +1799,7 @@ pub(super) fn render_tenant_form_with(
         upstream => Value::from(Serde(&upstream)),
         email_code => Value::from(Serde(&email_code)),
         resend_action => resend_action,
+        continue_app => continue_app,
     };
     let mut resp = render_page(state, Some(tenant), loc, template, ctx, status, jar);
     let csp = match (captcha, &passkey) {
@@ -1812,6 +1821,45 @@ pub(super) fn render_tenant_form_with(
         resp = no_store(resp);
     }
     resp
+}
+
+/// The language switcher of a page before sign-in (sign-in, email-first, single-sign-on choice,
+/// registration and recovery request forms; none elsewhere): GET links to the page showing this
+/// form ([`prg_path`]) with only ids this server issued or validated, the form's own flow
+/// (`?flow=`, a UUID parsed from the action we built; [`show_step`] still checks the flow cookie)
+/// and the live request (`?request=`, validated by [`NavContext`]), plus `ui_locales`. A link
+/// whose flow is gone falls back to the request, so the sign-in still continues the app.
+fn switcher(
+    state: &AppState,
+    tenant: &ResolvedTenant,
+    loc: &Locale,
+    form: &FormDescription,
+    nav: &NavContext,
+) -> Vec<crate::i18n::LanguageLink> {
+    if !matches!(
+        form.id.as_str(),
+        "login" | IDENTIFY_FORM_ID | SSO_CHOICE_FORM_ID | "registration" | "recovery"
+    ) {
+        return Vec::new();
+    }
+    let Some(path) = prg_path(&form.id) else {
+        return Vec::new();
+    };
+    let flow = flow_of(form).map(|f| f.0.to_string());
+    let request = nav.request().map(|r| r.id.0.to_string());
+    let mut keep: Vec<(&str, &str)> = Vec::new();
+    if let Some(flow) = flow.as_deref() {
+        keep.push(("flow", flow));
+    }
+    if let Some(request) = request.as_deref() {
+        keep.push(("request", request));
+    }
+    crate::i18n::language_links(
+        state.renderer().catalogs(),
+        loc,
+        &tenant.ui_url(&format!("/ui/{path}")),
+        &keep,
+    )
 }
 
 /// Message key of the heading of a message page, by body message key.

@@ -177,7 +177,9 @@ struct Layer<'a> {
     custom_css: Option<&'a str>,
 }
 
-/// The generated rule of the logo element (`<span class="anvil-logo" role="img">`).
+/// The generated rule of the logo element (`<span class="anvil-logo" role="img">`). With a logo
+/// it also hides the tenant monogram (`.anvil-monogram`, the initial the pages show when there
+/// is no logo): the stylesheet is the one place that knows whether a logo exists.
 fn logo_rule(logo: Option<&LogoRef>) -> String {
     match logo {
         None => ".anvil-logo{display:none}\n".to_owned(),
@@ -185,7 +187,8 @@ fn logo_rule(logo: Option<&LogoRef>) -> String {
             ".anvil-logo{{display:block;inline-size:12rem;max-inline-size:100%;block-size:3rem;\
              margin-block-end:1rem;background-image:url(\"logo/{}\");background-repeat:no-repeat;\
              background-size:contain;background-position:left center}}\n\
-             [dir=rtl] .anvil-logo{{background-position:right center}}\n",
+             [dir=rtl] .anvil-logo{{background-position:right center}}\n\
+             .anvil-monogram{{display:none}}\n",
             l.sha256
         ),
     }
@@ -674,6 +677,10 @@ mod tests {
     fn unbranded_theme_hides_the_logo() {
         let t = compose(&[], None).unwrap();
         assert_eq!(t.css.css, ".anvil-logo{display:none}\n");
+        assert!(
+            !t.css.css.contains("anvil-monogram"),
+            "the monogram shows without a logo"
+        );
         assert_eq!(t.css.hash, hex(&sha256(t.css.css.as_bytes())));
         assert!(t.logo.is_none());
     }
@@ -704,6 +711,11 @@ mod tests {
         assert!(css.contains("--anvil-primary:#445566"), "{css}");
         assert!(!css.contains("#112233"), "{css}");
         let logo_at = css.find(".anvil-logo{display:block").expect("logo rule");
+        // A logo hides the monogram; without one it shows (unbranded_theme_hides_the_logo).
+        let monogram_at = css
+            .find(".anvil-monogram{display:none}")
+            .expect("monogram rule");
+        assert!(logo_at < monogram_at, "{css}");
         let a = css.find(".a{color:red}").expect("tenant css");
         let b = css.find(".b{color:blue}").expect("client css");
         assert!(logo_at < a && a < b, "{css}");

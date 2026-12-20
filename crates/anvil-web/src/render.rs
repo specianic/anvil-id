@@ -9,13 +9,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anvil_core::flow::form::FormDescription;
+use anvil_core::model::SYSTEM_TENANT_SLUG;
 
 use axum::response::Html;
 use minijinja::{Environment, ErrorKind, Value};
 use serde::Serialize;
 
 use crate::errors::WebError;
-use crate::i18n::{self, Catalogs, Locale};
+use crate::i18n::{self, Catalogs, LanguageLink, Locale};
 use crate::state::AppState;
 use crate::tenant::ResolvedTenant;
 
@@ -205,6 +206,39 @@ pub struct PageContext {
     /// installation pages. [`Renderer::page`] appends `?flow={id}` on flow pages.
     pub theme_css: Option<String>,
     pub links: PageLinks,
+    /// The initial of the tenant name (`.anvil-monogram`, `#brand-monogram`). The tenant theme
+    /// stylesheet hides it when the tenant has a logo (`anvil_core::service::branding`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub monogram: Option<String>,
+    /// The language switcher (`#language-switcher`); empty = none. Filled on the pages before
+    /// sign-in only ([`crate::i18n::language_links`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<LanguageLink>,
+}
+
+/// The display name the bootstrap gives the system tenant (`service::bootstrap`). While the
+/// system tenant still has it, end-user pages call it by its role ("AnvilID console",
+/// [`SYSTEM_TENANT_LABEL_KEY`]); a renamed system tenant keeps its own name.
+const SYSTEM_TENANT_DEFAULT_NAME: &str = "System";
+
+/// Message key of the system tenant's label on end-user pages.
+pub const SYSTEM_TENANT_LABEL_KEY: &str = "signin_ux.system_tenant";
+
+/// The tenant's name on its end-user pages (the one place the system-tenant rule lives).
+fn tenant_label(state: &AppState, tenant: &ResolvedTenant, locale: &Locale) -> String {
+    let t = &tenant.tenant;
+    if t.slug == SYSTEM_TENANT_SLUG && t.display_name == SYSTEM_TENANT_DEFAULT_NAME {
+        state.renderer().text(locale, SYSTEM_TENANT_LABEL_KEY)
+    } else {
+        t.display_name.clone()
+    }
+}
+
+/// The monogram of `name`: its first letter or digit, upper-cased; `None` when it has none.
+pub fn monogram(name: &str) -> Option<String> {
+    name.chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
 }
 
 impl PageContext {
@@ -216,15 +250,18 @@ impl PageContext {
         locale: &Locale,
         title_key: &str,
     ) -> Self {
+        let name = tenant_label(state, tenant, locale);
         Self {
             lang: locale.tag.clone(),
             dir: locale.dir,
             title: state.renderer().text(locale, title_key),
-            tenant_name: Some(tenant.tenant.display_name.clone()),
+            monogram: monogram(&name),
+            tenant_name: Some(name),
             dev_mode: state.config().dev_mode(),
             asset_base: format!("{}/assets", tenant.base_path()),
             theme_css: Some(format!("{}/theme/theme.css", tenant.base_path())),
             links: PageLinks::default(),
+            languages: Vec::new(),
         }
     }
 
@@ -239,6 +276,8 @@ impl PageContext {
             asset_base: "/assets".to_owned(),
             theme_css: None,
             links: PageLinks::default(),
+            monogram: None,
+            languages: Vec::new(),
         }
     }
 
@@ -300,6 +339,14 @@ mod tests {
             .0
             .replace("&#x2f;", "/");
         assert!(html.contains(r#"href="/t/acme/theme/theme.css""#), "{html}");
+    }
+
+    #[test]
+    fn monogram_is_the_first_letter_upper_cased() {
+        assert_eq!(monogram("acme").as_deref(), Some("A"));
+        assert_eq!(monogram("  élan").as_deref(), Some("É"));
+        assert_eq!(monogram("(42) Labs").as_deref(), Some("4"));
+        assert_eq!(monogram(" - "), None);
     }
 
     #[test]

@@ -9,17 +9,28 @@
 {% if page.theme_css %}<link rel="stylesheet" href="{{ page.theme_css }}">
 {% endif %}{% block head %}{% endblock %}</head>
 {# Blocks (1.3): body_attrs (attributes of <body>, e.g. ` class="anvil-layout-account"`), frame
-    (the page frame; default: the sign-in card below), footer (below the frame; empty by
-    default). A base.html override without these blocks keeps the card layout everywhere. -#}
+    (the page frame; default: the sign-in card below), footer (below the frame: the language
+    switcher of the pages before sign-in, else empty). A base.html override without these blocks
+    keeps the card layout everywhere.
+    The card shows the tenant monogram (`brand-monogram`, page.monogram) before the tenant name;
+    the tenant theme stylesheet hides it when the tenant has a logo. The language switcher
+    (`language-switcher`, one link `language-{tag}` per catalog, page.languages) is a list of GET
+    links carrying `ui_locales`: no JavaScript. -#}
 <body{% block body_attrs %}{% endblock %}>
 {% if page.dev_mode %}
 <div class="anvil-dev-banner" role="status" id="dev-mode-banner">{{ t("dev.banner") }}</div>
 {% endif %}
 {% block frame %}<main id="main" aria-labelledby="page-heading">
 {% if page.theme_css %}<span class="anvil-logo" role="img" aria-label="{{ page.tenant_name | default(page.title) }}"></span>
+{% endif %}{% if page.monogram %}<span class="anvil-monogram" id="brand-monogram" aria-hidden="true">{{ page.monogram }}</span>
 {% endif %}{% if page.tenant_name %}<p class="anvil-tenant">{{ page.tenant_name }}</p>{% endif %}
 <h1 id="page-heading">{% block heading %}{{ page.title }}{% endblock %}</h1>
 {% block content %}{% endblock %}
 </main>
-{% endblock %}{% block footer %}{% endblock %}</body>
+{% endblock %}{% block footer %}{% if page.languages %}<footer class="anvil-footer" id="page-footer">
+<nav class="anvil-language-switcher" id="language-switcher" aria-label="{{ t("signin_ux.languages") }}">
+{% for l in page.languages %}<a id="language-{{ l.tag }}" href="{{ l.href }}" hreflang="{{ l.tag }}" lang="{{ l.tag }}"{% if l.current %} aria-current="true"{% endif %}>{{ l.name }}</a>
+{% endfor %}</nav>
+</footer>
+{% endif %}{% endblock %}</body>
 </html>

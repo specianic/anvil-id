@@ -19,15 +19,27 @@
       shown read-only (`login-email-locked`), with the form `login-change-email-form` / button
       `login-change-email` (posts `choice=change`) back to the email page. None on the combined
       form, which then renders exactly as before.
+    - `continue_app` (or none): the name of the application a live request signs in to; shown as
+      "to continue to {app}" (`continue-to`) under the heading.
     The password form is written out here (instead of forms.render) so the CAPTCHA widget and the
-    email-code button can sit inside it; its markup matches form.html, and its first visible
-    field has `autofocus` (U-L2). -#}
+    email-code button can sit inside it; its markup matches form.html. Form messages (the failed
+    sign-in error) sit above the fields (`anvil-form-error` when one is an error). The first
+    visible field has `autofocus` (U-L2), except after a failed sign-in
+    (`login.invalid_credentials`): then the password field has it. The passkey form starts with
+    an "or" divider (`login-passkey-or`), hidden with its button until webauthn.js runs. -#}
 {% block heading %}{{ t("title.login") }}{% endblock %}
-{% block content %}{% if change_email %}
+{% block content %}{% if continue_app %}
+<p class="anvil-continue-to" id="continue-to">{{ t("signin_ux.continue_to", app=continue_app) }}</p>{% endif %}{% if change_email %}
 <p class="anvil-muted" id="login-email-locked">{{ t("hrd.signing_in_as", email=change_email.email) }}</p>{% endif %}
 {% set ns = namespace(focused=false) %}
+{% set credential_error = "login.invalid_credentials" in form.messages|map(attribute="key")|list %}
 <form id="{{ form.id }}" method="post" action="{{ form.action }}" novalidate>
 <input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
+{% if form.messages %}
+<div class="anvil-form-messages{% if "error" in form.messages|map(attribute="level")|list %} anvil-form-error{% endif %}">
+{{ forms.messages(form.messages, form.id) }}
+</div>
+{% endif %}
 {% for field in form.fields %}
 {% if field.kind == "hidden" %}<input type="hidden" id="{{ field.name }}" name="{{ field.name }}"{% if field.value is not none %} value="{{ field.value }}"{% endif %}>{% else %}{% set invalid = "error" in field.messages|map(attribute="level")|list %}
 <div class="anvil-field{% if invalid %} anvil-field-invalid{% endif %}">
@@ -36,18 +48,13 @@
 {%- if field.value is not none and field.kind != "password" %} value="{{ field.value }}"{% endif %}
 {%- if field.required %} required{% endif %}
 {%- if field.autocomplete %} autocomplete="{{ field.autocomplete }}"{% endif %}
-{%- if not ns.focused %} autofocus{% set ns.focused = true %}{% endif %}
+{%- if not ns.focused and (not credential_error or field.kind == "password") %} autofocus{% set ns.focused = true %}{% endif %}
 {%- if field.messages %} aria-describedby="{% for m in field.messages %}{{ field.name }}-msg-{{ loop.index }}{% if not loop.last %} {% endif %}{% endfor %}"{% endif %}
 {%- if invalid %} aria-invalid="true"{% endif %}>
 {{ forms.messages(field.messages, field.name) }}
 </div>{% endif %}
 {% endfor %}
 {% if captcha %}{% include "captcha.html" %}
-{% endif %}
-{%- if form.messages %}
-<div class="anvil-form-messages">
-{{ forms.messages(form.messages, form.id) }}
-</div>
 {% endif %}
 <button type="submit" id="{{ form.id }}-submit">{{ t("login.submit") }}</button>
 {% if email_code %}
@@ -76,6 +83,7 @@
 <form id="login-passkey" class="anvil-passkey" method="post" action="{{ passkey.action }}" data-webauthn="authenticate" data-options-url="{{ passkey.options_url }}" data-webauthn-msg-cancelled="{{ t("login.webauthn.cancelled") }}" data-webauthn-msg-failed="{{ t("login.webauthn.failed") }}">
 <input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
 <input type="hidden" name="response" value="">
+<p class="anvil-muted anvil-passkey-name" id="login-passkey-or">{{ t("signin_ux.or") }}</p>
 <button type="button" id="login-passkey-submit" class="anvil-secondary" data-webauthn-trigger hidden>{{ t("login.passkey_button") }}</button>
 <p id="login-passkey-status" class="anvil-muted" data-webauthn-status aria-live="polite"></p>
 </form>
