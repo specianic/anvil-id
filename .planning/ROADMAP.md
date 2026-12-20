@@ -478,7 +478,7 @@ Plans:
 
 Plans:
 - [x] 09.3-01-PLAN.md — Console primitives: PageHeader (titles, breadcrumb), EmptyState, StatusBadge, FormActions, ChoiceCard, CodeBlock, DataTable upgrade (wave 1)
-- [ ] 09.3-02-PLAN.md — Console nav model and IA: groups, "Applications", system scope, installation nav, Tenant settings page, label renames + spec sweep (wave 1)
+- [x] 09.3-02-PLAN.md — Console nav model and IA: groups, "Applications", system scope, installation nav, Tenant settings page, label renames + spec sweep (wave 1)
 - [x] 09.3-03-PLAN.md — End-user design primitives (button variants, form controls, B3) and the account layout frame (wave 1)
 - [x] 09.3-04-PLAN.md — Additive admin API: email-delivery status and template preview, negatives, OpenAPI/schema regeneration, useEmailDelivery (wave 1)
 - [ ] 09.3-05-PLAN.md — Tour extraction into lib/ux-tour.ts and expectWayBack (wave 1)
