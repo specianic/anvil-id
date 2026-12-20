@@ -2,6 +2,8 @@
 // actions is a plain HTML page (#form-confirm), a destructive POST changes nothing until it is
 // confirmed, Cancel is a link back, a refused account form is a GET of the page, signing out this
 // device ends on the signed-out page, and the header's Sign out is a POST form.
+// 09.3-13: the account overview and the security page's method rows work without JavaScript, and
+// the security page shows no passkey name field without its (JavaScript-only) Add button.
 //
 // Runs in the Playwright `nojs` project (JavaScript disabled); each test asserts that it really is off.
 //
@@ -124,6 +126,47 @@ test('a refused account form is a GET of the page and the header signs out with 
   await expect(page.locator('.anvil-check #revoke_others')).toBeVisible();
 
   // Sign out from the header: a POST form, then the CSRF-bound confirmation.
+  await expect(page.locator('#form-sign-out')).toHaveAttribute('method', 'post');
+  await page.locator('#sign-out-submit').click();
+  await expect(page).toHaveURL((url) => url.pathname.endsWith('/ui/logout'));
+  await page.locator('#logout-confirm-submit').click();
+  await expect(page).toHaveURL((url) => url.pathname.endsWith('/ui/signed-out'));
+  expect(await userSessions(await adminToken(creds), user.id)).toHaveLength(0);
+});
+
+test('the overview and the security page work without JavaScript', async ({ page }) => {
+  await expectJavaScriptOff(page);
+  const user = await newUser('nojs-overview');
+  await signInDirect(page, user.email, user.password);
+
+  await page.goto(`${anvilUrl()}/ui/account`);
+  await expect(page).toHaveURL((url) => url.pathname === '/ui/account/');
+  await expect(page.locator('#account-overview')).toBeVisible();
+  await expect(page.locator('#overview-email')).toHaveText(user.email);
+  await expect(page.locator('#overview-email-verified')).toBeVisible();
+  await expect(page.locator('#overview-two-step')).toHaveAttribute('data-state', 'off');
+  await expect(page.locator('#overview-sessions-count')).toBeVisible();
+  await expect(page.locator('#account-nav-overview')).toHaveAttribute('aria-current', 'page');
+
+  // The section links are plain links.
+  await page.locator('#overview-link-security').click();
+  await expect(page).toHaveURL((url) => url.pathname.endsWith('/ui/account/security'));
+  await expect(page.locator('#two-step-status')).toHaveAttribute('data-state', 'off');
+  await expect(page.locator('#method-passkeys #passkeys-intro')).toBeVisible();
+  await expect(page.locator('#method-totp #totp-begin-submit')).toBeVisible();
+  // No orphan field: the passkey name field is hidden with its Add button.
+  await expect(page.locator('#passkey-register-submit')).toBeHidden();
+  await expect(page.locator('#label')).toBeHidden();
+  await expect(page.locator('#passkey-register-nojs')).toBeVisible();
+
+  // TOTP without JS; the status line and the recovery codes row follow.
+  await enrolTotp(page);
+  await page.goto(account('security'));
+  await expect(page.locator('#two-step-status')).toHaveAttribute('data-state', 'on');
+  await expect(page.locator('#method-recovery-codes #recovery-codes-count')).toHaveText('10');
+
+  // Sign out from the overview header is still a POST.
+  await page.goto(account(''));
   await expect(page.locator('#form-sign-out')).toHaveAttribute('method', 'post');
   await page.locator('#sign-out-submit').click();
   await expect(page).toHaveURL((url) => url.pathname.endsWith('/ui/logout'));

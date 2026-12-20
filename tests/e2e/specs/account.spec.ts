@@ -30,14 +30,16 @@ import { signInDirect } from '../lib/account';
 import { extractLink, latestMessageTo } from '../lib/mailpit';
 
 /** The account navigation in DOM order (themes/default/templates/account_base.html). */
+// 09.3-13: the Overview comes first; Linked accounts shows only when the tenant has an upstream
+// connection (other specs of the run may add one to the default tenant), so it is not listed here.
 const ACCOUNT_NAV: Array<{ id: string; path: string; ready: string }> = [
+  { id: 'account-nav-overview', path: '/ui/account/', ready: '#account-overview' },
   { id: 'account-nav-profile', path: '/ui/account/profile', ready: 'form#profile-form' },
   { id: 'account-nav-email', path: '/ui/account/email', ready: 'form#email-change' },
   { id: 'account-nav-password', path: '/ui/account/password', ready: 'form#password-form' },
   { id: 'account-nav-security', path: '/ui/account/security', ready: '#passkeys-heading' },
   { id: 'account-nav-sessions', path: '/ui/account/sessions', ready: '#session-list' },
   { id: 'account-nav-apps', path: '/ui/account/apps', ready: '#account-content' },
-  { id: 'account-nav-linked', path: '/ui/account/linked', ready: '#linked-heading' },
 ];
 
 const account = (path: string) => `${anvilUrl()}/ui/account/${path}`;
@@ -94,7 +96,7 @@ test('every account navigation entry opens its page and passes axe', async ({ pa
   await page.goto(account('profile'));
 
   const navIds = await page.locator('#account-nav a').evaluateAll((els) => els.map((e) => e.id));
-  expect(navIds).toEqual(ACCOUNT_NAV.map((n) => n.id));
+  expect(navIds.filter((id) => id !== 'account-nav-linked')).toEqual(ACCOUNT_NAV.map((n) => n.id));
 
   for (const entry of ACCOUNT_NAV) {
     await page.locator(`#${entry.id}`).click();
@@ -112,8 +114,9 @@ test('every account navigation entry opens its page and passes axe', async ({ pa
   await expect(page.locator('#passkeys-heading')).toBeVisible();
   await expect(page.locator('#totp-begin-submit')).toBeVisible();
 
-  // Linked accounts: reachable, and this user has no linked identity.
-  await page.locator('#account-nav-linked').click();
+  // Linked accounts: reachable (marked current when open), and this user has no linked identity.
+  await page.goto(account('linked'));
+  await expect(page.locator('#account-nav-linked')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#linked-none')).toBeVisible();
 });
 

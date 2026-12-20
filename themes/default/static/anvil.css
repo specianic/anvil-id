@@ -1055,6 +1055,9 @@ body.anvil-layout-account {
 }
 
 .anvil-layout-account .anvil-account-nav {
+  /* Positioned, so the visually hidden group headings (position: absolute) are clipped by this
+     scroll container instead of widening the page on a phone. */
+  position: relative;
   min-width: 0;
   margin: 0;
   padding: 0 var(--anvil-space-4);

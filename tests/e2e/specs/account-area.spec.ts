@@ -9,6 +9,10 @@
 // - 07.1-21: destructive actions ask first (#form-confirm; Cancel changes nothing), the sessions
 //   page names devices ("Chrome on Windows"), the TOTP enrolment offers the otpauth:// link at
 //   390px, and a refused password change is a GET of the page (Post/Redirect/Get).
+// - 09.3-13: /ui/account answers with the overview at /ui/account/ (name, email + verified state,
+//   2-step status, sessions count, a link to each section), the landing of the account area; every
+//   account page has a way back (expectWayBack) and fits 390px; a system-tenant admin sees
+//   "Back to console" (#link-console) leading to /console/.
 //
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
 
@@ -18,6 +22,7 @@ import {
   adminToken,
   anvilUrl,
   createClient,
+  createConsoleAdmin,
   createUser,
   login,
   randomEmail,
@@ -26,7 +31,8 @@ import {
   type ManagementCredential,
 } from '../lib/anvil';
 import { enrolTotp, signInDirect } from '../lib/account';
-import { expectNoHorizontalOverflow } from '../lib/layout';
+import { expectConsoleHome } from '../lib/console';
+import { expectNoHorizontalOverflow, expectWayBack } from '../lib/layout';
 
 const account = (path: string) => `${anvilUrl()}/ui/account/${path}`;
 
@@ -216,4 +222,81 @@ test('a refused password change is a GET of the page (Post/Redirect/Get)', async
   await expect(page.locator('[data-message-key="account.password_too_short"]')).toHaveCount(0);
   await page.context().clearCookies();
   await signInDirect(page, user.email, user.password);
+});
+
+/** Every account page path below /ui/account/ ('' is the overview). */
+const ACCOUNT_PAGES = ['', 'profile', 'email', 'password', 'security', 'sessions', 'apps', 'linked', 'attributes'];
+
+test('the overview is the account landing; every account page has a way back', async ({ page }) => {
+  const user = await newUser('area-overview');
+  await signInDirect(page, user.email, user.password);
+  // The signed-in page's account link is the overview.
+  await expect(page.locator('#link-account')).toHaveAttribute('href', `${anvilUrl()}/ui/account/`);
+
+  await page.goto(`${anvilUrl()}/ui/account`);
+  await expect(page).toHaveURL((url) => url.pathname === '/ui/account/');
+  await expect(page.locator('#account-overview')).toBeVisible();
+  await expectHeader(page, user.email);
+  // The four facts: name (none set), email + verified, 2-step status, active sessions.
+  await expect(page.locator('#overview-name')).toBeVisible();
+  await expect(page.locator('#overview-email')).toHaveText(user.email);
+  await expect(page.locator('#overview-email-verified')).toBeVisible();
+  await expect(page.locator('#overview-two-step')).toHaveAttribute('data-state', 'off');
+  await expect(page.locator('#overview-sessions-count')).toHaveAttribute('data-count', /^[1-9]\d*$/);
+  // A link to each section; the navigation starts with the current Overview.
+  for (const section of ['profile', 'email', 'password', 'security', 'sessions', 'apps']) {
+    await expect(page.locator(`#overview-link-${section}`)).toHaveAttribute('href', `/ui/account/${section}`);
+  }
+  await expect(page.locator('#account-nav a').first()).toHaveAttribute('id', 'account-nav-overview');
+  await expect(page.locator('#account-nav-overview')).toHaveAttribute('aria-current', 'page');
+  await expectNoA11yViolations(page);
+
+  // The 2-step status follows the security page.
+  await enrolTotp(page);
+  await page.goto(account(''));
+  await expect(page.locator('#overview-two-step')).toHaveAttribute('data-state', 'on');
+  await page.locator('#overview-manage-security').click();
+  await expect(page).toHaveURL((url) => url.pathname.endsWith('/ui/account/security'));
+  await expect(page.locator('#two-step-status')).toHaveAttribute('data-state', 'on');
+  await expect(page.locator('#method-recovery-codes')).toBeVisible();
+
+  // Every account page: a visible way back, and it fits a phone.
+  for (const path of ACCOUNT_PAGES) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(account(path));
+    await expectWayBack(page);
+    await expectNoHorizontalOverflow(page, 390);
+    await expectWayBack(page);
+  }
+});
+
+test('a system-tenant admin sees "Back to console" on every account page', async ({ page }) => {
+  const admin = { email: randomEmail('area-console'), password: randomPassword() };
+  await createConsoleAdmin(await adminToken(creds), admin);
+  await page.goto(`${anvilUrl()}/t/system/ui/login`);
+  await login(page, admin.email, admin.password);
+  await expect(page.locator('#message-body')).toHaveAttribute('data-message-key', 'login.signed_in');
+  await expect(page.locator('#link-account')).toHaveAttribute('href', `${anvilUrl()}/t/system/ui/account/`);
+
+  for (const path of ACCOUNT_PAGES) {
+    await page.goto(`${anvilUrl()}/t/system/ui/account/${path}`);
+    const back = page.locator('#account-header #link-console');
+    await expect(back).toBeVisible();
+    await expect(back).toHaveText('Back to console');
+    await expect(back).toHaveAttribute('href', `${anvilUrl()}/console/`);
+    await expectWayBack(page);
+  }
+  await page.goto(`${anvilUrl()}/t/system/ui/account/`);
+  await expectNoA11yViolations(page);
+  await expectNoHorizontalOverflow(page, 390);
+  await expect(page.locator('#link-console')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('#link-console').click();
+  await expectConsoleHome(page);
+
+  // An application tenant's account pages never show it.
+  const user = await newUser('area-no-console');
+  await signInDirect(page, user.email, user.password);
+  await page.goto(account(''));
+  await expect(page.locator('#link-console')).toHaveCount(0);
 });

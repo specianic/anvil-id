@@ -119,8 +119,9 @@ Other pages receive extra keys:
 | `captcha.html` (partial) | `captcha` as above |
 | `consent.html` | `action`, `csrf_token`, `client_name`, `client_id`, `scopes` (`[{ name, description (or null) }]`), `resources` (0.3: requested RFC 8707 resources, list of strings, may be empty), `messages` |
 | `form_post.html` | `action` (the redirect URI), `fields` (name/value pairs: `code` or `error`, `state`, `iss`, …) |
-| `account_base.html` | Since 1.3 fills the `body_attrs` and `frame` blocks of `base.html` (account layout) and, for older `base.html` overrides, `content`. `account_base` (tenant base path prefixed to the navigation links), `account_nav` (`profile` \| `email` \| `password` \| `security` \| `sessions` \| `apps` \| `linked`, sets `aria-current`); the account pages extend it and fill `{% block account %}`. Since rc.4 `header` (`{ email, sign_out_url, back_to_app }`, `back_to_app` is `{ href, name }` of a static client or null) |
-| `account_security.html` | `csrf_token`, `messages`, `recent_auth`, `login_url`, `passkeys` (`[{ id, label, created, created_iso, last_used, last_used_iso, delete_url }]`), `passkey_url`, `passkey_options_url`, `totp` (or null, same timestamps + `delete_url`), `totp_url`, `recovery_codes_remaining`, `recovery_codes_url` |
+| `account_base.html` | Since 1.3 fills the `body_attrs` and `frame` blocks of `base.html` (account layout) and, for older `base.html` overrides, `content`. `account_base` (tenant base path prefixed to the navigation links), `account_nav` (`overview` (1.3) \| `profile` \| `email` \| `password` \| `security` \| `sessions` \| `apps` \| `linked`, sets `aria-current`); the account pages extend it and fill `{% block account %}`. Since rc.4 `header` (`{ email, sign_out_url, back_to_app }`, `back_to_app` is `{ href, name }` of a static client or null); since 1.3 also `console` (the installation console URL in the system tenant, else null: `#link-console` "Back to console") and `linked_nav` (bool: the tenant has upstream connections, shows `#account-nav-linked`) |
+| `account_overview.html` (1.3) | `overview` (`{ name (or null), email, email_verified, passkeys (count), totp (bool), recovery_codes_remaining, two_step (bool: a passkey or the authenticator app), sessions (count of active sessions) }`), plus the `account_base.html` variables. Served at `/ui/account/` (and `/t/{tenant}/ui/account/`), the landing of the account area; `/ui/account` answers 303 to it. No form besides the header's sign-out, no script, `no-store` |
+| `account_security.html` | `csrf_token`, `messages`, `recent_auth`, `login_url`, `passkeys` (`[{ id, label, created, created_iso, last_used, last_used_iso, delete_url, added (1.3: the passkey this answer registered) }]`), `passkey_url`, `passkey_options_url`, `totp` (or null, same timestamps + `delete_url`), `totp_url`, `recovery_codes_remaining`, `recovery_codes_url`; since 1.3 `added_passkey` (label of the passkey just registered, or null) |
 | `totp_enroll.html` | `qr_svg` (trusted inline SVG), `secret_groups`, `confirm_url`, `csrf_token`, `code_error` (or null), `security_url`; since rc.4 `otpauth_uri` (the escaped `otpauth://` link, `#link-otpauth`, only on this `no-store` page) |
 | `recovery_codes.html` | `codes`, `codes_text`, `message`, `security_url` (shown once) |
 | `account_sessions.html` | `csrf_token`, `messages`, `sessions` (`[{ id, current, device, ip, created, created_iso, last_seen, last_seen_iso, revoke_url }]`), `other_count`, `revoke_others_url` |
@@ -252,12 +253,30 @@ Release 0.2 pages:
   `anvil-account-nav-heading`: `account-nav-heading-account` with profile, email, password;
   `account-nav-heading-security` with security, sessions; `account-nav-heading-apps` with apps,
   linked, attributes). The ids and their order are unchanged; tests select `#account-nav a`.
+  Since 1.3 the first entry is `account-nav-overview` (`/ui/account/`, in the first group, before
+  `account-nav-profile`), and `account-nav-linked` is rendered only when the tenant has at least
+  one upstream connection (`header.linked_nav`) or the Linked accounts page itself is open. The
+  order is: overview, profile, email, password, security, sessions, apps, linked, attributes.
+- Account overview (`account_overview.html`, 1.3): page `account-overview`; cards
+  `overview-identity`, `overview-security`, `overview-sessions` (`anvil-overview-card` in the
+  `overview-cards` grid); facts `overview-name`, `overview-email`, `overview-email-verified` (an
+  `anvil-badge`, only when verified) or `overview-email-unverified`, `overview-two-step`
+  (`data-state="on"` or `"off"`), `overview-methods`, `overview-sessions-count`
+  (`data-count`); card links `overview-edit-profile`, `overview-manage-security`,
+  `overview-manage-sessions`; the section list `overview-links` with one `overview-link-{section}`
+  per account page (linked and attributes only when their navigation entries show).
 - Account security: `passkeys`, `passkey-list`, `passkey-{id}`, `passkeys-empty`, `passkey-register`
   (`data-webauthn="register"`), input `label`, `passkey-register-submit`, `passkey-register-status`,
   `passkey-register-nojs`, hidden `response`; `totp`, `totp-status`, `totp-begin` /
   `totp-begin-submit`; `recovery-codes-count`, `recovery-codes-remaining`,
   `recovery-codes-regenerate` / `recovery-codes-regenerate-submit`; removal forms
-  `credential-delete-{id}` / `credential-delete-{id}-submit`; re-authentication notice
+  `credential-delete-{id}` / `credential-delete-{id}-submit`. Since 1.3 the status line
+  `two-step-status` (`data-state` on or off), the method rows (`anvil-method-row`: title,
+  description, status, action) `method-passkeys`, `method-totp` and `method-recovery-codes` (with
+  `passkeys-intro`, `passkeys-status`, `totp-intro`, `recovery-codes-heading`,
+  `recovery-codes-intro`), `passkey-added-name` and `passkey-added-badge` right after a passkey was
+  added; the passkey name field (`anvil-passkey-name`) is hidden by `anvil.css` while the Add
+  button is hidden, so there is no field without its button when JavaScript is off; re-authentication notice
   `account-reauth` with `link-reauth`.
 - TOTP enrolment: `totp-qr`, `totp-manual`, `totp-secret`, `totp-instructions`, form `totp-confirm`
   with input `code` and `totp-confirm-submit`, `link-account-security`.
@@ -391,7 +410,10 @@ Release 1.0 rc.4 pages and ids:
   (the signed-in address), `form-sign-out` / `sign-out-submit`, `link-back-to-app`; the navigation
   gains `account-nav-attributes`. Navigation links carry `?client_id=` only for a resolved static
   client. Signing out from the account pages is two steps: the header button, then
-  `logout-confirm-submit` on `/ui/logout`. Since 1.3 the header is the top bar of the account layout
+  `logout-confirm-submit` on `/ui/logout`. Since 1.3 the header also shows `link-console` ("Back to
+  console") in the system tenant. The way back of every account page is `link-back-to-app` when the
+  page was opened for a static client with a home, else `link-console` in the system tenant, and
+  always `account-nav-overview`. Since 1.3 the header is the top bar of the account layout
   (tenant name as `anvil-account-brand`, then the signed-in user and Sign out), the page heading
   `page-heading` sits inside `<main id="main" class="anvil-account-main">` after the navigation, and
   `account-content` is inside that `<main>`.
@@ -542,6 +564,9 @@ Rows, status and brand (defined in `anvil.css`, used by the account and sign-in 
 | `anvil-badge` | Small label next to a name ("This device", "Verified") |
 | `anvil-time-secondary` | Absolute UTC time next to a relative time |
 | `anvil-overview-grid`, `anvil-overview-card` | Account overview cards |
+| `anvil-links-list` | The overview's list of every account section (wrapping row of links) |
+| `anvil-status-line` | The security page's "2-step verification: On/Off" line |
+| `anvil-passkey-name` | The passkey name field; hidden while the Add passkey button is hidden (no JavaScript) |
 | `anvil-monogram` | Tenant initials when there is no logo |
 | `anvil-continue-to` | "to continue to {app}" below the sign-in heading |
 | `anvil-footer` | Footer slot below the card or the account column |
