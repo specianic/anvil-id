@@ -293,6 +293,40 @@ fn urlencode(s: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 
 #[tokio::test]
+async fn profile_fields_are_stacked_one_per_row_with_optional_inline() {
+    let app = signed_in().await;
+    let resp = app.get("/ui/account/profile").await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let html = resp.html();
+    assert!(html.contains("id=\"profile-intro\""), "{html}");
+    let form = html
+        .split("<form id=\"profile-form\"")
+        .nth(1)
+        .and_then(|f| f.split("</form>").next())
+        .expect("profile form");
+    // Each control is alone in its own .anvil-field (one column: label above input), in order.
+    let fields: Vec<&str> = form.split("<div class=\"anvil-field\">").skip(1).collect();
+    assert_eq!(fields.len(), 4, "{form}");
+    for (field, id) in fields
+        .iter()
+        .zip(["name", "given_name", "family_name", "locale"])
+    {
+        let field = field.split("</div>").next().unwrap_or_default();
+        assert_eq!(
+            field.matches("<input").count() + field.matches("<select").count(),
+            1,
+            "{field}"
+        );
+        assert!(field.contains(&format!("<label for=\"{id}\">")), "{field}");
+        assert!(
+            field.contains("<span class=\"anvil-optional\">(optional)</span></label>"),
+            "(optional) inline in the label: {field}"
+        );
+    }
+    assert!(!form.contains("style="), "no inline layout: {form}");
+}
+
+#[tokio::test]
 async fn profile_update_persists_is_audited_and_feeds_the_page_language() {
     let app = signed_in().await;
     let (action, csrf) = open(&app, "/ui/account/profile", "profile-form").await;

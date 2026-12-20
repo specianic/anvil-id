@@ -3,8 +3,10 @@
       profile {name, given_name, family_name, locale} (the stored or the submitted values),
       locales [{tag, name, selected}] (the supported languages, each named in its own language;
       plus the stored tag when no catalog has it)
-    Selectors: form profile-form with inputs name, given_name, family_name and the select locale
-    (first option "" = not set); submit button profile-form-submit. -#}
+    Selectors: intro profile-intro; form profile-form with inputs name, given_name, family_name
+    and the select locale (first option "" = not set); submit button profile-form-submit.
+    Layout: one field per row in the ~28rem form column (labels above their inputs, "(optional)"
+    inline in the label), so the name fields never sit side by side. -#}
 {% extends "account_base.html" %}
 {% block account %}
 <div class="anvil-form-messages" id="account-messages" aria-live="polite">
@@ -14,6 +16,7 @@
 </div>
 <section class="anvil-account-section" id="profile" aria-labelledby="profile-heading">
 <h2 id="profile-heading">{{ t("profile.heading") }}</h2>
+<p class="anvil-muted" id="profile-intro">{{ t("account_content.profile_intro") }}</p>
 <form id="profile-form" method="post" action="{{ action }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <div class="anvil-field">
@@ -36,7 +39,7 @@
 {% endfor %}</select>
 <p class="anvil-muted" id="locale-help">{{ t("profile.locale_help") }}</p>
 </div>
-<button type="submit" id="profile-form-submit">{{ t("profile.save") }}</button>
+<button type="submit" id="profile-form-submit" class="anvil-button-primary">{{ t("profile.save") }}</button>
 </form>
 </section>
 {% endblock %}

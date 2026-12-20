@@ -222,6 +222,16 @@ async fn the_page_lists_grants_with_escaped_names_and_plain_scopes() {
     let f = fixture().await;
     let html = f.page().await;
     assert!(html.contains("id=\"apps-empty\""), "{html}");
+    // The page says what it lists and what removing access does, also when it is empty.
+    assert!(html.contains("id=\"apps-intro\""), "{html}");
+    assert!(
+        html.contains("Removing access stops an app&#x27;s tokens from working"),
+        "{html}"
+    );
+    assert!(
+        html.contains("id=\"apps-empty-hint\">When you allow an app to use your account"),
+        "{html}"
+    );
     assert!(html.contains("aria-current=\"page\""), "{html}");
 
     grant(
@@ -234,6 +244,9 @@ async fn the_page_lists_grants_with_escaped_names_and_plain_scopes() {
     .await;
     let html = f.page().await;
     assert!(!html.contains("id=\"apps-empty\""), "{html}");
+    assert!(!html.contains("id=\"apps-empty-hint\""), "{html}");
+    assert!(html.contains("id=\"apps-intro\""), "{html}");
+    assert!(html.contains("class=\"anvil-button-danger\""), "{html}");
     assert!(html.contains("Photo &lt;Prints&gt; &amp; Co"), "{html}");
     assert!(!html.contains("Photo <Prints>"), "client name is escaped");
     assert!(

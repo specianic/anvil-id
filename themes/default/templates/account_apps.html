@@ -1,8 +1,9 @@
 {#- Connected apps page (plan 03-17). Variables (besides page/account_base/account_nav):
       csrf_token, messages [{level, key, text}],
       apps [{client_id, client_name, scopes [{name, description}], granted, granted_iso, revoke_url}]
-    Selectors: list app-list with items app-{n} (data-client-id = client id), forms
-    app-revoke-{n} with submit buttons app-revoke-{n}-submit, empty state apps-empty. -#}
+    Selectors: intro apps-intro (what the list is, what removing access does), list app-list with
+    items app-{n} (data-client-id = client id), forms app-revoke-{n} with submit buttons
+    app-revoke-{n}-submit, empty state apps-empty with its explanation apps-empty-hint. -#}
 {% extends "account_base.html" %}
 {% block account %}
 <div class="anvil-form-messages" id="account-messages" aria-live="polite">
@@ -10,6 +11,7 @@
 <p class="anvil-message anvil-message-{{ m.level }}" id="account-msg-{{ loop.index }}" data-message-key="{{ m.key }}"{% if m.level == "error" %} role="alert"{% endif %}>{{ m.text }}</p>
 {% endfor %}
 </div>
+<p class="anvil-muted" id="apps-intro">{{ t("account_content.apps_intro") }}</p>
 {% if apps %}
 <ul class="anvil-app-list" id="app-list">
 {% for a in apps %}
@@ -29,6 +31,9 @@
 {% endfor %}
 </ul>
 {% else %}
+<div class="anvil-account-section" id="apps-empty-state">
 <p id="apps-empty">{{ t("apps.none") }}</p>
+<p class="anvil-muted" id="apps-empty-hint">{{ t("account_content.apps_empty_hint") }}</p>
+</div>
 {% endif %}
 {% endblock %}

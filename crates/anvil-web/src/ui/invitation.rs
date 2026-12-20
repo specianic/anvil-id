@@ -62,6 +62,7 @@ use serde::{Deserialize, Serialize};
 use super::login::{
     UiQuery, csrf_page, current_browser_session, rejected_form, tenant_relying_party, ui_base,
 };
+use super::nav::{AccountSection, NavContext, UiPage};
 use crate::errors::core_error_page_in;
 use crate::i18n::{Locale, RequestLocale, carry_ui_locales};
 use crate::render::PageContext;
@@ -270,7 +271,8 @@ fn render(
         name => p.name.unwrap_or_default(),
         login_url => carry_ui_locales(&login_url(&base, p.token), loc),
         logout_url => carry_ui_locales(&format!("{base}/logout"), loc),
-        continue_url => carry_ui_locales(&format!("{base}/account/profile"), loc),
+        // Accepted: on to the account overview (/ui/account/).
+        continue_url => NavContext::none().url(tenant, loc, UiPage::Account(AccountSection::Overview)),
     };
     let resp = match state.renderer().page("invitation.html", ctx) {
         Ok(html) => (status, jar, html).into_response(),

@@ -88,10 +88,10 @@ test('an invited address registers through the emailed link and joins the org', 
     const invitation = (await orgInvitations(token, slug, org.id)).find((i) => i.email === invitee);
     expect(invitation?.status).toBe('accepted');
 
-    // Signed in: the account page opens without a password prompt.
+    // Signed in: the account overview opens without a password prompt.
     await page.locator('#invitation-continue').click();
-    await expect(page).toHaveURL(new RegExp(`/t/${slug}/ui/account/profile`));
-    await expect(page.locator('form#profile-form')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/t/${slug}/ui/account/(\\?|$)`));
+    await expect(page.locator('#account-overview')).toBeVisible();
     await expect(page.locator('#identifier')).toHaveCount(0);
   });
 

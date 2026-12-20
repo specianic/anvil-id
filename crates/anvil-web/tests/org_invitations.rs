@@ -1421,7 +1421,7 @@ async fn invitation_registration_signs_in() {
     let html = resp.html();
     assert_eq!(
         href_of(&app, &html, "invitation-continue"),
-        "/ui/account/profile"
+        "/ui/account/"
     );
     assert!(!html.contains("id=\"invitation-sign-in\""));
 
