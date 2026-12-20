@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 09.3-06-PLAN.md
-last_updated: "2026-12-20T16:26:10.580Z"
+stopped_at: Completed 09.3-16-PLAN.md
+last_updated: "2026-12-20T18:19:49.750Z"
 last_activity: "2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)"
 progress:
   total_phases: 13
   completed_phases: 7
   total_plans: 267
-  completed_plans: 257
+  completed_plans: 258
 ---
 
 # Project State
@@ -285,6 +285,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.3 P14 | 75min | 2 tasks | 16 files |
 | Phase 09.3 P15 | 40min | 3 tasks | 45 files |
 | Phase 09.3 P06 | 95min | 2 tasks | 14 files |
+| Phase 09.3 P16 | ~3h 20m | 2 tasks | 60 files |
 
 ## Accumulated Context
 
@@ -695,6 +696,10 @@ Recent decisions affecting current work:
 - [Phase 09.3]: Monogram hidden by the tenant theme stylesheet when a logo exists (logo_rule), no has_logo flag
 - [Phase 09.3]: Language switcher = GET links with only the form's flow, the validated request and ui_locales
 - [Phase 09.3]: Console shell picks desktop/phone layout with a matchMedia hook so #main-nav and console-admin exist once; account menu is a disclosure, not an ARIA menu
+- [Phase 09.3]: UX gate: per-stop axe/overflow/console-error/way-back/title checks on the tour in the default e2e suite; failures collected and asserted empty
+- [Phase 09.3]: No-JavaScript gate runs overflow, console errors and way back only (Playwright gets no page timers with JS off, so axe cannot run there)
+- [Phase 09.3]: DataTable is the only console table; its empty prop is required (EmptyState on every list)
+- [Phase 09.3]: Kind labels keep plain Badge; states use StatusBadge
 
 ### Roadmap Evolution
 
@@ -717,6 +722,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-20T16:26:10.575Z
-Stopped at: Completed 09.3-06-PLAN.md
+Last session: 2026-12-20T18:19:49.735Z
+Stopped at: Completed 09.3-16-PLAN.md
 Resume file: None
