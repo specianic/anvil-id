@@ -315,7 +315,7 @@ test('console: org SAML/OIDC connections, verified domain with routing, org bran
       await expect(row.getByTestId('connection-organization')).toContainText('Read-only here');
     }
     await expectNoA11yViolations(page);
-    await page.getByRole('row').filter({ hasText: 'Acme SAML' }).getByRole('link', { name: 'Acme SAML' }).click();
+    await page.getByRole('row').filter({ hasText: 'Acme SAML' }).getByRole('link', { name: 'Acme SAML', exact: true }).click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/organizations/${org.id}/connections`);
   });
 });

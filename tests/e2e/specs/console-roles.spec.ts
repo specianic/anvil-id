@@ -108,7 +108,7 @@ test('console: define a role, assign it, map the claim and see it in the ID toke
     await form.getByTestId('role-assign-email').fill(second.toUpperCase());
     await form.getByTestId('role-assign-submit').click();
     await expect(page.getByRole('status').filter({ hasText: `Role editor assigned to ${second}.` })).toBeVisible();
-    await expect(holders.getByRole('link', { name: second })).toBeVisible();
+    await expect(holders.getByRole('link', { name: second, exact: true })).toBeVisible();
     await expectNoA11yViolations(page);
 
     const res = await fetch(`${anvilUrl()}/api/admin/v1/tenants/${slug}/users/${secondUser.id}/roles`, {
