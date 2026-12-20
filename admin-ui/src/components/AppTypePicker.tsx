@@ -7,8 +7,8 @@
 // The console only preselects: the server's client policy still decides (agents never skip
 // consent, native headless eligibility, redirect URI rules).
 import { AppWindow, Bot, Globe, type LucideIcon, Server, Smartphone } from "lucide-react";
+import { ChoiceCardGroup } from "@/components/ChoiceCard";
 import type { ClientFormValues } from "@/components/ClientForm";
-import { cn } from "@/lib/utils";
 
 export type AppTypeId = "web" | "spa" | "native" | "m2m" | "agent";
 
@@ -140,45 +140,25 @@ interface AppTypePickerProps {
   onChange: (next: AppTypeId) => void;
 }
 
-/** Five cards with radio semantics (native radios in a fieldset: arrow keys move the choice). */
+/** The five app types as radio cards (ChoiceCardGroup: native radios, arrow keys move the choice). */
 export function AppTypePicker({ value, onChange }: AppTypePickerProps) {
   return (
-    <fieldset className="space-y-2" data-testid="app-type-picker">
-      <legend className="mb-2 text-base font-semibold">What are you building?</legend>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {APP_TYPES.map((type) => {
-          const Icon = type.icon;
-          const checked = type.id === value;
-          return (
-            <label
-              key={type.id}
-              className={cn(
-                "flex cursor-pointer gap-3 rounded-md border p-3 text-sm focus-within:ring-[3px] focus-within:ring-ring/50",
-                checked ? "border-primary bg-muted" : "border-border hover:bg-muted/50",
-              )}
-            >
-              <input
-                type="radio"
-                name="app_type"
-                value={type.id}
-                checked={checked}
-                onChange={() => onChange(type.id)}
-                className="mt-1 size-4 shrink-0 focus-visible:outline-none"
-                aria-describedby={`app-type-${type.id}-description`}
-              />
-              <span className="space-y-1">
-                <span className="flex items-center gap-2 font-medium">
-                  <Icon aria-hidden="true" className="size-4" />
-                  {type.title}
-                </span>
-                <span id={`app-type-${type.id}-description`} className="text-muted-foreground block text-xs">
-                  {type.description}
-                </span>
-              </span>
-            </label>
-          );
-        })}
-      </div>
-    </fieldset>
+    <ChoiceCardGroup
+      legend="What are you building?"
+      name="app_type"
+      value={value}
+      onChange={onChange}
+      testId="app-type-picker"
+      choices={APP_TYPES.map((type) => {
+        const Icon = type.icon;
+        return {
+          value: type.id,
+          title: type.title,
+          description: type.description,
+          icon: <Icon />,
+          testId: `app-type-${type.id}`,
+        };
+      })}
+    />
   );
 }

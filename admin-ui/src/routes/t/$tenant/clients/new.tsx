@@ -103,6 +103,7 @@ function NewClientPage() {
           initial={INITIAL}
           initialAppType="web"
           submitLabel="Create application"
+          cancel={{ to: "/t/$tenant/clients", params: { tenant } }}
           pending={create.isPending}
           error={create.error}
           onSubmit={(values) => create.mutate(values)}

@@ -3,8 +3,11 @@
 // Creating starts with "What are you building?" (AppTypePicker): the chosen type fills in the
 // settings that make a working, safe setup for it (APP_TYPES). The form then shows only what that
 // kind of app needs: a client without the authorization code grant (machine-to-machine) has no
-// redirect URIs, consent, PKCE or ID token fields, and the protocol details sit under "Advanced".
-// The server's client policy still decides every value.
+// redirect URIs, consent, PKCE or ID token fields. Up front: the app type, name, home page and
+// redirect URIs (API scopes for machine-to-machine); everything else is under "Customize settings"
+// with a one-line summary of the preset. Editing keeps the Application, Sign-in and Sign-in policy
+// sections open and the protocol details under "Advanced settings". Labels say what a setting does;
+// the protocol term stays in the help text. The server's client policy still decides every value.
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
@@ -27,6 +30,7 @@ import {
 } from "@/components/form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { FormActions } from "@/components/FormActions";
 import { useFormState } from "@/lib/formState";
 import { useUnsavedChanges } from "@/lib/unsaved";
 
@@ -294,7 +298,7 @@ const FORM_FIELDS = new Set([
   "initiate_login_uri",
 ]);
 
-/** Fields inside the collapsed "Advanced" section: a server error on one of them opens it. */
+/** Fields inside the collapsed "Advanced settings" section (edit; also collapsed when creating). */
 const ADVANCED_FIELDS = [
   "application_type",
   "token_format",
@@ -347,6 +351,46 @@ function useSigningAlgs(): string[] {
   return query.data?.settings.signing_algs ?? ["RS256"];
 }
 
+/** A one-line description of the settings an app type fixes, shown next to "Customize settings". */
+export function presetSummary(typeId: AppTypeId, values: ClientFormValues): string {
+  const type = appType(typeId);
+  const d = type.defaults;
+  const sameGrants =
+    values.grant_types.length === d.grant_types.length && d.grant_types.every((g) => values.grant_types.includes(g));
+  const customized =
+    !sameGrants ||
+    values.client_type !== d.client_type ||
+    values.application_type !== d.application_type ||
+    values.auth_method !== d.auth_method ||
+    values.require_pkce !== d.require_pkce ||
+    values.consent_mode !== d.consent_mode ||
+    values.client_kind !== d.client_kind;
+  const parts: string[] = [values.client_type === "confidential" ? "confidential (has a secret)" : "public (no secret)"];
+  if (values.grant_types.includes("authorization_code")) {
+    parts.push(values.require_pkce || values.client_type === "public" ? "authorization code + PKCE" : "authorization code");
+  }
+  if (values.grant_types.includes("refresh_token")) parts.push("refresh tokens");
+  if (values.grant_types.includes("client_credentials")) parts.push("client credentials");
+  if (values.grant_types.includes("authorization_code")) {
+    parts.push(values.consent_mode === "required" ? "users see the consent screen" : "no consent screen");
+  }
+  return `${customized ? `Customized from ${type.title}` : `Preset: ${type.title}`} — ${parts.join(", ")}`;
+}
+
+/** The fields under "Customize settings" when creating (a server error on one of them opens it). */
+const CREATE_COLLAPSED_FIELDS = [
+  "client_type",
+  "auth_method",
+  "jwks",
+  "initiate_login_uri",
+  "grant_types",
+  "consent_mode",
+  "require_pkce",
+  "mfa_policy",
+  "organization",
+  ...ADVANCED_FIELDS,
+] as const;
+
 interface ClientFormProps {
   mode: "create" | "edit";
   initial: ClientFormValues;
@@ -358,6 +402,10 @@ interface ClientFormProps {
   pending: boolean;
   error: unknown;
   onSubmit: (values: ClientFormValues) => void;
+  /** Where Cancel goes (create mode: back to the list). */
+  cancel?: { to: string; params?: Record<string, string> };
+  /** Save feedback shown under the buttons ("Application saved."). */
+  status?: string | null;
 }
 
 export function ClientForm({
@@ -369,14 +417,17 @@ export function ClientForm({
   pending,
   error,
   onSubmit,
+  cancel,
+  status = null,
 }: ClientFormProps) {
   const form = useFormState<ClientFormValues>(initial);
   const values = form.values;
   const setValues = form.setValues;
   const blocker = useUnsavedChanges(form.isDirty && !pending);
   const [appTypeId, setAppTypeId] = useState<AppTypeId>(initialAppType);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const advancedId = useId();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreId = useId();
+  const summaryId = useId();
   const tenant = useTenant();
   const algs = useSigningAlgs();
   const set = <K extends keyof ClientFormValues>(key: K, value: ClientFormValues[K]) =>
@@ -392,7 +443,8 @@ export function ClientForm({
     error && !(error instanceof LocalFieldError) && !(error instanceof ApiError && error.problem.errors.length > 0 && error.problem.errors.every((e) => FORM_FIELDS.has(e.field)))
       ? error
       : null;
-  const showAdvanced = advancedOpen || ADVANCED_FIELDS.some((f) => errors[f]);
+  const collapsedFields: readonly string[] = create ? CREATE_COLLAPSED_FIELDS : ADVANCED_FIELDS;
+  const showMore = moreOpen || collapsedFields.some((f) => errors[f]);
   // An algorithm the tenant disabled since the client was saved stays selectable so the form shows it.
   const algOptions = (algs.includes(values.id_token_signed_response_alg) ? algs : [...algs, values.id_token_signed_response_alg]).map(
     (a) => ({ value: a, label: a }),
@@ -426,6 +478,394 @@ export function ClientForm({
     onSubmit(values);
   };
 
+  // ---- Fields (placed below per mode: create shows the minimum up front, edit keeps its sections).
+
+  const nameField = (
+    <TextField
+      label="Name"
+      name="name"
+      required
+      value={values.name}
+      onChange={(e) => set("name", e.target.value)}
+      errors={errors.name}
+    />
+  );
+
+  const clientTypeField = create ? (
+    <SelectField
+      label="Client type"
+      name="client_type"
+      value={values.client_type}
+      onChange={(e) => {
+        const type = e.target.value as ClientType;
+        setValues((v) => ({
+          ...v,
+          client_type: type,
+          auth_method: type === "public" ? "none" : v.auth_method === "none" ? "client_secret_basic" : v.auth_method,
+          require_pkce: type === "public" ? true : v.require_pkce,
+          can_introspect: type === "public" ? false : v.can_introspect,
+        }));
+      }}
+      options={[
+        { value: "public", label: "Public (no secret: browser or mobile app)" },
+        { value: "confidential", label: "Confidential (has a secret: runs on a server)" },
+      ]}
+      errors={errors.client_type}
+    />
+  ) : null;
+
+  const shippedSecretWarning =
+    create && confidential && shippedApp ? (
+      <div className="sm:col-span-2">
+        <Alert icon={<TriangleAlert aria-hidden="true" />} data-testid="confidential-warning">
+          <AlertTitle>A secret in a shipped app is not secret</AlertTitle>
+          <AlertDescription>
+            <p>
+              Anyone can extract a client secret from a browser bundle or an app package. Keep single-page and native
+              apps public: they sign in safely with PKCE and no secret.
+            </p>
+          </AlertDescription>
+        </Alert>
+      </div>
+    ) : null;
+
+  const authMethodField =
+    create && confidential ? (
+      <SelectField
+        label="How the app proves its identity"
+        name="auth_method"
+        value={values.auth_method}
+        onChange={(e) => set("auth_method", e.target.value as ClientAuthMethod)}
+        options={(["client_secret_basic", "client_secret_post", "private_key_jwt"] as const).map((m) => ({
+          value: m,
+          label: AUTH_METHOD_LABELS[m],
+        }))}
+        hint={
+          <>
+            Token endpoint authentication method: <code className="font-mono">{values.auth_method}</code>
+          </>
+        }
+        errors={errors.auth_method}
+      />
+    ) : null;
+
+  const jwksField =
+    values.auth_method === "private_key_jwt" ? (
+      <div className="sm:col-span-2">
+        <TextareaField
+          label="Public keys"
+          name="jwks"
+          rows={6}
+          hint="The app's public keys as a JSON Web Key Set (JWKS), used to check its signed assertions (private_key_jwt)."
+          value={values.jwks}
+          onChange={(e) => set("jwks", e.target.value)}
+          errors={errors.jwks}
+        />
+      </div>
+    ) : null;
+
+  const homePageField = users ? (
+    <TextField
+      label="Home page"
+      name="client_uri"
+      type="url"
+      optional
+      placeholder="https://app.example.com"
+      hint="Where users find the app (OIDC client_uri). https, or http on localhost."
+      value={values.client_uri}
+      onChange={(e) => set("client_uri", e.target.value)}
+      errors={errors.client_uri}
+    />
+  ) : null;
+
+  const signInStartField = users ? (
+    <TextField
+      label="Sign-in start URL"
+      name="initiate_login_uri"
+      type="url"
+      optional
+      placeholder="https://app.example.com/login"
+      hint="Where the app starts a sign-in (OIDC initiate_login_uri). Used for “Back to the app” links."
+      value={values.initiate_login_uri}
+      onChange={(e) => set("initiate_login_uri", e.target.value)}
+      errors={errors.initiate_login_uri}
+    />
+  ) : null;
+
+  const redirectFields = users ? (
+    <>
+      <div className="sm:col-span-2">
+        <TextareaField
+          label="Redirect URIs"
+          name="redirect_uris"
+          rows={3}
+          placeholder={redirectExample}
+          hint={
+            <>
+              Where users return after signing in. One per line, matched exactly, with the scheme: for example{" "}
+              <code className="font-mono">{redirectExample}</code>. http is only allowed for localhost.
+            </>
+          }
+          value={values.redirect_uris}
+          onChange={(e) => set("redirect_uris", e.target.value)}
+          errors={errors.redirect_uris}
+        />
+      </div>
+      <div className="sm:col-span-2">
+        <TextareaField
+          label="Post-logout redirect URIs"
+          name="post_logout_redirect_uris"
+          rows={2}
+          optional
+          hint="Where the app may send users after they sign out (RP-initiated logout). One per line; matched exactly."
+          value={values.post_logout_redirect_uris}
+          onChange={(e) => set("post_logout_redirect_uris", e.target.value)}
+          errors={errors.post_logout_redirect_uris}
+        />
+      </div>
+    </>
+  ) : null;
+
+  const grantsField = (
+    <div className="sm:col-span-2 space-y-1">
+      <CheckboxGroup
+        legend="What the app can do"
+        options={GRANT_OPTIONS}
+        value={values.grant_types}
+        onChange={(next) => set("grant_types", next)}
+        errors={errors.grant_types}
+      />
+      <p className="text-muted-foreground text-xs">
+        Grant types: <code className="font-mono">{values.grant_types.join(" ") || "none"}</code>
+      </p>
+    </div>
+  );
+
+  const scopesField = (
+    <TextField
+      label="Scopes"
+      name="scopes"
+      placeholder={users ? "openid profile email" : "orders:read orders:write"}
+      hint={users ? "What the app may ask for, separated by spaces." : "The API scopes this service may request, separated by spaces."}
+      value={values.scopes}
+      onChange={(e) => set("scopes", e.target.value)}
+      errors={errors.scopes}
+    />
+  );
+
+  const consentFields = users ? (
+    <>
+      <SelectField
+        label="Consent"
+        name="consent_mode"
+        value={values.consent_mode}
+        onChange={(e) => set("consent_mode", e.target.value as ConsentMode)}
+        options={[
+          { value: "skip_first_party", label: "Don't ask (your own app)" },
+          { value: "required", label: "Ask users to approve new scopes" },
+        ]}
+        hint={
+          values.client_kind === "agent"
+            ? "Agents always ask: the server refuses to skip consent for them."
+            : "Whether users see the consent screen before the app gets access."
+        }
+        errors={errors.consent_mode}
+      />
+      <CheckboxField
+        label="Protect sign-in with a proof key"
+        name="require_pkce"
+        checked={values.require_pkce}
+        disabled={!confidential}
+        hint={confidential ? "PKCE (RFC 7636)." : "PKCE (RFC 7636). Always required for public clients."}
+        onChange={(e) => set("require_pkce", e.target.checked)}
+        errors={errors.require_pkce}
+      />
+    </>
+  ) : null;
+
+  const policyFieldset = users ? (
+    <fieldset className="grid gap-4 sm:grid-cols-2">
+      <legend className="mb-2 text-base font-semibold">Sign-in policy</legend>
+      <SelectField
+        label="Multi-factor authentication"
+        name="mfa_policy"
+        value={values.mfa_policy}
+        onChange={(e) => set("mfa_policy", e.target.value as MfaPolicy | "inherit")}
+        options={MFA_OPTIONS}
+        hint="The strictest of tenant and client policy applies."
+        errors={errors.mfa_policy}
+      />
+      {tenant === SYSTEM_TENANT ? null : (
+        <SelectField
+          label="Organizations"
+          name="organization"
+          value={values.organization}
+          onChange={(e) => set("organization", e.target.value as OrgClientPolicy)}
+          options={ORG_POLICY_OPTIONS}
+          hint={ORG_POLICY_HINTS[values.organization]}
+          errors={errors.organization}
+          data-testid="client-organization-policy"
+        />
+      )}
+    </fieldset>
+  ) : null;
+
+  const advancedFieldsets = (
+    <>
+      <fieldset className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-2 text-base font-semibold">Tokens</legend>
+        {create ? (
+          <SelectField
+            label="Platform"
+            name="application_type"
+            value={values.application_type}
+            onChange={(e) => set("application_type", e.target.value as ApplicationType)}
+            options={[
+              { value: "web", label: "Web (https redirect URIs)" },
+              { value: "native", label: "Native (custom scheme or loopback redirect URIs)" },
+            ]}
+            hint="Decides which redirect URIs are allowed (OIDC application_type)."
+            errors={errors.application_type}
+          />
+        ) : null}
+        <SelectField
+          label="Access token format"
+          name="token_format"
+          value={values.token_format}
+          onChange={(e) => set("token_format", e.target.value as TokenFormat)}
+          options={[
+            { value: "jwt", label: "JWT (self-contained)" },
+            { value: "opaque", label: "Opaque (introspection only)" },
+          ]}
+          errors={errors.token_format}
+        />
+        {users ? (
+          <SelectField
+            label="ID token signing algorithm"
+            name="id_token_signed_response_alg"
+            value={values.id_token_signed_response_alg}
+            onChange={(e) => set("id_token_signed_response_alg", e.target.value)}
+            options={algOptions}
+            hint="The algorithms enabled for this tenant."
+            errors={errors.id_token_signed_response_alg}
+          />
+        ) : null}
+        {users ? (
+          <div className="sm:col-span-2">
+            <CheckboxField
+              label="Also put email and profile claims in the ID token"
+              name="id_token_scope_claims"
+              checked={values.id_token_scope_claims}
+              disabled={!staticClient}
+              hint={
+                staticClient
+                  ? "For client libraries that read only the ID token. Adds the claims of the granted email and profile scopes; UserInfo is unchanged. Only for clients created by an administrator."
+                  : "Not available for dynamically registered or metadata-document clients."
+              }
+              onChange={(e) => set("id_token_scope_claims", e.target.checked)}
+              errors={errors.id_token_scope_claims}
+              data-testid="client-id-token-scope-claims"
+            />
+          </div>
+        ) : null}
+        <div className="sm:col-span-2">
+          <CheckboxField
+            label="Can look up any token of the tenant"
+            name="can_introspect"
+            checked={values.can_introspect}
+            disabled={!confidential}
+            hint={confidential ? "Token introspection (RFC 7662)." : "Token introspection. Only confidential clients can introspect."}
+            onChange={(e) => set("can_introspect", e.target.checked)}
+            errors={errors.can_introspect}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <TextareaField
+            label="Allowed resources"
+            name="allowed_resources"
+            rows={2}
+            optional
+            hint="The APIs the app may ask tokens for, one absolute URI per line (resource indicators, RFC 8707)."
+            value={values.allowed_resources}
+            onChange={(e) => set("allowed_resources", e.target.value)}
+            errors={errors.allowed_resources}
+          />
+        </div>
+      </fieldset>
+
+      {users ? (
+        <fieldset className="grid gap-4 sm:grid-cols-2">
+          <legend className="mb-2 text-base font-semibold">Sign-out notifications</legend>
+          <div className="sm:col-span-2">
+            <TextField
+              label="Back-channel logout URI"
+              name="backchannel_logout_uri"
+              type="url"
+              optional
+              hint="Receives a logout token from AnvilID when the user's session ends (OIDC back-channel logout). Empty: no notification."
+              value={values.backchannel_logout_uri}
+              onChange={(e) => set("backchannel_logout_uri", e.target.value)}
+              errors={errors.backchannel_logout_uri}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <CheckboxField
+              label="Include the session ID in sign-out notifications"
+              name="backchannel_logout_session_required"
+              hint="Logout tokens carry the sid claim (backchannel_logout_session_required)."
+              checked={values.backchannel_logout_session_required}
+              onChange={(e) => set("backchannel_logout_session_required", e.target.checked)}
+              errors={errors.backchannel_logout_session_required}
+            />
+          </div>
+        </fieldset>
+      ) : null}
+
+      <fieldset className="grid gap-4 sm:grid-cols-2" data-testid="client-v10-fields">
+        <legend className="mb-2 text-base font-semibold">Authorization requests and client kind</legend>
+        {users ? (
+          <div className="sm:col-span-2">
+            <CheckboxField
+              label="Require pushed authorization requests"
+              name="require_pushed_authorization_requests"
+              hint="The app must send its sign-in requests to the pushed authorization request endpoint first (PAR, RFC 9126). The tenant can also require this for every app."
+              checked={values.require_pushed_authorization_requests}
+              onChange={(e) => set("require_pushed_authorization_requests", e.target.checked)}
+              errors={errors.require_pushed_authorization_requests}
+              data-testid="client-require-par"
+            />
+          </div>
+        ) : null}
+        <SelectField
+          label="Client kind"
+          name="client_kind"
+          value={values.client_kind}
+          onChange={(e) => set("client_kind", e.target.value as ClientKind)}
+          options={[
+            { value: "application", label: "Application" },
+            { value: "agent", label: "Agent" },
+          ]}
+          hint={CLIENT_KIND_HINTS[values.client_kind]}
+          errors={errors.client_kind}
+          data-testid="client-kind"
+        />
+        {users ? (
+          <div className="sm:col-span-2">
+            <CheckboxField
+              label="Sign in without a browser (native headless)"
+              name="headless_native"
+              hint="Lets this client drive the sign-in through the headless flow API without a browser. Only for clients created by an administrator (never dynamically registered or metadata-document clients) that are applications, skip consent (first-party) and require PKCE."
+              checked={values.headless_native}
+              onChange={(e) => set("headless_native", e.target.checked)}
+              errors={errors.headless_native}
+              data-testid="client-headless-native"
+            />
+          </div>
+        ) : null}
+      </fieldset>
+    </>
+  );
+
   return (
     <>
       <form onSubmit={submit} aria-label={create ? "Create application" : "Edit application"} className="space-y-6" noValidate>
@@ -436,401 +876,90 @@ export function ClientForm({
         )}
         {otherError ? <ProblemAlert error={otherError} /> : null}
 
-        {create ? <AppTypePicker value={appTypeId} onChange={chooseType} /> : null}
+        {create ? (
+          <>
+            <AppTypePicker value={appTypeId} onChange={chooseType} />
+            <fieldset className="grid gap-4 sm:grid-cols-2">
+              <legend className="mb-2 text-base font-semibold">Application</legend>
+              {nameField}
+              {homePageField}
+              {redirectFields}
+              {/* A service without user sign-in needs its API scopes; there is nothing else to ask up front. */}
+              {users ? null : scopesField}
+            </fieldset>
+          </>
+        ) : (
+          <>
+            <fieldset className="grid gap-4 sm:grid-cols-2">
+              <legend className="mb-2 text-base font-semibold">Application</legend>
+              {nameField}
+              {jwksField}
+              {homePageField}
+              {signInStartField}
+            </fieldset>
+            <fieldset className="grid gap-4 sm:grid-cols-2">
+              <legend className="mb-2 text-base font-semibold">{users ? "Sign-in" : "Access"}</legend>
+              {redirectFields}
+              {grantsField}
+              {scopesField}
+              {consentFields}
+            </fieldset>
+            {policyFieldset}
+          </>
+        )}
 
-        <fieldset className="grid gap-4 sm:grid-cols-2">
-          <legend className="mb-2 text-base font-semibold">Application</legend>
-          <TextField
-            label="Name"
-            name="name"
-            required
-            value={values.name}
-            onChange={(e) => set("name", e.target.value)}
-            errors={errors.name}
-          />
-          {create ? (
-            <SelectField
-              label="Client type"
-              name="client_type"
-              value={values.client_type}
-              onChange={(e) => {
-                const type = e.target.value as ClientType;
-                setValues((v) => ({
-                  ...v,
-                  client_type: type,
-                  auth_method: type === "public" ? "none" : v.auth_method === "none" ? "client_secret_basic" : v.auth_method,
-                  require_pkce: type === "public" ? true : v.require_pkce,
-                  can_introspect: type === "public" ? false : v.can_introspect,
-                }));
-              }}
-              options={[
-                { value: "public", label: "Public (no secret: browser or mobile app)" },
-                { value: "confidential", label: "Confidential (has a secret: runs on a server)" },
-              ]}
-              errors={errors.client_type}
-            />
-          ) : null}
-          {create && confidential && shippedApp ? (
-            <div className="sm:col-span-2">
-              <Alert icon={<TriangleAlert aria-hidden="true" />} data-testid="confidential-warning">
-                <AlertTitle>A secret in a shipped app is not secret</AlertTitle>
-                <AlertDescription>
-                  <p>
-                    Anyone can extract a client secret from a browser bundle or an app package. Keep single-page and
-                    native apps public: they sign in safely with PKCE and no secret.
-                  </p>
-                </AlertDescription>
-              </Alert>
-            </div>
-          ) : null}
-          {create && confidential ? (
-            <SelectField
-              label="Token endpoint authentication"
-              name="auth_method"
-              value={values.auth_method}
-              onChange={(e) => set("auth_method", e.target.value as ClientAuthMethod)}
-              options={(["client_secret_basic", "client_secret_post", "private_key_jwt"] as const).map((m) => ({
-                value: m,
-                label: AUTH_METHOD_LABELS[m],
-              }))}
-              hint={
-                <>
-                  Protocol value: <code className="font-mono">{values.auth_method}</code>
-                </>
-              }
-              errors={errors.auth_method}
-            />
-          ) : null}
-          {values.auth_method === "private_key_jwt" && (
-            <div className="sm:col-span-2">
-              <TextareaField
-                label="JWK Set"
-                name="jwks"
-                rows={6}
-                hint="The client's public keys as a JSON Web Key Set."
-                value={values.jwks}
-                onChange={(e) => set("jwks", e.target.value)}
-                errors={errors.jwks}
-              />
-            </div>
-          )}
-          {users ? (
-            <>
-              <TextField
-                label="App home page"
-                name="client_uri"
-                type="url"
-                optional
-                placeholder="https://app.example.com"
-                hint="Where users find the app (OIDC client_uri). https, or http on localhost."
-                value={values.client_uri}
-                onChange={(e) => set("client_uri", e.target.value)}
-                errors={errors.client_uri}
-              />
-              <TextField
-                label="Sign-in start URL"
-                name="initiate_login_uri"
-                type="url"
-                optional
-                placeholder="https://app.example.com/login"
-                hint="Where the app starts a sign-in (OIDC initiate_login_uri). Used for “Back to the app” links."
-                value={values.initiate_login_uri}
-                onChange={(e) => set("initiate_login_uri", e.target.value)}
-                errors={errors.initiate_login_uri}
-              />
-            </>
-          ) : null}
-        </fieldset>
-
-        <fieldset className="grid gap-4 sm:grid-cols-2">
-          <legend className="mb-2 text-base font-semibold">{users ? "Sign-in" : "Access"}</legend>
-          {users ? (
-            <>
-              <div className="sm:col-span-2">
-                <TextareaField
-                  label="Redirect URIs"
-                  name="redirect_uris"
-                  rows={3}
-                  placeholder={redirectExample}
-                  hint={
-                    <>
-                      Where users return after signing in. One per line, matched exactly, with the scheme: for example{" "}
-                      <code className="font-mono">{redirectExample}</code>. http is only allowed for localhost.
-                    </>
-                  }
-                  value={values.redirect_uris}
-                  onChange={(e) => set("redirect_uris", e.target.value)}
-                  errors={errors.redirect_uris}
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <TextareaField
-                  label="Post-logout redirect URIs"
-                  name="post_logout_redirect_uris"
-                  rows={2}
-                  optional
-                  hint="Where RP-initiated logout may send the user afterwards. One per line; matched exactly."
-                  value={values.post_logout_redirect_uris}
-                  onChange={(e) => set("post_logout_redirect_uris", e.target.value)}
-                  errors={errors.post_logout_redirect_uris}
-                />
-              </div>
-            </>
-          ) : null}
-          <div className="sm:col-span-2 space-y-1">
-            <CheckboxGroup
-              legend="Grant types"
-              options={GRANT_OPTIONS}
-              value={values.grant_types}
-              onChange={(next) => set("grant_types", next)}
-              errors={errors.grant_types}
-            />
-            <p className="text-muted-foreground text-xs">
-              Protocol values: <code className="font-mono">{values.grant_types.join(" ") || "none"}</code>
-            </p>
-          </div>
-          <TextField
-            label="Scopes"
-            name="scopes"
-            placeholder={users ? "openid profile email" : "orders:read orders:write"}
-            hint={users ? "Separated by spaces." : "The API scopes this service may request, separated by spaces."}
-            value={values.scopes}
-            onChange={(e) => set("scopes", e.target.value)}
-            errors={errors.scopes}
-          />
-          {users ? (
-            <>
-              <SelectField
-                label="Consent"
-                name="consent_mode"
-                value={values.consent_mode}
-                onChange={(e) => set("consent_mode", e.target.value as ConsentMode)}
-                options={[
-                  { value: "skip_first_party", label: "Skip (first-party application)" },
-                  { value: "required", label: "Ask the user for new scopes" },
-                ]}
-                hint={values.client_kind === "agent" ? "Agents always ask: the server refuses to skip consent for them." : undefined}
-                errors={errors.consent_mode}
-              />
-              <CheckboxField
-                label="Require PKCE"
-                name="require_pkce"
-                checked={values.require_pkce}
-                disabled={!confidential}
-                hint={confidential ? undefined : "Always required for public clients."}
-                onChange={(e) => set("require_pkce", e.target.checked)}
-                errors={errors.require_pkce}
-              />
-            </>
-          ) : null}
-        </fieldset>
-
-        {users ? (
-          <fieldset className="grid gap-4 sm:grid-cols-2">
-            <legend className="mb-2 text-base font-semibold">Sign-in policy</legend>
-            <SelectField
-              label="Multi-factor authentication"
-              name="mfa_policy"
-              value={values.mfa_policy}
-              onChange={(e) => set("mfa_policy", e.target.value as MfaPolicy | "inherit")}
-              options={MFA_OPTIONS}
-              hint="The strictest of tenant and client policy applies."
-              errors={errors.mfa_policy}
-            />
-            {tenant === SYSTEM_TENANT ? null : (
-              <SelectField
-                label="Organizations"
-                name="organization"
-                value={values.organization}
-                onChange={(e) => set("organization", e.target.value as OrgClientPolicy)}
-                options={ORG_POLICY_OPTIONS}
-                hint={ORG_POLICY_HINTS[values.organization]}
-                errors={errors.organization}
-                data-testid="client-organization-policy"
-              />
-            )}
-          </fieldset>
-        ) : null}
-
-        <div className="space-y-4 border-t pt-4">
+        <div className="space-y-2 border-t pt-4">
           <Button
             type="button"
             variant="ghost"
-            aria-expanded={showAdvanced}
-            aria-controls={advancedId}
-            onClick={() => setAdvancedOpen(!showAdvanced)}
+            aria-expanded={showMore}
+            aria-controls={moreId}
+            aria-describedby={summaryId}
+            onClick={() => setMoreOpen(!showMore)}
             data-testid="client-advanced-toggle"
           >
-            {showAdvanced ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-            Advanced
+            {showMore ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+            {create ? "Customize settings" : "Advanced settings"}
           </Button>
-          {!showAdvanced ? (
-            <p className="text-muted-foreground text-xs">
-              Token format, signing algorithm, ID token claims, introspection, resource indicators, back-channel
-              logout, pushed authorization requests, client kind and the native headless API.
-            </p>
-          ) : null}
-          <div id={advancedId} hidden={!showAdvanced} className="space-y-6">
-            {showAdvanced ? (
-              <>
-                <fieldset className="grid gap-4 sm:grid-cols-2">
-                  <legend className="mb-2 text-base font-semibold">Tokens</legend>
-                  {create ? (
-                    <SelectField
-                      label="Application type"
-                      name="application_type"
-                      value={values.application_type}
-                      onChange={(e) => set("application_type", e.target.value as ApplicationType)}
-                      options={[
-                        { value: "web", label: "Web (https redirect URIs)" },
-                        { value: "native", label: "Native (custom scheme or loopback redirect URIs)" },
-                      ]}
-                      errors={errors.application_type}
-                    />
-                  ) : null}
-                  <SelectField
-                    label="Access token format"
-                    name="token_format"
-                    value={values.token_format}
-                    onChange={(e) => set("token_format", e.target.value as TokenFormat)}
-                    options={[
-                      { value: "jwt", label: "JWT (self-contained)" },
-                      { value: "opaque", label: "Opaque (introspection only)" },
-                    ]}
-                    errors={errors.token_format}
-                  />
-                  {users ? (
-                    <SelectField
-                      label="ID token signing algorithm"
-                      name="id_token_signed_response_alg"
-                      value={values.id_token_signed_response_alg}
-                      onChange={(e) => set("id_token_signed_response_alg", e.target.value)}
-                      options={algOptions}
-                      hint="The algorithms enabled for this tenant."
-                      errors={errors.id_token_signed_response_alg}
-                    />
-                  ) : null}
-                  {users ? (
-                    <div className="sm:col-span-2">
-                      <CheckboxField
-                        label="Also put email and profile claims in the ID token"
-                        name="id_token_scope_claims"
-                        checked={values.id_token_scope_claims}
-                        disabled={!staticClient}
-                        hint={
-                          staticClient
-                            ? "For client libraries that read only the ID token. Adds the claims of the granted email and profile scopes; UserInfo is unchanged. Only for clients created by an administrator."
-                            : "Not available for dynamically registered or metadata-document clients."
-                        }
-                        onChange={(e) => set("id_token_scope_claims", e.target.checked)}
-                        errors={errors.id_token_scope_claims}
-                        data-testid="client-id-token-scope-claims"
-                      />
-                    </div>
-                  ) : null}
-                  <div className="sm:col-span-2">
-                    <CheckboxField
-                      label="May introspect any token of the tenant"
-                      name="can_introspect"
-                      checked={values.can_introspect}
-                      disabled={!confidential}
-                      hint={confidential ? undefined : "Only confidential clients can introspect."}
-                      onChange={(e) => set("can_introspect", e.target.checked)}
-                      errors={errors.can_introspect}
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <TextareaField
-                      label="Allowed resources"
-                      name="allowed_resources"
-                      rows={2}
-                      optional
-                      hint="Resource indicators (RFC 8707) the client may request, one absolute URI per line."
-                      value={values.allowed_resources}
-                      onChange={(e) => set("allowed_resources", e.target.value)}
-                      errors={errors.allowed_resources}
-                    />
-                  </div>
-                </fieldset>
-
-                {users ? (
+          <p id={summaryId} className="text-muted-foreground text-xs" data-testid="client-preset-summary">
+            {create
+              ? presetSummary(appTypeId, values)
+              : "Token format, signing algorithm, ID token claims, introspection, allowed resources, sign-out notifications, pushed authorization requests, client kind and sign-in without a browser."}
+          </p>
+          <div id={moreId} hidden={!showMore} className="space-y-6 pt-2">
+            {showMore ? (
+              create ? (
+                <>
                   <fieldset className="grid gap-4 sm:grid-cols-2">
-                    <legend className="mb-2 text-base font-semibold">Back-channel logout</legend>
-                    <div className="sm:col-span-2">
-                      <TextField
-                        label="Back-channel logout URI"
-                        name="backchannel_logout_uri"
-                        type="url"
-                        optional
-                        hint="Receives a logout token when the user's session ends. Empty disables back-channel logout."
-                        value={values.backchannel_logout_uri}
-                        onChange={(e) => set("backchannel_logout_uri", e.target.value)}
-                        errors={errors.backchannel_logout_uri}
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <CheckboxField
-                        label="Back-channel logout requires the session id"
-                        name="backchannel_logout_session_required"
-                        hint="Logout tokens carry the sid claim."
-                        checked={values.backchannel_logout_session_required}
-                        onChange={(e) => set("backchannel_logout_session_required", e.target.checked)}
-                        errors={errors.backchannel_logout_session_required}
-                      />
-                    </div>
+                    <legend className="mb-2 text-base font-semibold">Credentials</legend>
+                    {clientTypeField}
+                    {shippedSecretWarning}
+                    {authMethodField}
+                    {jwksField}
                   </fieldset>
-                ) : null}
-
-                <fieldset className="grid gap-4 sm:grid-cols-2" data-testid="client-v10-fields">
-                  <legend className="mb-2 text-base font-semibold">Authorization requests and client kind</legend>
-                  {users ? (
-                    <div className="sm:col-span-2">
-                      <CheckboxField
-                        label="Require pushed authorization requests"
-                        name="require_pushed_authorization_requests"
-                        hint="The client must send its authorization requests to the pushed authorization request endpoint first (RFC 9126). The tenant can also require this for every client."
-                        checked={values.require_pushed_authorization_requests}
-                        onChange={(e) => set("require_pushed_authorization_requests", e.target.checked)}
-                        errors={errors.require_pushed_authorization_requests}
-                        data-testid="client-require-par"
-                      />
-                    </div>
-                  ) : null}
-                  <SelectField
-                    label="Client kind"
-                    name="client_kind"
-                    value={values.client_kind}
-                    onChange={(e) => set("client_kind", e.target.value as ClientKind)}
-                    options={[
-                      { value: "application", label: "Application" },
-                      { value: "agent", label: "Agent" },
-                    ]}
-                    hint={CLIENT_KIND_HINTS[values.client_kind]}
-                    errors={errors.client_kind}
-                    data-testid="client-kind"
-                  />
-                  {users ? (
-                    <div className="sm:col-span-2">
-                      <CheckboxField
-                        label="Native headless client"
-                        name="headless_native"
-                        hint="Lets this client drive the sign-in through the headless flow API without a browser. Only for clients created by an administrator (never dynamically registered or metadata-document clients) that are applications, skip consent (first-party) and require PKCE."
-                        checked={values.headless_native}
-                        onChange={(e) => set("headless_native", e.target.checked)}
-                        errors={errors.headless_native}
-                        data-testid="client-headless-native"
-                      />
-                    </div>
-                  ) : null}
-                </fieldset>
-              </>
+                  <fieldset className="grid gap-4 sm:grid-cols-2">
+                    <legend className="mb-2 text-base font-semibold">{users ? "Sign-in options" : "Access"}</legend>
+                    {signInStartField}
+                    {grantsField}
+                    {users ? scopesField : null}
+                    {consentFields}
+                  </fieldset>
+                  {policyFieldset}
+                  {advancedFieldsets}
+                </>
+              ) : (
+                advancedFieldsets
+              )
             ) : null}
           </div>
         </div>
 
-        <Button type="submit" disabled={pending}>
-          {pending ? "Saving…" : submitLabel}
-        </Button>
+        <FormActions
+          submitLabel={submitLabel}
+          pending={pending}
+          cancel={cancel}
+          status={create ? undefined : { message: status }}
+        />
       </form>
       <UnsavedChangesGuard blocker={blocker} />
     </>

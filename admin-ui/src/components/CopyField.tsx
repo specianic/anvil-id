@@ -1,4 +1,6 @@
-// A read-only value with a copy button (client ids, issuer and discovery URLs, redirect URIs). Usage:
+// A read-only single-line value with a copy button (client ids, issuer and discovery URLs, redirect
+// URIs). Multi-line snippets (.env blocks, curl commands, config files) use CodeBlock, which keeps
+// the line breaks and has one Copy button for the whole snippet. Usage:
 //
 //   <CopyField label="Issuer" value={tenant.issuer} mono />
 //
