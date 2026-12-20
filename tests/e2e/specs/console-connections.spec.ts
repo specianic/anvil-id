@@ -101,7 +101,7 @@ test('admin console: create, edit, rotate and delete a connection', async ({ pag
     await expectNoA11yViolations(page);
 
     await form.getByLabel('Display name').fill(displayName);
-    await form.getByLabel('Slug').fill(slug);
+    await form.getByLabel('URL name').fill(slug);
     await form.getByLabel('Client ID').fill('e2e-client.apps.example.test');
     const secretInput = form.getByTestId('connection-secret-input');
     await expect(secretInput).toHaveAttribute('type', 'password');
@@ -119,7 +119,7 @@ test('admin console: create, edit, rotate and delete a connection', async ({ pag
     await expect(page.getByTestId('connection-secret-status')).toContainText('Configured');
     // The edit form has no secret field and the slug is fixed.
     const form = page.getByTestId('connection-form');
-    await expect(form.getByLabel('Slug')).toBeDisabled();
+    await expect(form.getByLabel('URL name')).toBeDisabled();
     await expect(form.getByTestId('connection-secret-input')).toHaveCount(0);
     // The rotate field starts empty.
     await expect(page.getByLabel('New client secret')).toHaveValue('');

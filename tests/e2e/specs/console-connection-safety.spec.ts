@@ -51,7 +51,7 @@ test('console: connections start disabled, show the redirect URI first and refus
   await test.step('the slug follows the display name until it is edited', async () => {
     const form = await openNewOidcForm(page, tenantSlug);
     const name = form.getByLabel('Display name');
-    const slugField = form.getByLabel('Slug');
+    const slugField = form.getByLabel('URL name');
     await name.fill('Globex Login');
     await expect(slugField).toHaveValue('globex-login');
     await slugField.fill('my-own-slug');

@@ -18,7 +18,6 @@ import {
   useCanWriteAdminClients,
 } from "@/components/AdminApiClient";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { CopyField } from "@/components/CopyField";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
@@ -82,9 +81,16 @@ function columnsFor(canWrite: boolean, hintId: string, onAction: (a: Action) => 
         </div>
       ),
     }),
+    // The id once per row, under its column header (no per-cell label); the client's page has the
+    // copy field.
     col.accessor("client_id", {
       header: "Client ID",
-      cell: (info) => <CopyField label={`Client ID of ${info.row.original.name}`} value={info.getValue()} mono />,
+      meta: { truncate: true },
+      cell: (info) => (
+        <code className="text-xs max-md:break-all" data-testid="api-client-id">
+          {info.getValue()}
+        </code>
+      ),
     }),
     col.accessor("scopes", {
       header: "Scopes",

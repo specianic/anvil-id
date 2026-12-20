@@ -30,6 +30,9 @@ export function selectClassWith(className?: string): string {
   return className ? `${cn(controlClass, className)} bg-select-chevron appearance-none pr-8` : selectClass;
 }
 
+/** The help text of every "URL name" (slug) column and field: the plain label, the spec term in the help. */
+export const URL_NAME_HELP = "Lowercase letters, digits and hyphens, used in URLs (the slug)";
+
 /** Native file input: the control look with a muted "Choose file" button inside it. */
 export const fileInputClass = cn(
   controlClass,

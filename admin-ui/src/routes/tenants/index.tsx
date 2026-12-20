@@ -5,10 +5,12 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { type TenantView, api, unwrap } from "@/api/client";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
+import { URL_NAME_HELP } from "@/components/form";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -18,8 +20,6 @@ import { SYSTEM_TENANT } from "@/lib/tenant";
 const PAGE_SIZE = 50;
 const col = createColumnHelper<DataTableFeatures, TenantView>();
 
-const linkClass =
-  "font-mono font-medium underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
 
 function IssuerCell({ tenant }: { tenant: TenantView }) {
   return (
@@ -69,10 +69,10 @@ function DiscoveryCell({ slug, url }: { slug: string; url: string }) {
 
 const columns = col.columns([
   col.accessor("slug", {
-    header: "Slug",
+    header: () => <span title={URL_NAME_HELP}>URL name</span>,
     meta: { mobile: "title" },
     cell: (info) => (
-      <Link to="/t/$tenant" params={{ tenant: info.getValue() }} className={linkClass}>
+      <Link to="/t/$tenant" params={{ tenant: info.getValue() }} className="link font-mono font-medium">
         {info.getValue()}
       </Link>
     ),
@@ -127,7 +127,8 @@ function TenantsPage() {
         actions={
           <Button asChild>
             <Link to="/tenants/new" data-testid="new-tenant">
-              New tenant
+              <Plus aria-hidden="true" />
+              Create tenant
             </Link>
           </Button>
         }

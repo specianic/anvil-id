@@ -9,13 +9,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { Download, Ellipsis, Search, Upload, UserPlus, X } from "lucide-react";
+import { Download, Ellipsis, Plus, Search, Upload, X } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type UserView, api, unwrap } from "@/api/client";
 import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
 import { AddAdministrator } from "@/components/AddAdministrator";
 import { Modal } from "@/components/ConfirmDialog";
-import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { DataTable, type DataTableFeatures, listIsEmpty, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
@@ -25,6 +25,7 @@ import { StatusMessage, controlClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { EXPORT_SCOPE_HINT, saveBlob, useCanExportUsers } from "@/lib/export";
 import { formatDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
 const col = createColumnHelper<DataTableFeatures, UserView>();
@@ -74,7 +75,7 @@ function columnsFor(tenant: string) {
 const EXPORT_FAILED_MARKER = '{"error":"export_failed"}';
 
 /**
- * "Export all (NDJSON)": downloads every user (never password hashes) through the typed client. The
+ * "Export all users" (one JSON record per line, NDJSON): downloads every user (never password hashes) through the typed client. The
  * menu item triggers it; the outcome is announced on the page (the menu closes on activation).
  */
 function useExportAll(tenant: string) {
@@ -111,6 +112,7 @@ function MoreActions({ tenant, exportAll }: { tenant: string; exportAll: ReturnT
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const hintId = `${menuId}-export-hint`;
+  const formatId = `${menuId}-export-format`;
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -176,12 +178,15 @@ function MoreActions({ tenant, exportAll }: { tenant: string; exportAll: ReturnT
                 exportAll.mutate();
               }}
               disabled={!canExport || exportAll.isPending}
-              aria-describedby={canExport ? undefined : hintId}
+              aria-describedby={canExport ? formatId : `${formatId} ${hintId}`}
               data-testid="export-all-users"
             >
               <Download aria-hidden="true" className="size-4" />
-              {exportAll.isPending ? "Exporting…" : "Export all (NDJSON)"}
+              {exportAll.isPending ? "Exporting…" : "Export all users"}
             </button>
+            <p id={formatId} className="text-muted-foreground px-3 pb-1 text-xs">
+              One JSON record per line (NDJSON)
+            </p>
             {!canExport && (
               <p id={hintId} className="text-muted-foreground px-3 pb-2 text-xs" data-testid="export-scope-missing">
                 {EXPORT_SCOPE_HINT}
@@ -199,21 +204,33 @@ interface Created {
   invited: boolean;
 }
 
-/** "Create user": UserForm in a dialog; the outcome is announced on the list. */
-function CreateUser({
+/** "Create user": the button that opens the CreateUserDialog. */
+function CreateUserButton({ onOpen, variant = "default" }: { onOpen: () => void; variant?: "default" | "outline" }) {
+  return (
+    <Button size="sm" variant={variant} onClick={onOpen} data-testid="create-user">
+      <Plus aria-hidden="true" />
+      Create user
+    </Button>
+  );
+}
+
+/**
+ * UserForm in a dialog; the outcome is announced on the list. Opened by the header's Create user
+ * button or, while the list is empty, by the empty state's action.
+ */
+function CreateUserDialog({
   tenant,
+  open,
+  setOpen,
   onCreated,
-  variant = "default",
-  testId = "create-user",
 }: {
   tenant: string;
+  open: boolean;
+  setOpen: (open: boolean) => void;
   onCreated: (c: Created) => void;
-  variant?: "default" | "outline";
-  testId?: string;
 }) {
   const queryClient = useQueryClient();
   const smtpAvailable = useSmtpAvailable(tenant);
-  const [open, setOpen] = useState(false);
   const create = useMutation({
     mutationFn: async (values: UserFormValues): Promise<Created> => {
       const invited = values.method === "invite";
@@ -242,10 +259,6 @@ function CreateUser({
   };
   return (
     <>
-      <Button size="sm" variant={variant} onClick={() => setOpen(true)} data-testid={testId}>
-        <UserPlus aria-hidden="true" />
-        Create user
-      </Button>
       <Modal open={open} onClose={close} title="Create user">
         <UserForm
           mode="create"
@@ -274,11 +287,12 @@ function EmailSearch({ value, onSearch }: { value: string; onSearch: (email: str
     onSearch(draft.trim());
   };
   return (
-    <form role="search" onSubmit={submit} className="flex flex-wrap items-end gap-2" aria-label="Find a user by email">
-      <div className="min-w-64 flex-1 space-y-1.5 sm:max-w-sm">
-        <label htmlFor={id} className="block text-sm font-medium">
-          Find by email
-        </label>
+    <form role="search" onSubmit={submit} className="space-y-1.5" aria-label="Find a user by email">
+      <label htmlFor={id} className="block text-sm font-medium">
+        Find by email
+      </label>
+      {/* Input and buttons share one row height (h-9) and baseline; the hint spans below. */}
+      <div className="flex flex-wrap items-center gap-2">
         <input
           id={id}
           type="search"
@@ -286,16 +300,11 @@ function EmailSearch({ value, onSearch }: { value: string; onSearch: (email: str
           onChange={(e) => setDraft(e.target.value)}
           placeholder="name@example.com"
           autoComplete="off"
-          className={controlClass}
+          className={cn(controlClass, "h-9 min-w-64 flex-1 sm:max-w-sm")}
           aria-describedby={`${id}-hint`}
           data-testid="user-search"
         />
-        <p id={`${id}-hint`} className="text-muted-foreground text-xs">
-          Finds the one user with exactly this address (not case-sensitive); partial matches are not searched.
-        </p>
-      </div>
-      <div className="flex gap-2 pb-5">
-        <Button type="submit" variant="outline" size="sm" data-testid="user-search-submit">
+        <Button type="submit" variant="outline" data-testid="user-search-submit">
           <Search aria-hidden="true" />
           Search
         </Button>
@@ -303,7 +312,6 @@ function EmailSearch({ value, onSearch }: { value: string; onSearch: (email: str
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             onClick={() => {
               setDraft("");
               onSearch("");
@@ -315,6 +323,9 @@ function EmailSearch({ value, onSearch }: { value: string; onSearch: (email: str
           </Button>
         )}
       </div>
+      <p id={`${id}-hint`} className="text-muted-foreground text-xs">
+        Finds the one user with exactly this address (not case-sensitive); partial matches are not searched.
+      </p>
     </form>
   );
 }
@@ -326,6 +337,8 @@ function UsersPage() {
   const pager = useCursorPager();
   const [email, setEmail] = useState("");
   const [created, setCreated] = useState<Created | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const openCreate = () => setCreateOpen(true);
   const exportAll = useExportAll(tenant);
   const query = useQuery({
     queryKey: ["users", tenant, email ? { email } : pager.after],
@@ -343,6 +356,10 @@ function UsersPage() {
   });
 
   const title = labelFor("/t/$tenant/users", tenant);
+  // An empty tenant (no search active) shows the empty state and its one create action: no header
+  // create button and no search box next to it.
+  const empty =
+    !email && listIsEmpty({ data: query.data?.items, isPending: query.isPending, pager, nextCursor: query.data?.next_cursor });
 
   return (
     <section className="space-y-4">
@@ -359,10 +376,10 @@ function UsersPage() {
             {system ? (
               <>
                 <AddAdministrator primary />
-                <CreateUser tenant={tenant} onCreated={setCreated} variant="outline" />
+                <CreateUserButton onOpen={openCreate} variant="outline" />
               </>
-            ) : (
-              <CreateUser tenant={tenant} onCreated={setCreated} />
+            ) : empty ? null : (
+              <CreateUserButton onOpen={openCreate} />
             )}
             <MoreActions tenant={tenant} exportAll={exportAll.mutation} />
           </>
@@ -385,7 +402,8 @@ function UsersPage() {
       </div>
       {exportAll.mutation.error ? <ProblemAlert error={exportAll.mutation.error} /> : null}
       <StatusMessage message={exportAll.status} />
-      <EmailSearch value={email} onSearch={setEmail} />
+      <CreateUserDialog tenant={tenant} open={createOpen} setOpen={setCreateOpen} onCreated={setCreated} />
+      {empty ? null : <EmailSearch value={email} onSearch={setEmail} />}
       <DataTable
         caption={email ? `Users with the email ${email}` : "Users"}
         columns={columns}
@@ -399,7 +417,7 @@ function UsersPage() {
             <EmptyState
               title="No users yet"
               testId="users-empty"
-              action={<CreateUser tenant={tenant} onCreated={setCreated} variant="outline" testId="create-user-empty" />}
+              action={system ? undefined : { label: "Create user", onClick: openCreate, testId: "create-user" }}
             >
               Create a user with a password, invite someone by email, or import users from another system.
             </EmptyState>

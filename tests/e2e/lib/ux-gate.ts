@@ -24,6 +24,9 @@
 //     whose content overflows it, or an element cut with an ellipsis inside a cell, carries the full
 //     text in a title (on itself, on the cell or on the cell's single child); the interactive
 //     element of a row's last cell (chevron, button) lies inside the table container.
+//   - console stops showing an EmptyState (`main [data-empty-state]`), `empty` (09.3-19, N9): at
+//     most one primary button in <main> (the empty state's own create action), and no search box
+//     or search form next to it.
 // After a walk, `titleClashes` lists console titles shared by different route patterns.
 //
 // Failures are collected (not thrown) so one run reports every failing stop; the spec asserts the
@@ -141,6 +144,32 @@ export async function clippedTables(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * `empty`: the one empty-state rule (components/EmptyState.tsx). Returns the violations of a page
+ * that shows an EmptyState (none when it shows none).
+ */
+export async function emptyStateViolations(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const shown = (el: Element): boolean => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+    };
+    const visible = (selector: string) => Array.from(document.querySelectorAll(selector)).filter(shown);
+    if (visible('main [data-empty-state]').length === 0) return [];
+    const out: string[] = [];
+    // A Button rendered as a link (asChild) is one element matching both selectors.
+    const primary = visible('main [data-slot=button][data-variant=default], main a[data-variant=default]');
+    if (primary.length > 1) {
+      out.push(
+        `${primary.length} primary buttons next to an empty state (${primary.map((b) => JSON.stringify((b.textContent ?? '').trim())).join(', ')}); the empty state's action is the only one`,
+      );
+    }
+    const search = visible('main input[type=search], main [role=search]');
+    if (search.length > 0) out.push('a search control is shown while the list is empty');
+    return out;
+  });
+}
+
 /** The route pattern of a console path: the tenant slug and item ids replaced, no trailing slash. */
 export function routePattern(pathname: string): string {
   const segs = pathname.replace(/\/+$/, '').split('/');
@@ -230,6 +259,7 @@ export function gate(page: Page, opts: { width: number; overflow: boolean; axe: 
       }
       for (const c of await unstyledControls(p)) failures.push(`${where}: controls: ${c}`);
       if (opts.width >= 1280) for (const c of await clippedTables(p)) failures.push(`${where}: clipped: ${c}`);
+      for (const c of await emptyStateViolations(p)) failures.push(`${where}: empty: ${c}`);
     }
     if (stop.account) await check(where, () => expectWayBack(p));
     if (opts.overflow) await check(where, () => expectNoHorizontalOverflow(p, opts.width));

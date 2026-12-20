@@ -9,7 +9,8 @@ import { type FormEvent, useMemo, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog, Modal } from "@/components/ConfirmDialog";
-import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { Plus } from "lucide-react";
+import { DataTable, type DataTableFeatures, listIsEmpty, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { FormActions } from "@/components/FormActions";
 import { PageHeader } from "@/components/PageHeader";
@@ -272,6 +273,9 @@ function PasswordProfilesPage() {
     setCreating(true);
   };
 
+  // The empty state carries the create action; the header shows it only next to a list.
+  const empty = listIsEmpty({ data: query.data?.items, isPending: query.isPending, pager, nextCursor: null });
+
   return (
     <section className="space-y-4">
       <PageHeader
@@ -289,9 +293,12 @@ function PasswordProfilesPage() {
           </>
         }
         actions={
-          <Button size="sm" onClick={openCreate} data-testid="new-profile">
-            New profile
-          </Button>
+          empty ? undefined : (
+            <Button size="sm" onClick={openCreate} data-testid="new-profile">
+              <Plus aria-hidden="true" />
+              Create profile
+            </Button>
+          )
         }
       />
       <StatusMessage message={status} />
@@ -304,7 +311,11 @@ function PasswordProfilesPage() {
         isFetching={query.isFetching}
         error={query.error}
         empty={
-          <EmptyState title="No password hash profiles yet" testId="profiles-empty">
+          <EmptyState
+            title="No password hash profiles yet"
+            testId="profiles-empty"
+            action={{ label: "Create profile", onClick: openCreate, testId: "new-profile" }}
+          >
             Only needed when you import users with Firebase password hashes, so they can keep signing in with their
             current password.
           </EmptyState>

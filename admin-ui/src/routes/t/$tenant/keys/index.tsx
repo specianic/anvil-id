@@ -61,7 +61,7 @@ const COLUMNS = col.columns([
   col.accessor("created_at", { header: "Created", meta: { mobile: "hidden" }, cell: (info) => formatDateTime(info.getValue()) }),
   col.accessor("activated_at", { header: "Activated", cell: (info) => formatDateTime(info.getValue()) }),
   col.accessor("retired_at", { header: "Retired", cell: (info) => formatDateTime(info.getValue()) }),
-  col.accessor("expires_at", { header: "Leaves JWKS", cell: (info) => formatDateTime(info.getValue()) }),
+  col.accessor("expires_at", { header: "Unpublished on", cell: (info) => formatDateTime(info.getValue()) }),
 ]);
 
 function KeysPage() {
@@ -135,7 +135,8 @@ function KeysPage() {
       />
       <p className="text-muted-foreground text-sm">
         Private keys never leave the server. The JWKS (JSON Web Key Set) is the public list of this tenant's keys;
-        OpenID Connect libraries find it through the discovery document.
+        OpenID Connect libraries find it through the discovery document. “Unpublished on” is when a retired key
+        leaves the JWKS.
       </p>
       {jwksUri && <CopyField label="JWKS URL" value={jwksUri} mono />}
       {tenantView.error ? <ProblemAlert error={tenantView.error} /> : null}
@@ -165,7 +166,7 @@ function KeysPage() {
             <p data-testid="rotate-key-overlap">
               Normally the keys overlap so nothing breaks: the new key is published in the JWKS before it starts
               signing, and the current key stays published after it retires, until the tokens it signed have expired
-              (the “Leaves JWKS” column).
+              (the “Unpublished on” column).
             </p>
             <SelectField
               label="Algorithm"

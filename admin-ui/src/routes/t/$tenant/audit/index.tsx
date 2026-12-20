@@ -9,13 +9,13 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { type FormEvent, type MouseEvent, useId, useMemo, useState } from "react";
+import { type FormEvent, type MouseEvent, type ReactNode, useId, useMemo, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
 import type { components } from "@/api/schema";
 import { Modal } from "@/components/ConfirmDialog";
 import { CopyField } from "@/components/CopyField";
-import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { DataTable, type DataTableFeatures, listIsEmpty, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -25,6 +25,7 @@ import {
   AUDIT_ACTIONS,
   type AuditAction,
   auditActionGroups,
+  type AuditTargetKind,
   auditTargetKind,
   auditTargetName,
   isAuditAction,
@@ -107,9 +108,9 @@ function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 8)}…` : id;
 }
 
-type RefKind = "user" | "client";
+type RefKind = AuditTargetKind;
 
-/** A user or client the console can look up: which tenant it lives in and its id. */
+/** A record the console can look up by id (lib/audit-labels.ts AuditTargetKind): its tenant and id. */
 interface Ref {
   kind: RefKind;
   tenant: string;
@@ -132,7 +133,8 @@ function actorRef(actor: AuditActorView, tenant: string): Ref | null {
 function targetRef(event: AuditEventView, tenant: string): Ref | null {
   if (!event.target) return null;
   const kind = auditTargetKind(event.action);
-  if (kind === "user" && !UUID.test(event.target)) return null;
+  // Users, organizations, connections and webhook endpoints have UUID ids; client ids are free-form.
+  if (kind && kind !== "client" && !UUID.test(event.target)) return null;
   return kind ? { kind, tenant, id: event.target } : null;
 }
 
@@ -167,12 +169,66 @@ function paced<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
 const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404;
 const isTooManyRequests = (error: unknown) => error instanceof ApiError && error.status === 429;
 
+/** A resolved ref: the record's name and the console page it links to. */
+interface Resolved {
+  name: string;
+  to: string;
+  params: Record<string, string>;
+}
+
+/** One lookup through the existing admin GET-by-id of the ref's kind (no audit-specific API). */
+async function lookup(ref: Ref, signal: AbortSignal): Promise<Resolved> {
+  const tenant = ref.tenant;
+  switch (ref.kind) {
+    case "user": {
+      const user = unwrap(
+        await api.GET("/api/admin/v1/tenants/{slug}/users/{user_id}", { params: { path: { slug: tenant, user_id: ref.id } }, signal }),
+      );
+      return { name: user.email, to: "/t/$tenant/users/$userId", params: { tenant, userId: ref.id } };
+    }
+    case "client": {
+      const client = unwrap(
+        await api.GET("/api/admin/v1/tenants/{slug}/clients/{client_id}", {
+          params: { path: { slug: tenant, client_id: ref.id } },
+          signal,
+        }),
+      );
+      return { name: client.name, to: "/t/$tenant/clients/$clientId", params: { tenant, clientId: ref.id } };
+    }
+    case "organization": {
+      const org = unwrap(
+        await api.GET("/api/admin/v1/tenants/{slug}/organizations/{org}", { params: { path: { slug: tenant, org: ref.id } }, signal }),
+      );
+      return { name: org.display_name, to: "/t/$tenant/organizations/$orgId", params: { tenant, orgId: ref.id } };
+    }
+    case "connection": {
+      const connection = unwrap(
+        await api.GET("/api/admin/v1/tenants/{slug}/connections/{id}", { params: { path: { slug: tenant, id: ref.id } }, signal }),
+      );
+      // An organization's connection is managed under its organization.
+      return connection.organization
+        ? {
+            name: connection.display_name,
+            to: "/t/$tenant/organizations/$orgId/connections",
+            params: { tenant, orgId: connection.organization },
+          }
+        : { name: connection.display_name, to: "/t/$tenant/connections/$connectionId", params: { tenant, connectionId: ref.id } };
+    }
+    case "webhook": {
+      const endpoint = unwrap(
+        await api.GET("/api/admin/v1/tenants/{slug}/webhooks/{id}", { params: { path: { slug: tenant, id: ref.id } }, signal }),
+      );
+      return { name: endpoint.name, to: "/t/$tenant/webhooks/$webhookId", params: { tenant, webhookId: ref.id } };
+    }
+  }
+}
+
 /**
- * Email or client name of a ref, or null when the record does not exist (any more). Both answers
- * are cached for the session, so every unique id costs one request; a refused lookup (429) is
- * retried after a pause, other errors leave the id unresolved.
+ * The name and page of a ref, or null when the record does not exist (any more). Both answers are
+ * cached for the session, so every unique id costs one request; a refused lookup (429) is retried
+ * after a pause, other errors leave the id unresolved.
  */
-function useResolved(ref: Ref | null): string | null {
+function useResolved(ref: Ref | null): Resolved | null {
   const query = useQuery({
     queryKey: ["audit-ref", ref?.kind, ref?.tenant, ref?.id],
     enabled: ref !== null,
@@ -185,20 +241,7 @@ function useResolved(ref: Ref | null): string | null {
       paced(signal, async () => {
         if (!ref) return null;
         try {
-          if (ref.kind === "user") {
-            return unwrap(
-              await api.GET("/api/admin/v1/tenants/{slug}/users/{user_id}", {
-                params: { path: { slug: ref.tenant, user_id: ref.id } },
-                signal,
-              }),
-            ).email;
-          }
-          return unwrap(
-            await api.GET("/api/admin/v1/tenants/{slug}/clients/{client_id}", {
-              params: { path: { slug: ref.tenant, client_id: ref.id } },
-              signal,
-            }),
-          ).name;
+          return await lookup(ref, signal);
         } catch (error) {
           if (isNotFound(error)) return null;
           throw error;
@@ -223,21 +266,15 @@ function RefCell({
   prefix?: string;
   carried?: string | null;
 }) {
-  const name = useResolved(target);
-  if (target && name) {
-    const className = "text-link underline-offset-4 hover:underline";
+  const resolved = useResolved(target);
+  if (target && resolved) {
     return (
-      <span className="text-xs break-all" data-testid="audit-ref" data-resolved="true">
+      <span className="text-xs break-all" data-testid="audit-ref" data-resolved="true" data-kind={target.kind}>
         {prefix ? <span className="text-muted-foreground">{prefix} </span> : null}
-        {target.kind === "user" ? (
-          <Link to="/t/$tenant/users/$userId" params={{ tenant: target.tenant, userId: target.id }} className={className}>
-            {name}
-          </Link>
-        ) : (
-          <Link to="/t/$tenant/clients/$clientId" params={{ tenant: target.tenant, clientId: target.id }} className={className}>
-            {name}
-          </Link>
-        )}
+        {/* Paths come from lookup() above; the typed route union cannot express the switch. */}
+        <Link to={resolved.to as never} params={resolved.params as never} className="link">
+          {resolved.name}
+        </Link>
       </span>
     );
   }
@@ -347,7 +384,8 @@ function AuditFilters({ search }: { search: AuditSearch }) {
   );
 }
 
-function AuditTable({ search }: { search: AuditSearch }) {
+/** The table, with the filters above it (not while the tenant has no events at all: N9). */
+function AuditTable({ search, filters }: { search: AuditSearch; filters: ReactNode }) {
   const tenant = useTenant();
   const pager = useCursorPager();
   const [selected, setSelected] = useState<AuditEventView | null>(null);
@@ -451,9 +489,13 @@ function AuditTable({ search }: { search: AuditSearch }) {
     if (row) setSelected(row);
   };
   const filtered = hasFilter(search);
+  const empty =
+    !filtered &&
+    listIsEmpty({ data: query.data?.items, isPending: query.isPending, pager, nextCursor: query.data?.next_cursor });
 
   return (
     <>
+      {empty ? null : filters}
       {/* Mouse shortcut only; each row's Details button is the keyboard and screen-reader path. */}
       <div onClick={openRow} className="[&_tbody_tr[data-event-id]]:cursor-pointer" data-testid="audit-table">
         <DataTable
@@ -546,8 +588,7 @@ function AuditPage() {
         crumbs={[{ label: "Overview", to: "/t/$tenant", params: { tenant } }, { label: title }]}
         description="Who did what in this tenant, and when. Select an event for its details."
       />
-      <AuditFilters key={`f-${key}`} search={search} />
-      <AuditTable key={`t-${key}`} search={search} />
+      <AuditTable key={`t-${key}`} search={search} filters={<AuditFilters key={`f-${key}`} search={search} />} />
     </div>
   );
 }

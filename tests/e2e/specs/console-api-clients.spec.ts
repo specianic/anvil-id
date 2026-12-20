@@ -78,12 +78,12 @@ async function adminStatus(token: string): Promise<number> {
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 
-/** The client ids listed on Admin API access (the values of the rows' Client ID copy fields). */
+/** The client ids listed on Admin API access (the rows' Client ID cells). */
 async function listedClientIds(page: Page): Promise<string[]> {
   const table = page.getByRole('table', { name: 'Admin API clients' });
   await expect(table).toHaveAttribute('aria-busy', 'false');
-  await expect(table.getByRole('textbox').first()).toBeVisible();
-  return table.getByRole('textbox').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  await expect(table.getByTestId('api-client-id').first()).toBeVisible();
+  return table.getByTestId('api-client-id').evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()));
 }
 
 test('console: admin API clients are created, rotated and deleted in Admin API access', async ({ page, browser }) => {

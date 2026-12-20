@@ -22,8 +22,6 @@ import { useTenant } from "@/lib/tenant";
 
 type EmailTemplateView = components["schemas"]["EmailTemplateView"];
 
-const linkClass =
-  "font-medium underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
 
 const col = createColumnHelper<DataTableFeatures, EmailTemplateView>();
 
@@ -33,7 +31,7 @@ function columnsFor(tenant: string) {
       header: "Template",
       meta: { mobile: "title" },
       cell: (info) => (
-        <Link to="/t/$tenant/email/$kind" params={{ tenant, kind: info.getValue() }} className={linkClass}>
+        <Link to="/t/$tenant/email/$kind" params={{ tenant, kind: info.getValue() }} className="link font-medium">
           {EMAIL_KIND_LABELS[info.getValue()]}
         </Link>
       ),

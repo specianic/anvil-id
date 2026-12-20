@@ -11,7 +11,8 @@ import { type ClientView, api, unwrap } from "@/api/client";
 import { labelFor, useTenant } from "@/lib/tenant";
 import { APP_KIND_LABELS, appKind } from "@/lib/app-kind";
 import { AUTH_METHOD_LABELS, CREATED_BY_HINTS, CREATED_BY_LABELS } from "@/components/ClientForm";
-import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { DataTable, type DataTableFeatures, listIsEmpty, useCursorPager } from "@/components/DataTable";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
@@ -61,6 +62,7 @@ function CreateApplication({ tenant }: { tenant: string }) {
   return (
     <Button asChild size="sm">
       <Link to="/t/$tenant/clients/new" params={{ tenant }}>
+        <Plus aria-hidden="true" />
         Create application
       </Link>
     </Button>
@@ -91,7 +93,12 @@ function ClientsPage() {
     [tenant],
   );
   // The empty state carries the create action; the header repeats it only next to a list.
-  const empty = !pager.hasPrevious && query.data !== undefined && query.data.items.length === 0;
+  const empty = listIsEmpty({
+    data: query.data?.items,
+    isPending: query.isPending,
+    pager,
+    nextCursor: query.data?.next_cursor,
+  });
 
   return (
     <section className="space-y-4">
@@ -110,7 +117,11 @@ function ClientsPage() {
         isFetching={query.isFetching}
         error={query.error}
         empty={
-          <EmptyState title="No applications yet" action={<CreateApplication tenant={tenant} />} testId="clients-empty">
+          <EmptyState
+            title="No applications yet"
+            action={{ label: "Create application", to: "/t/$tenant/clients/new", params: { tenant } }}
+            testId="clients-empty"
+          >
             An application is a website, mobile app or service that uses this tenant to sign users in or to get
             tokens. Create one to get its client ID and the settings for your code.
           </EmptyState>

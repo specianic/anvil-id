@@ -4,7 +4,8 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useMemo } from "react";
 import { api, unwrap } from "@/api/client";
-import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { Plus } from "lucide-react";
+import { DataTable, type DataTableFeatures, listIsEmpty, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { type WebhookEndpoint, WebhookStatusBadge } from "@/components/WebhookForm";
@@ -13,8 +14,6 @@ import { useTenant } from "@/lib/tenant";
 
 const col = createColumnHelper<DataTableFeatures, WebhookEndpoint>();
 
-const linkClass =
-  "font-mono font-medium underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
 
 function columnsFor(tenant: string) {
   return col.columns([
@@ -25,7 +24,7 @@ function columnsFor(tenant: string) {
         <Link
           to="/t/$tenant/webhooks/$webhookId"
           params={{ tenant, webhookId: info.row.original.id }}
-          className={linkClass}
+          className="link font-mono font-medium"
         >
           {info.getValue()}
         </Link>
@@ -59,6 +58,9 @@ function WebhooksPage() {
       unwrap(await api.GET("/api/admin/v1/tenants/{slug}/webhooks", { params: { path: { slug: tenant } }, signal })),
   });
 
+  // The empty state carries the create action; the header shows it only next to a list.
+  const empty = listIsEmpty({ data: query.data?.items, isPending: query.isPending, pager, nextCursor: null });
+
   return (
     <section className="space-y-4">
       <PageHeader
@@ -66,11 +68,14 @@ function WebhooksPage() {
         tenant={tenant}
         description="Each endpoint receives the events it subscribes to, signed with its own secret (Standard Webhooks). Payloads carry ids only; fetch details through the admin API."
         actions={
-          <Button asChild size="sm">
-            <Link to="/t/$tenant/webhooks/new" params={{ tenant }} data-testid="new-webhook">
-              New endpoint
-            </Link>
-          </Button>
+          empty ? undefined : (
+            <Button asChild size="sm">
+              <Link to="/t/$tenant/webhooks/new" params={{ tenant }} data-testid="new-webhook">
+                <Plus aria-hidden="true" />
+                Create endpoint
+              </Link>
+            </Button>
+          )
         }
       />
       <DataTable
@@ -93,13 +98,12 @@ function WebhooksPage() {
           <EmptyState
             title="No webhook endpoints yet."
             testId="webhooks-empty"
-            action={
-              <Button asChild size="sm" variant="outline">
-                <Link to="/t/$tenant/webhooks/new" params={{ tenant }}>
-                  Create an endpoint
-                </Link>
-              </Button>
-            }
+            action={{
+              label: "Create endpoint",
+              to: "/t/$tenant/webhooks/new",
+              params: { tenant },
+              testId: "new-webhook",
+            }}
           >
             Notify your services when users, sessions and organizations change.
           </EmptyState>

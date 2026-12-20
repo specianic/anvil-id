@@ -39,7 +39,7 @@ import {
 } from "@/components/SamlConnectionForm";
 import { type Choice, ChoiceCardGroup } from "@/components/ChoiceCard";
 import { StatusBadge } from "@/components/StatusBadge";
-import { StatusMessage } from "@/components/form";
+import { StatusMessage, URL_NAME_HELP } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -348,7 +348,14 @@ function OrgConnectionsPage() {
           header: "Name",
           cell: (info) => <span className="font-medium">{info.getValue()}</span>,
         }),
-        col.accessor("slug", { header: "Slug", cell: (info) => <code className="text-xs">{info.getValue()}</code> }),
+        col.accessor("slug", {
+          header: "URL name",
+          cell: (info) => (
+            <code className="text-xs" title={URL_NAME_HELP}>
+              {info.getValue()}
+            </code>
+          ),
+        }),
         col.accessor("kind", {
           header: "Protocol",
           cell: (info) => (

@@ -160,16 +160,37 @@ export function auditActionGroups(): { group: AuditGroup; actions: { value: Audi
 /** Sign-in actions whose target is not a user (a session or a token). */
 const NON_USER_TARGETS: readonly AuditAction[] = ["session_revoked", "token_revoked", "users_imported"];
 
+/** Organization events whose target is a member (a user id), not the organization. */
+const ORG_USER_TARGETS: readonly AuditAction[] = [
+  "org_member_added",
+  "org_member_removed",
+  "org_role_assigned",
+  "org_role_unassigned",
+];
+
+/** Organization events whose target is the organization itself (its id). */
+const ORG_TARGETS: readonly AuditAction[] = ["organization_created", "organization_updated", "organization_deleted"];
+
+/** The record kinds an audit target can be resolved to through an existing admin GET-by-id. */
+export type AuditTargetKind = "user" | "client" | "organization" | "connection" | "webhook";
+
 /**
- * What kind of record an action's `target` names, so the console can resolve and link it: user ids
- * for user and sign-in events, client ids for client events; null when the target is something
- * else (sessions, keys, organizations, ...), which the console shows as the raw id.
+ * What kind of record an action's `target` names, so the console can resolve it to a name and link
+ * it: user ids for user, sign-in and organization-member events; client ids for client events;
+ * organization, connection and webhook endpoint ids for their events. null when no admin GET
+ * returns a name for the target by its id (sessions, tokens, keys, roles and organization roles
+ * (looked up by name), invitations, domains, tenants, settings); those show the name the event
+ * carries in its details, or the shortened id.
  */
-export function auditTargetKind(action: AuditAction): "user" | "client" | null {
+export function auditTargetKind(action: AuditAction): AuditTargetKind | null {
   const { group } = AUDIT_ACTIONS[action];
   if (NON_USER_TARGETS.includes(action)) return null;
   if (group === "Users" || group === "Sign-in") return "user";
   if (group === "Clients" && action !== "initial_access_token_created" && action !== "initial_access_token_revoked") return "client";
+  if (group === "Connections") return "connection";
+  if (group === "Webhooks") return "webhook";
+  if (ORG_USER_TARGETS.includes(action)) return "user";
+  if (ORG_TARGETS.includes(action)) return "organization";
   return null;
 }
 

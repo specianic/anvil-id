@@ -7,7 +7,8 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { ConfirmDialog, Modal } from "@/components/ConfirmDialog";
-import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { Plus } from "lucide-react";
+import { DataTable, type DataTableFeatures, listIsEmpty, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { NEW_ORG_ROLE, OrgRoleForm, type OrgRoleSubmit } from "@/components/OrgForm";
 import { type OrgRoleView, orgRolesQueryKey, useOrgRoles } from "@/components/OrgRoleAssignments";
@@ -129,6 +130,9 @@ function OrgRolesPage() {
     [],
   );
 
+  // The empty state carries the create action; the button above shows only next to a list.
+  const empty = listIsEmpty({ data: query.data?.items, isPending: query.isPending, pager, nextCursor: null });
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -139,9 +143,12 @@ function OrgRolesPage() {
           </Link>{" "}
           within the organization; assign both on the Members tab.
         </p>
-        <Button size="sm" onClick={() => openEditor("new")} data-testid="new-org-role">
-          New role
-        </Button>
+        {empty ? null : (
+          <Button size="sm" onClick={() => openEditor("new")} data-testid="new-org-role">
+            <Plus aria-hidden="true" />
+            Create role
+          </Button>
+        )}
       </div>
       <StatusMessage message={status} />
       <DataTable
@@ -153,7 +160,11 @@ function OrgRolesPage() {
         isFetching={query.isFetching}
         error={query.error}
         empty={
-          <EmptyState title="No organization roles yet" testId="org-roles-empty">
+          <EmptyState
+            title="No organization roles yet"
+            testId="org-roles-empty"
+            action={{ label: "Create role", onClick: () => openEditor("new"), testId: "new-org-role" }}
+          >
             Create roles that exist only in this organization, for example <code>billing</code> with{" "}
             <code>invoices:pay</code>; <code>org:admin</code> makes holders administrators of the organization.
           </EmptyState>

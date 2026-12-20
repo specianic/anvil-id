@@ -32,7 +32,7 @@ import {
 import { consoleLogin, consoleUrl } from '../lib/console';
 import { deleteTenant } from '../lib/email-code';
 import { createTenant, randomSlug } from '../lib/upstream';
-import { unstyledControls } from '../lib/ux-gate';
+import { emptyStateViolations, unstyledControls } from '../lib/ux-gate';
 
 let token: string;
 let slug: string;
@@ -183,4 +183,26 @@ test('N10: the tenants table does not scroll sideways at 1440 px', async ({ page
     'title',
     /\/\.well-known\/openid-configuration$/,
   );
+});
+
+test('N9: an empty list shows one create action and no search', async ({ page }) => {
+  await signIn(page, 1440);
+
+  await test.step('empty Users: one primary button, no search box', async () => {
+    await page.goto(consoleUrl(`t/${emptySlug}/users`));
+    await expect(page.getByTestId('users-empty')).toBeVisible();
+    await expect(page.locator('main [data-slot=button][data-variant=default]:visible')).toHaveCount(1);
+    await expect(page.getByTestId('users-empty').getByRole('button', { name: 'Create user' })).toBeVisible();
+    await expect(page.getByRole('search')).toHaveCount(0);
+    await expect(page.getByTestId('user-search')).toHaveCount(0);
+    expect(await emptyStateViolations(page)).toEqual([]);
+  });
+
+  await test.step('empty Organizations: one "Create organization" button', async () => {
+    await page.goto(consoleUrl(`t/${emptySlug}/organizations`));
+    await expect(page.getByTestId('orgs-empty')).toBeVisible();
+    await expect(page.locator('main').getByRole('link', { name: 'Create organization' })).toHaveCount(1);
+    await expect(page.locator('main').getByRole('button', { name: 'Create organization' })).toHaveCount(0);
+    expect(await emptyStateViolations(page)).toEqual([]);
+  });
 });

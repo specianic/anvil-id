@@ -17,6 +17,7 @@ import {
   StatusMessage,
   TextField,
   TextareaField,
+  URL_NAME_HELP,
   fieldErrors,
 } from "@/components/form";
 import { FormActions } from "@/components/FormActions";
@@ -587,14 +588,14 @@ export function SamlConnectionForm({
             data-testid="saml-display-name"
           />
           <TextField
-            label="Slug"
+            label="URL name"
             name="slug"
             required
             disabled={mode === "edit"}
             hint={
               mode === "edit"
-                ? "The slug cannot change; it is part of the SP entity ID and ACS URL."
-                : "Lowercase letters, digits and '-'. Part of the SP entity ID and ACS URL; cannot change later."
+                ? "The URL name (the slug) cannot change; it is part of the SP entity ID and ACS URL."
+                : `${URL_NAME_HELP}. Part of the SP entity ID and ACS URL; cannot change later.`
             }
             value={values.slug}
             onChange={(e) => {

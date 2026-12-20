@@ -332,7 +332,7 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
     await expect(row).toContainText('Default');
     await expectNoA11yViolations(page);
 
-    await row.getByRole('link', { name: 'Invitation' }).click();
+    await row.getByRole('link', { name: 'Invitation', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Invitation' })).toBeVisible();
     await expectNoA11yViolations(page);
     const text = page.getByLabel('Text body');
@@ -352,7 +352,7 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
 
     await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Email', exact: true }).click();
     await expect(page.locator('tr[data-kind="invitation"]')).toContainText('Customized');
-    await page.locator('tr[data-kind="invitation"]').getByRole('link', { name: 'Invitation' }).click();
+    await page.locator('tr[data-kind="invitation"]').getByRole('link', { name: 'Invitation', exact: true }).click();
 
     await page.getByRole('button', { name: 'Reset to default' }).click();
     const dialog = page.getByRole('alertdialog', { name: 'Reset template?' });

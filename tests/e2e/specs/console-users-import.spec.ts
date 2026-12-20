@@ -3,7 +3,7 @@
 // marked weak; one PBKDF2 record below the import floors, rejected with `weak_parameters`; one user
 // without a password) and creates nothing. The real run creates the two valid users, and the
 // imported bcrypt user signs in on the tenant's login page with the old password `U*U`. "Export
-// all (NDJSON)" downloads every user without any password hash, and the user page's Export and
+// all users" (NDJSON) downloads every user without any password hash, and the user page's Export and
 // GDPR export download that user's documents.
 //
 // 07.1-15 (C-M10): a CSV file is converted to NDJSON in the browser and posted to the same import

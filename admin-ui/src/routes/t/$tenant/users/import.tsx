@@ -306,7 +306,7 @@ function ImportUsersPage() {
   const submitCheck = (e: FormEvent) => {
     e.preventDefault();
     if (!upload) {
-      setFileError("Choose a CSV or NDJSON file first.");
+      setFileError("Choose a CSV or JSON Lines file first.");
       return;
     }
     commit.reset();
@@ -363,7 +363,7 @@ function ImportUsersPage() {
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <label htmlFor={fileId} className="block text-sm font-medium">
-                  CSV or NDJSON file
+                  CSV or JSON Lines file
                 </label>
                 <input
                   id={fileId}
@@ -376,7 +376,7 @@ function ImportUsersPage() {
                   data-testid="import-file"
                 />
                 <p id={fileHintId} className="text-muted-foreground text-xs">
-                  At most 1 MiB (after conversion from CSV) and 1,000 records per file. CSV columns: email (required),
+                  JSON Lines: one JSON record per line (NDJSON, .ndjson or .jsonl). At most 1 MiB (after conversion from CSV) and 1,000 records per file. CSV columns: email (required),
                   email_verified, id, claims.name and other standard claims, attributes.&lt;name&gt;, password.scheme,
                   password.hash and the other password fields.
                 </p>

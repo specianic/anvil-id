@@ -12,7 +12,7 @@
 //
 // Console test ids (admin-ui, 07.1-15):
 // - users list: `create-user` (dialog "Create user"), `user-created-status`, `user-search`,
-//   `user-search-submit`, `user-search-clear`, `users-empty`, `create-user-empty`
+//   `user-search-submit`, `user-search-clear`, `users-empty` (its action is `create-user` while the list is empty)
 // - UserForm: `user-form`, `user-form-email`, `user-form-username`, `user-form-method-password`,
 //   `user-form-method-invite`, `user-form-password`, `user-form-verified`, `user-form-save`,
 //   `no-smtp-warning`

@@ -6,7 +6,8 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { useMemo } from "react";
 import { api, unwrap } from "@/api/client";
 import { type AttributeDefinition, attributeShape, shapeLabel } from "@/components/AttributeForm";
-import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { DataTable, type DataTableFeatures, listIsEmpty, useCursorPager } from "@/components/DataTable";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -33,7 +34,7 @@ function columnsFor(tenant: string) {
     col.display({ id: "input", header: "Input", cell: (info) => shapeLabel(attributeShape(info.row.original.schema)) }),
     col.display({
       id: "flags",
-      header: "Flags",
+      header: "Options",
       cell: (info) => {
         const a = info.row.original;
         return (
@@ -60,7 +61,8 @@ function NewAttributeButton({ tenant, testId }: { tenant: string; testId: string
   return (
     <Button asChild size="sm">
       <Link to="/t/$tenant/attributes/new" params={{ tenant }} data-testid={testId}>
-        New attribute
+        <Plus aria-hidden="true" />
+        Create attribute
       </Link>
     </Button>
   );
@@ -77,13 +79,16 @@ function AttributesPage() {
       unwrap(await api.GET("/api/admin/v1/tenants/{slug}/attributes", { params: { path: { slug: tenant } }, signal })),
   });
 
+  // The empty state carries the create action; the header shows it only next to a list.
+  const empty = listIsEmpty({ data: query.data?.items, isPending: query.isPending, pager, nextCursor: null });
+
   return (
     <section className="space-y-4">
       <PageHeader
         title={labelFor("/t/$tenant/attributes", tenant) || "Attributes"}
         tenant={tenant}
         description="Custom fields on user profiles, such as a department or an employee number. Edit a user's values on the user's page."
-        actions={<NewAttributeButton tenant={tenant} testId="new-attribute" />}
+        actions={empty ? undefined : <NewAttributeButton tenant={tenant} testId="new-attribute" />}
       />
       <DataTable
         caption="Attributes"
@@ -97,7 +102,12 @@ function AttributesPage() {
           <EmptyState
             title="No attributes yet"
             testId="attributes-empty"
-            action={<NewAttributeButton tenant={tenant} testId="new-attribute-empty" />}
+            action={{
+              label: "Create attribute",
+              to: "/t/$tenant/attributes/new",
+              params: { tenant },
+              testId: "new-attribute",
+            }}
           >
             Pick a type (text, date, yes/no, a choice, …); users can edit the ones you allow on their account page, and
             values can go into tokens.

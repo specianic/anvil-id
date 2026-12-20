@@ -5,7 +5,8 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useMemo } from "react";
 import { api, unwrap } from "@/api/client";
-import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { Plus } from "lucide-react";
+import { DataTable, type DataTableFeatures, listIsEmpty, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { type OrganizationView, orgMfaLabel } from "@/components/OrgForm";
 import { PageHeader } from "@/components/PageHeader";
@@ -66,7 +67,25 @@ function OrganizationsList({ tenant }: { tenant: string }) {
       ),
     placeholderData: keepPreviousData,
   });
+  // The empty state carries the create action; the header shows it only next to a list.
+  const empty = listIsEmpty({ data: query.data?.items, isPending: query.isPending, pager, nextCursor: query.data?.next_cursor });
   return (
+    <>
+      <PageHeader
+        title="Organizations"
+        tenant={tenant}
+        description="Business customers of this tenant. Members sign in to an organization; its roles, MFA policy and enterprise SSO then apply."
+        actions={
+          empty ? undefined : (
+            <Button asChild size="sm">
+              <Link to="/t/$tenant/organizations/new" params={{ tenant }} data-testid="new-org">
+                <Plus aria-hidden="true" />
+                Create organization
+              </Link>
+            </Button>
+          )
+        }
+      />
     <DataTable
       caption="Organizations"
       columns={columns}
@@ -79,13 +98,12 @@ function OrganizationsList({ tenant }: { tenant: string }) {
         <EmptyState
           title="No organizations yet"
           testId="orgs-empty"
-          action={
-            <Button asChild>
-              <Link to="/t/$tenant/organizations/new" params={{ tenant }} data-testid="new-org-empty">
-                Create organization
-              </Link>
-            </Button>
-          }
+          action={{
+            label: "Create organization",
+            to: "/t/$tenant/organizations/new",
+            params: { tenant },
+            testId: "new-org",
+          }}
         >
           An organization is a business customer of your application: its members sign in to it and get its roles,
           MFA policy and enterprise SSO.
@@ -100,6 +118,7 @@ function OrganizationsList({ tenant }: { tenant: string }) {
       })}
       itemNoun="organizations"
     />
+    </>
   );
 }
 
@@ -108,25 +127,14 @@ function OrganizationsPage() {
   const system = tenant === SYSTEM_TENANT;
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Organizations"
-        tenant={tenant}
-        description={
-          system
-            ? undefined
-            : "Business customers of this tenant. Members sign in to an organization; its roles, MFA policy and enterprise SSO then apply."
-        }
-        actions={
-          system ? undefined : (
-            <Button asChild size="sm">
-              <Link to="/t/$tenant/organizations/new" params={{ tenant }} data-testid="new-org">
-                New organization
-              </Link>
-            </Button>
-          )
-        }
-      />
-      {system ? <SystemTenantNotice /> : <OrganizationsList tenant={tenant} />}
+      {system ? (
+        <>
+          <PageHeader title="Organizations" tenant={tenant} />
+          <SystemTenantNotice />
+        </>
+      ) : (
+        <OrganizationsList tenant={tenant} />
+      )}
     </div>
   );
 }

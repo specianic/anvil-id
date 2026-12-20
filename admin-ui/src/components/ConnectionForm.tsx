@@ -27,6 +27,7 @@ import {
   StatusMessage,
   TextField,
   TextareaField,
+  URL_NAME_HELP,
   fieldErrors,
   fileInputClass,
   lines,
@@ -618,8 +619,8 @@ function RedirectUriPreview({ slug, providerName }: { slug: string; providerName
       <CopyField label="Callback URL" value={slug.trim() ? redirectUriFor(issuer, slug.trim()) : ""} mono />
       <p className="text-muted-foreground text-sm">
         {slug.trim()
-          ? `Register this callback URL at ${providerName} (it may be called "authorized redirect URI"). It follows the slug below.`
-          : "Enter a slug below to see the callback URL to register at the provider."}
+          ? `Register this callback URL at ${providerName} (it may be called "authorized redirect URI"). It follows the URL name below.`
+          : "Enter a URL name below to see the callback URL to register at the provider."}
       </p>
     </div>
   );
@@ -731,14 +732,14 @@ export function ConnectionForm({
           errors={errors.display_name}
         />
         <TextField
-          label="Slug"
+          label="URL name"
           name="slug"
           required
           disabled={mode === "edit"}
           hint={
             mode === "edit"
-              ? "The slug cannot change; it is part of the callback URL."
-              : "Filled from the display name. Lowercase letters, digits and '-'. Part of the callback URL; cannot change later."
+              ? "The URL name (the slug) cannot change; it is part of the callback URL."
+              : `Filled from the display name. ${URL_NAME_HELP}. Part of the callback URL; cannot change later.`
           }
           value={values.slug}
           onChange={(e) => {

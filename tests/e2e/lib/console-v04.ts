@@ -15,7 +15,7 @@
 //   `delete-webhook`, `delivery-log` (rows: `tr[data-event][data-status]`), `refresh-deliveries`
 // - registration: `registration-settings-link`, `registration-form`, `registration-read-only`,
 //   `dcr-policy`, `cimd-policy`, `save-registration`, `iat-form`, `iat-description`, `iat-uses`,
-//   `create-iat`; clients list: `client-source-{client_id}`
+//   `create-iat`; clients list: `client-source-{client_id}` (only on clients not created by an admin)
 //
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
 

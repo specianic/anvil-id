@@ -5,8 +5,10 @@ import { useMemo } from "react";
 import { api, unwrap } from "@/api/client";
 import { labelFor, useTenant } from "@/lib/tenant";
 import { ConnectionStatusBadges, type ConnectionView, KIND_LABELS } from "@/components/ConnectionForm";
-import { DataTable, type DataTableFeatures, type RowLink, useCursorPager } from "@/components/DataTable";
+import { DataTable, type DataTableFeatures, type RowLink, listIsEmpty, useCursorPager } from "@/components/DataTable";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
+import { URL_NAME_HELP } from "@/components/form";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Badge } from "@/components/ui/badge";
@@ -17,8 +19,6 @@ const MAX_ORG_PAGES = 10;
 
 const col = createColumnHelper<DataTableFeatures, ConnectionView>();
 
-const linkClass =
-  "font-medium underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
 
 /** Display names of the tenant's organizations by id (for the organization column). */
 type OrgNames = ReadonlyMap<string, string>;
@@ -32,14 +32,14 @@ function columnsFor(tenant: string, orgNames: OrgNames) {
       const org = info.row.original.organization;
       // An organization's connection is changed only under that organization.
       return org ? (
-        <Link to="/t/$tenant/organizations/$orgId/connections" params={{ tenant, orgId: org }} className={linkClass}>
+        <Link to="/t/$tenant/organizations/$orgId/connections" params={{ tenant, orgId: org }} className="link font-medium">
           {info.getValue()}
         </Link>
       ) : (
         <Link
           to="/t/$tenant/connections/$connectionId"
           params={{ tenant, connectionId: info.row.original.id }}
-          className={linkClass}
+          className="link font-medium"
         >
           {info.getValue()}
         </Link>
@@ -53,7 +53,7 @@ function columnsFor(tenant: string, orgNames: OrgNames) {
       if (!org) return <span className="text-muted-foreground">Tenant</span>;
       return (
         <span className="flex flex-wrap items-center gap-1" data-testid="connection-organization">
-          <Link to="/t/$tenant/organizations/$orgId" params={{ tenant, orgId: org }} className={linkClass}>
+          <Link to="/t/$tenant/organizations/$orgId" params={{ tenant, orgId: org }} className="link font-medium">
             {orgNames.get(org) ?? org}
           </Link>
           <Badge variant="outline">Read-only here</Badge>
@@ -62,8 +62,13 @@ function columnsFor(tenant: string, orgNames: OrgNames) {
     },
   }),
   col.accessor("slug", {
-    header: "Slug",
-    cell: (info) => <code className="text-xs">{info.getValue()}</code>,
+    header: "URL name",
+    meta: { mobile: "hidden" },
+    cell: (info) => (
+      <code className="text-xs" title={URL_NAME_HELP}>
+        {info.getValue()}
+      </code>
+    ),
   }),
   col.accessor("kind", {
     header: "Provider",
@@ -111,7 +116,8 @@ function NewConnectionButton({ tenant, testId = "new-connection" }: { tenant: st
   return (
     <Button asChild size="sm">
       <Link to="/t/$tenant/connections/new" params={{ tenant }} data-testid={testId}>
-        New connection
+        <Plus aria-hidden="true" />
+        Create connection
       </Link>
     </Button>
   );
@@ -157,6 +163,9 @@ function ConnectionsPage() {
   const orgNames = orgs.data;
   const columns = useMemo(() => columnsFor(tenant, orgNames ?? new Map()), [tenant, orgNames]);
 
+  // The empty state carries the create action; the header shows it only next to a list.
+  const empty = listIsEmpty({ data: query.data?.items, isPending: query.isPending, pager, nextCursor: null });
+
   return (
     <section className="space-y-4">
       <PageHeader
@@ -168,7 +177,7 @@ function ConnectionsPage() {
             customer's own SSO (OpenID Connect, SAML) is set up under its organization and listed here read-only.
           </>
         }
-        actions={<NewConnectionButton tenant={tenant} />}
+        actions={empty ? undefined : <NewConnectionButton tenant={tenant} />}
       />
       <DataTable
         caption="Connections"
@@ -181,7 +190,12 @@ function ConnectionsPage() {
         empty={
           <EmptyState
             title="No social or enterprise login yet."
-            action={<NewConnectionButton tenant={tenant} testId="connections-empty-new" />}
+            action={{
+              label: "Create connection",
+              to: "/t/$tenant/connections/new",
+              params: { tenant },
+              testId: "new-connection",
+            }}
             testId="connections-empty"
           >
             Add a provider so users can sign in with an account they already have, instead of creating a password.

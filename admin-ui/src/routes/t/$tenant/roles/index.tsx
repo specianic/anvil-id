@@ -6,7 +6,8 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useMemo } from "react";
 import { api, unwrap } from "@/api/client";
-import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { DataTable, type DataTableFeatures, listIsEmpty, useCursorPager } from "@/components/DataTable";
+import { Plus } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { type RoleDto } from "@/components/RoleForm";
@@ -58,7 +59,8 @@ function NewRoleButton({ tenant, testId }: { tenant: string; testId: string }) {
   return (
     <Button asChild size="sm">
       <Link to="/t/$tenant/roles/new" params={{ tenant }} data-testid={testId}>
-        New role
+        <Plus aria-hidden="true" />
+        Create role
       </Link>
     </Button>
   );
@@ -75,6 +77,9 @@ function RolesPage() {
       unwrap(await api.GET("/api/admin/v1/tenants/{slug}/roles", { params: { path: { slug: tenant } }, signal })),
   });
 
+  // The empty state carries the create action; the header shows it only next to a list.
+  const empty = listIsEmpty({ data: query.data?.items, isPending: query.isPending, pager, nextCursor: null });
+
   return (
     <section className="space-y-4">
       <PageHeader
@@ -85,7 +90,7 @@ function RolesPage() {
             ? "Roles of console users. Admin scopes among a role's permissions decide what its holders may do here."
             : "Permissions you group and assign to users. Tokens carry them as configured under Sign-in & sign-up, Token claims."
         }
-        actions={<NewRoleButton tenant={tenant} testId="new-role" />}
+        actions={empty ? undefined : <NewRoleButton tenant={tenant} testId="new-role" />}
       />
       <DataTable
         caption="Roles"
@@ -96,7 +101,11 @@ function RolesPage() {
         isFetching={query.isFetching}
         error={query.error}
         empty={
-          <EmptyState title="No roles yet" testId="roles-empty" action={<NewRoleButton tenant={tenant} testId="new-role-empty" />}>
+          <EmptyState
+            title="No roles yet"
+            testId="roles-empty"
+            action={{ label: "Create role", to: "/t/$tenant/roles/new", params: { tenant }, testId: "new-role" }}
+          >
             A role is a named set of permissions. Assign it to users on the role's page or the user's Roles tab.
           </EmptyState>
         }

@@ -273,7 +273,7 @@ test('console: org SAML/OIDC connections, verified domain with routing, org bran
     await page.getByTestId('org-connection-kind-oidc').check();
     const form = page.getByTestId('connection-form');
     await form.getByLabel('Display name').fill('Acme OIDC');
-    await form.getByLabel('Slug').fill('acme-oidc');
+    await form.getByLabel('URL name').fill('acme-oidc');
     await form.getByLabel('Issuer').fill(oidcIdp.url);
     await form.getByLabel('Client ID').fill(clientId);
     await page.getByTestId('connection-secret-input').fill(secret);
