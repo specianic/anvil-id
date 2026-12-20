@@ -100,5 +100,95 @@ mod tests {
         assert_eq!(html.matches("aria-current").count(), 1, "{html}");
         assert!(html.contains(r#"href="/t/acme/ui/account/security""#));
         assert!(html.contains(r#"href="/t/acme/ui/account/apps""#));
+        // 1.3 layout: opt-in body class, grouped navigation, heading inside the content column.
+        assert!(html.contains(r#"<body class="anvil-layout-account">"#), "{html}");
+        assert_eq!(html.matches(r#"class="anvil-account-nav-group""#).count(), 3);
+        let nav = html.find(r#"id="account-nav""#).expect("nav");
+        let main = html.find(r#"<main id="main" class="anvil-account-main""#).expect("main");
+        let h1 = html.find(r#"<h1 id="page-heading">Sessions</h1>"#).expect("h1");
+        let content = html.find(r#"id="account-content""#).expect("content");
+        assert!(nav < main && main < h1 && h1 < content, "{html}");
+        assert_eq!(html.matches("<main").count(), 1, "{html}");
+    }
+
+    fn header() -> minijinja::Value {
+        minijinja::context! {
+            email => "ada@example.test",
+            sign_out_url => "/t/acme/logout",
+            back_to_app => minijinja::context! { href => "https://app.test/", name => "App" },
+            nav_query => "",
+        }
+    }
+
+    #[test]
+    fn account_base_keeps_the_header_contract_and_one_main() {
+        let r = Renderer::new(None).expect("renderer");
+        let html = r
+            .page(
+                "account_base.html",
+                minijinja::context! {
+                    page => minijinja::context! {
+                        title => "Profile", asset_base => "/assets", tenant_name => "Acme",
+                    },
+                    account_nav => "profile",
+                    account_header => header(),
+                },
+            )
+            .expect("renders")
+            .0
+            .replace("&#x2f;", "/");
+        for id in [
+            r#"id="account-header""#,
+            r#"<strong id="account-identity">ada@example.test</strong>"#,
+            r#"id="link-back-to-app""#,
+            r#"<form id="form-sign-out" method="post""#,
+            r#"<button type="submit" id="sign-out-submit" class="anvil-button-secondary">"#,
+            r#"<p class="anvil-tenant">Acme</p>"#,
+        ] {
+            assert_eq!(html.matches(id).count(), 1, "{id}: {html}");
+        }
+        // Header (sign out) comes before the navigation, so the focus order is unchanged.
+        assert!(html.find("sign-out-submit") < html.find("account-nav-profile"));
+    }
+
+    /// An operator's base.html from before 1.3 (no body_attrs/frame blocks) still renders the
+    /// account pages: header, navigation and content inside its card.
+    #[test]
+    fn account_base_falls_back_to_an_old_base_override() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("templates")).expect("templates dir");
+        std::fs::write(
+            dir.path().join("templates/base.html"),
+            "<!DOCTYPE html><html><body><main id=\"main\" class=\"operator\">\
+             <h1 id=\"page-heading\">{% block heading %}{{ page.title }}{% endblock %}</h1>\
+             {% block content %}{% endblock %}</main></body></html>",
+        )
+        .expect("write base");
+        let r = Renderer::new(Some(dir.path())).expect("renderer");
+        let html = r
+            .page(
+                "account_password.html",
+                minijinja::context! {
+                    page => minijinja::context! { title => "Password", asset_base => "/assets" },
+                    account_nav => "password",
+                    account_header => header(),
+                    csrf_token => "t", messages => minijinja::Value::from(Vec::<i32>::new()),
+                    action => "/ui/account/password", has_password => true, recent_auth => true,
+                },
+            )
+            .expect("renders")
+            .0;
+        assert!(!html.contains("anvil-layout-account"), "{html}");
+        let main = html.find(r#"<main id="main" class="operator">"#).expect("operator main");
+        for id in [
+            "id=\"account-header\"",
+            "id=\"account-nav\"",
+            "id=\"account-content\"",
+            "id=\"password-form\"",
+            "aria-current=\"page\"",
+        ] {
+            assert_eq!(html.matches(id).count(), 1, "{id}: {html}");
+            assert!(html.find(id) > Some(main), "{id} inside the card: {html}");
+        }
     }
 }

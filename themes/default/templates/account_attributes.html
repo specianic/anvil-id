@@ -14,8 +14,9 @@
 <p class="anvil-message anvil-message-{{ m.level }}" id="account-msg-{{ loop.index }}" data-message-key="{{ m.key }}"{% if m.level == "error" %} role="alert"{% endif %}>{{ m.text }}</p>
 {% endfor %}
 </div>
-{#- No H2 here: it repeated the page's H1 (U-L5); the section is labelled by the H1. -#}
-<section class="anvil-account-section" id="attributes" aria-labelledby="page-heading">
+{#- No H2 here: it repeated the page's H1 (U-L5). The section has no accessible name of its own,
+    so it is not a second region named by the H1 next to #account-content (axe landmark-unique). -#}
+<section class="anvil-account-section" id="attributes">
 {% if not fields %}
 <p class="anvil-muted" id="attributes-none">{{ t("attributes.none") }}</p>
 {% else %}
@@ -28,7 +29,10 @@
 {% if f.error %}{% set described = described + [fid ~ "-error"] %}{% endif %}
 <div class="anvil-field">
 {% if f.kind == "checkbox" %}
-<label for="{{ fid }}"><input id="{{ fid }}" name="attr.{{ f.name }}" type="checkbox" value="true"{% if f.checked %} checked{% endif %}{% if described %} aria-describedby="{{ described | join(" ") }}"{% endif %}{% if f.error %} aria-invalid="true"{% endif %}> {{ f.label }}</label>
+<div class="anvil-check">
+<input id="{{ fid }}" name="attr.{{ f.name }}" type="checkbox" value="true"{% if f.checked %} checked{% endif %}{% if described %} aria-describedby="{{ described | join(" ") }}"{% endif %}{% if f.error %} aria-invalid="true"{% endif %}>
+<label for="{{ fid }}">{{ f.label }}</label>
+</div>
 {% elif f.kind == "readonly" %}
 <span class="anvil-label" id="{{ fid }}-label">{{ f.label }}</span>
 <p id="{{ fid }}-value" aria-labelledby="{{ fid }}-label"><code>{{ f.value }}</code></p>

@@ -31,7 +31,7 @@
 <td>
 <form id="credential-delete-{{ p.id }}" method="post" action="{{ p.delete_url }}">
 {{ csrf() }}
-<button type="submit" id="credential-delete-{{ p.id }}-submit" aria-label="{{ t("security.remove_passkey", label=p.label) }}">{{ t("security.remove") }}</button>
+<button type="submit" id="credential-delete-{{ p.id }}-submit" class="anvil-button-danger" aria-label="{{ t("security.remove_passkey", label=p.label) }}">{{ t("security.remove") }}</button>
 </form>
 </td>
 </tr>
@@ -61,17 +61,17 @@
 <p id="recovery-codes-remaining">{{ t("security.recovery_codes_left") }} <strong id="recovery-codes-count">{{ recovery_codes_remaining }}</strong></p>
 <form id="recovery-codes-regenerate" method="post" action="{{ recovery_codes_url }}">
 {{ csrf() }}
-<button type="submit" id="recovery-codes-regenerate-submit">{{ t("security.new_recovery_codes") }}</button>
+<button type="submit" id="recovery-codes-regenerate-submit" class="anvil-button-secondary">{{ t("security.new_recovery_codes") }}</button>
 </form>
 <form id="credential-delete-{{ totp.id }}" method="post" action="{{ totp.delete_url }}">
 {{ csrf() }}
-<button type="submit" id="credential-delete-{{ totp.id }}-submit">{{ t("security.remove_totp") }}</button>
+<button type="submit" id="credential-delete-{{ totp.id }}-submit" class="anvil-button-danger">{{ t("security.remove_totp") }}</button>
 </form>
 {% else %}
 <p id="totp-status">{{ t("security.totp_not_set_up") }}</p>
 <form id="totp-begin" method="post" action="{{ totp_url }}">
 {{ csrf() }}
-<button type="submit" id="totp-begin-submit">{{ t("security.set_up_totp") }}</button>
+<button type="submit" id="totp-begin-submit" class="anvil-button-secondary">{{ t("security.set_up_totp") }}</button>
 </form>
 {% endif %}
 </section>

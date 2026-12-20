@@ -23,7 +23,7 @@
 </ul>
 <form id="app-revoke-{{ loop.index }}" method="post" action="{{ a.revoke_url }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<button type="submit" id="app-revoke-{{ loop.index }}-submit" aria-label="{{ t("apps.remove_access_for", client=a.client_name) }}">{{ t("apps.remove_access") }}</button>
+<button type="submit" id="app-revoke-{{ loop.index }}-submit" class="anvil-button-danger" aria-label="{{ t("apps.remove_access_for", client=a.client_name) }}">{{ t("apps.remove_access") }}</button>
 </form>
 </li>
 {% endfor %}

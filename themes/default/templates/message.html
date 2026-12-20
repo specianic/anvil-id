@@ -27,7 +27,7 @@
 {% endif -%}
 {% if page.links.sign_out -%}
 <form id="form-sign-out" method="post" action="{{ page.links.sign_out }}">
-<button type="submit" id="sign-out-submit">{{ t("nav.sign_out") }}</button>
+<button type="submit" id="sign-out-submit" class="anvil-button-secondary">{{ t("nav.sign_out") }}</button>
 </form>
 {% endif %}
 {% endblock %}

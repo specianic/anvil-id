@@ -33,7 +33,7 @@
 <td>
 <form id="linked-unlink-{{ l.id }}" method="post" action="{{ l.unlink_url }}">
 {{ csrf() }}
-<button type="submit" id="linked-unlink-{{ l.id }}-submit" aria-label="{{ t("linked.disconnect_provider", provider=l.provider) }}">{{ t("linked.disconnect") }}</button>
+<button type="submit" id="linked-unlink-{{ l.id }}-submit" class="anvil-button-danger" aria-label="{{ t("linked.disconnect_provider", provider=l.provider) }}">{{ t("linked.disconnect") }}</button>
 </form>
 </td>
 </tr>
@@ -53,7 +53,7 @@
 {% for c in available %}
 <form id="linked-connect-{{ c.slug }}" method="post" action="{{ c.connect_url }}">
 {{ csrf() }}
-<button type="submit" id="linked-connect-{{ c.slug }}-submit" class="anvil-secondary" data-connection="{{ c.slug }}">{{ t("linked.connect_provider", provider=c.name) }}</button>
+<button type="submit" id="linked-connect-{{ c.slug }}-submit" class="anvil-secondary anvil-button-secondary" data-connection="{{ c.slug }}">{{ t("linked.connect_provider", provider=c.name) }}</button>
 </form>
 {% endfor %}
 </div>
