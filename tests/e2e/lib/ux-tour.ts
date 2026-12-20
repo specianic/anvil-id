@@ -1,0 +1,302 @@
+// The UX tour's seed data and navigation, shared by the capture tool (specs/ux-tour.spec.ts) and
+// the regression gate, so both walk exactly the same pages. The walkers navigate (by URL, plus the
+// first-row detail clicks and the phone menu) and call `visit` once each page has loaded; what is
+// done with the page (screenshot, axe, assertions) is the caller's business.
+
+import type { Browser, Page } from '@playwright/test';
+import { adminCall, tenantPath } from './admin-api';
+import { anvilUrl, createClient, createConsoleAdmin, createUser, login, randomEmail, randomPassword } from './anvil';
+import { consoleUrl } from './console';
+import { createOrg } from './console-v10';
+import { createTenant, randomSlug } from './upstream';
+import { token, uxState, type UxState } from './ux-state';
+
+export interface TourState {
+  s: UxState;
+  tok: string;
+  /** The seeded tenant (users, clients, roles, attributes, an organization, a webhook). */
+  tenant: string;
+  /** A tenant with nothing in it, for the empty states. */
+  emptyTenant: string;
+  /** A console admin (system tenant user). */
+  admin: { email: string; password: string };
+  /** An end user of `tenant`. */
+  member: { email: string; password: string };
+}
+
+export type StopKind = 'console' | 'enduser';
+
+export interface Stop {
+  /** The capture name, e.g. 'c-users', 'u-account-security'. */
+  name: string;
+  kind: StopKind;
+  /** The page is an error by design (4xx): u-login-failed, u-not-found, c-missing-user. */
+  expectError: boolean;
+  /** An end-user /ui/account* page (the way-back rule applies). */
+  account: boolean;
+  /** A sign-in page shown before authentication (console-sign-in, u-login). */
+  signIn: boolean;
+}
+
+export type Visit = (page: Page, stop: Stop) => Promise<void>;
+
+/**
+ * Seeds the tour: a console admin, a populated tenant and an empty tenant. With `strict` every
+ * refused API call fails the seed (naming the step); without it a refused call is logged and the
+ * tour continues with what exists (the capture tool's behaviour).
+ */
+export async function seedTour(browser: Browser, opts: { strict: boolean }): Promise<TourState> {
+  async function seed<T>(label: string, fn: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await fn();
+    } catch (err) {
+      const message = (err as Error).message;
+      if (opts.strict) throw new Error(`seed ${label} failed: ${message}`);
+      console.warn(`seed ${label} skipped: ${message.slice(0, 200)}`);
+      return undefined;
+    }
+  }
+
+  const admin = { email: randomEmail('tour-admin'), password: randomPassword() };
+  const member = { email: randomEmail('tour-user'), password: randomPassword() };
+  const s = await uxState(browser);
+  const tok = await token(s);
+  await createConsoleAdmin(tok, admin);
+  const tenant = randomSlug('acme');
+  const emptyTenant = randomSlug('empty');
+  await createTenant(tok, tenant);
+  await createTenant(tok, emptyTenant);
+  await seed('display name', () => adminCall(tok, 'PATCH', tenantPath(tenant), { display_name: 'Acme Corporation' }, [200, 204]));
+
+  const people = [
+    ['Ada Lovelace', 'ada'],
+    ['Grace Hopper', 'grace'],
+    ['Alan Turing', 'alan'],
+    ['Katherine Johnson', 'katherine'],
+    ['Linus Example', 'linus'],
+  ];
+  for (const [name, handle] of people) {
+    await seed(`user ${handle}`, () =>
+      createUser(tok, { email: randomEmail(handle), password: randomPassword(), email_verified: true, claims: { name } }, tenant),
+    );
+  }
+  await seed('member', () => createUser(tok, { ...member, email_verified: true, claims: { name: 'Tour Member' } }, tenant));
+  await seed('web client', () =>
+    createClient(
+      tok,
+      {
+        name: 'Acme Web Portal',
+        client_type: 'confidential',
+        application_type: 'web',
+        auth_method: 'client_secret_basic',
+        redirect_uris: ['https://portal.example.com/callback'],
+        grant_types: ['authorization_code', 'refresh_token'],
+        scopes: ['openid', 'profile', 'email'],
+      },
+      tenant,
+    ),
+  );
+  await seed('spa client', () =>
+    createClient(
+      tok,
+      {
+        name: 'Acme Mobile',
+        client_type: 'public',
+        application_type: 'native',
+        auth_method: 'none',
+        redirect_uris: ['com.example.acme:/callback'],
+        grant_types: ['authorization_code', 'refresh_token'],
+        scopes: ['openid', 'profile', 'offline_access'],
+      },
+      tenant,
+    ),
+  );
+  await seed('machine client', () =>
+    createClient(
+      tok,
+      {
+        name: 'Billing worker',
+        client_type: 'confidential',
+        application_type: 'web',
+        auth_method: 'client_secret_basic',
+        redirect_uris: [],
+        grant_types: ['client_credentials'],
+        scopes: [],
+      },
+      tenant,
+    ),
+  );
+  await seed('role', () => adminCall(tok, 'POST', tenantPath(tenant, '/roles'), { name: 'support', description: 'Support agents' }, 201));
+  await seed('attribute', () =>
+    adminCall(tok, 'PUT', tenantPath(tenant, '/attributes/department'), {
+      schema: { type: 'string', title: 'Department', enum: ['Engineering', 'Sales', 'Support'] },
+      required: false,
+      user_editable: true,
+      claim: { claim: 'department', tokens: ['id_token'], scope: null },
+      position: 0,
+    }),
+  );
+  await seed('org', () => createOrg(tok, tenant, { slug: 'globex', display_name: 'Globex Inc' }));
+  await seed('webhook', () =>
+    adminCall(tok, 'POST', tenantPath(tenant, '/webhooks'), { name: 'crm-sync', url: 'https://hooks.example.com/anvil', events: ['user.created'] }, 201),
+  );
+  return { s, tok, tenant, emptyTenant, admin, member };
+}
+
+function stop(name: string, kind: StopKind, extra: Partial<Omit<Stop, 'name' | 'kind'>> = {}): Stop {
+  return { name, kind, expectError: false, account: false, signIn: false, ...extra };
+}
+
+const CONSOLE_LISTS: [string, string][] = [
+  ['users', 'users'],
+  ['clients', 'clients'],
+  ['connections', 'connections'],
+  ['roles', 'roles'],
+  ['attributes', 'attributes'],
+  ['organizations', 'organizations'],
+  ['webhooks', 'webhooks'],
+  ['branding', 'branding'],
+  ['email', 'email'],
+];
+const CONSOLE_PAGES: [string, string][] = [
+  ['', 'overview'],
+  ['users/import', 'users-import'],
+  ['clients/new', 'clients-new'],
+  ['connections/new', 'connections-new'],
+  ['roles/new', 'roles-new'],
+  ['attributes/new', 'attributes-new'],
+  ['organizations/new', 'organizations-new'],
+  ['webhooks/new', 'webhooks-new'],
+  ['email/smtp', 'email-smtp'],
+  ['sessions', 'sessions'],
+  ['audit', 'audit'],
+  ['keys', 'keys'],
+  ['password-profiles', 'password-profiles'],
+  ['settings', 'settings'],
+  ['settings/registration', 'settings-registration'],
+  ['settings/config', 'settings-config'],
+];
+const ORG_SUB_PAGES = ['members', 'domains', 'connections', 'roles', 'invitations', 'branding'];
+const EMPTY_TENANT_PAGES = ['', 'users', 'clients', 'organizations', 'audit'];
+const SYSTEM_PAGES: [string, string][] = [
+  ['tenants', 'tenants'],
+  ['tenants/new', 'tenants-new'],
+  ['t/system/api-clients', 'api-clients'],
+  ['t/system/api-clients/new', 'api-clients-new'],
+  ['t/system/users', 'system-users'],
+];
+const ACCOUNT_PAGES = [
+  'account/',
+  'account/profile',
+  'account/email',
+  'account/password',
+  'account/security',
+  'account/sessions',
+  'account/apps',
+  'account/linked',
+  'account/attributes',
+];
+
+/** Opens the first detail link in the main table (if any) and visits it. */
+async function firstRow(page: Page, name: string, visit: Visit): Promise<void> {
+  const link = page.locator('main table tbody a').first();
+  if ((await link.count()) === 0) return;
+  await link.click();
+  await visit(page, stop(name, 'console'));
+}
+
+/**
+ * The console walk: sign-in, landing, every tenant page and list (with the first detail page),
+ * the organization sub-pages, the empty tenant, the system tenant pages, a missing user and, below
+ * 800 px, the opened menu. The page must belong to a fresh context.
+ */
+export async function walkConsole(page: Page, t: TourState, width: number, visit: Visit): Promise<void> {
+  await page.goto(consoleUrl());
+  await visit(page, stop('console-sign-in', 'console', { signIn: true }));
+  await login(page, t.admin.email, t.admin.password);
+  await page.waitForURL((url) => url.pathname.startsWith('/console/'));
+  await visit(page, stop('console-landing', 'console'));
+
+  for (const [path, name] of CONSOLE_PAGES) {
+    await page.goto(consoleUrl(`t/${t.tenant}/${path}`));
+    await visit(page, stop(`c-${name}`, 'console'));
+  }
+  for (const [path, name] of CONSOLE_LISTS) {
+    await page.goto(consoleUrl(`t/${t.tenant}/${path}`));
+    await visit(page, stop(`c-${name}`, 'console'));
+    await firstRow(page, `c-${name}-detail`, visit);
+  }
+  // Organization sub-pages.
+  await page.goto(consoleUrl(`t/${t.tenant}/organizations`));
+  // Let the list load before looking for its first row (the count does not wait).
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.locator('main table tbody a').first().waitFor({ timeout: 10_000 }).catch(() => {});
+  const org = page.locator('main table tbody a').first();
+  if ((await org.count()) > 0) {
+    await org.click();
+    await page.waitForLoadState('networkidle');
+    const base = page.url();
+    for (const sub of ORG_SUB_PAGES) {
+      await page.goto(`${base.replace(/\/$/, '')}/${sub}`);
+      await visit(page, stop(`c-org-${sub}`, 'console'));
+    }
+  }
+  // Empty states in an empty tenant.
+  for (const path of EMPTY_TENANT_PAGES) {
+    await page.goto(consoleUrl(`t/${t.emptyTenant}/${path}`));
+    await visit(page, stop(`c-empty-${path || 'overview'}`, 'console'));
+  }
+  // System tenant pages.
+  for (const [path, name] of SYSTEM_PAGES) {
+    await page.goto(consoleUrl(path));
+    await visit(page, stop(`c-${name}`, 'console'));
+  }
+  // A missing resource.
+  await page.goto(consoleUrl(`t/${t.tenant}/users/does-not-exist`));
+  await visit(page, stop('c-missing-user', 'console', { expectError: true }));
+  // Phone: the opened menu.
+  if (width < 800) {
+    await page.goto(consoleUrl(`t/${t.tenant}`));
+    const menu = page.getByRole('button', { name: /^menu$/i });
+    if ((await menu.count()) > 0) {
+      await menu.first().click();
+      await visit(page, stop('c-menu-open', 'console'));
+    }
+  }
+}
+
+/**
+ * The end-user walk: sign-in (and a failed attempt), registration, recovery, an unknown page, the
+ * landing after sign-in, every account page, the console admin's own security page in the system
+ * tenant, and sign-out. The page must belong to a fresh context.
+ */
+export async function walkEndUser(page: Page, t: TourState, visit: Visit): Promise<void> {
+  const ui = (p: string) => `${anvilUrl()}/t/${t.tenant}/ui/${p}`;
+
+  await page.goto(ui('login'));
+  await visit(page, stop('u-login', 'enduser', { signIn: true }));
+  await login(page, t.member.email, 'wrong-password-123');
+  await visit(page, stop('u-login-failed', 'enduser', { expectError: true }));
+  await page.goto(ui('registration'));
+  await visit(page, stop('u-registration', 'enduser'));
+  await page.goto(ui('recovery'));
+  await visit(page, stop('u-recovery', 'enduser'));
+  await page.goto(ui('nope'));
+  await visit(page, stop('u-not-found', 'enduser', { expectError: true }));
+
+  await page.goto(ui('login'));
+  await login(page, t.member.email, t.member.password);
+  await page.waitForLoadState('networkidle');
+  await visit(page, stop('u-after-login', 'enduser'));
+  for (const p of ACCOUNT_PAGES) {
+    await page.goto(ui(p));
+    await visit(page, stop(`u-${p.replace(/\/$/, '').replace('/', '-')}`, 'enduser', { account: true }));
+  }
+  // The console admin's own account (system tenant), the page the console does not link to.
+  await page.goto(`${anvilUrl()}/t/system/ui/login`);
+  await login(page, t.admin.email, t.admin.password);
+  await page.goto(`${anvilUrl()}/t/system/ui/account/security`);
+  await visit(page, stop('u-system-account-security', 'enduser', { account: true }));
+  await page.goto(`${anvilUrl()}/t/${t.tenant}/logout`);
+  await visit(page, stop('u-logout', 'enduser'));
+}

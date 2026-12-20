@@ -72,3 +72,12 @@ export async function expectWayForward(page: Page): Promise<void> {
   );
   await expect(ways.filter({ visible: true }).first(), `no way forward on ${page.url()}`).toBeVisible();
 }
+
+/**
+ * The "way back" assertion for end-user account pages: the page offers a visible way back to the
+ * application, the console, or the account overview.
+ */
+export async function expectWayBack(page: Page): Promise<void> {
+  const ways = page.locator(['#link-back-to-app', '#link-console', '#account-nav-overview'].join(', '));
+  await expect(ways.filter({ visible: true }).first(), `no way back on ${page.url()}`).toBeVisible();
+}
