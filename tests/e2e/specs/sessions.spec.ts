@@ -59,8 +59,9 @@ test('list, sign out another browser, sign out all others, sign out this browser
     await expect(rows(a.page)).toHaveCount(2);
     await expect(a.page.locator('#session-list tr[data-current]')).toHaveCount(1);
     await expect(a.page.locator('tr[data-current] #session-current-marker')).toHaveText(
-      '(this device)',
+      'This device',
     );
+    await expect(a.page.locator('tr[data-current] #session-current-marker')).toHaveClass(/anvil-badge/);
     await expect(a.page.locator('#account-nav-sessions')).toHaveAttribute('aria-current', 'page');
     await expect(a.page.locator('#sessions-revoke-others-submit')).toBeVisible();
     // Readable devices: "<browser> on <OS>", never the raw user agent.
@@ -68,7 +69,23 @@ test('list, sign out another browser, sign out all others, sign out this browser
       expect(device).toMatch(/^(Chrome|Edge|Firefox|Safari|Opera|Unknown browser)( on (Windows|macOS|Linux|Android|iOS))?$/);
     }
     await expect(a.page.locator('#session-list')).not.toContainText('Mozilla/');
-    await expect(a.page.locator('#session-list time').first()).toContainText('UTC');
+    // Times read relative ("just now", "5 minutes ago"), the absolute UTC time follows.
+    await expect(a.page.locator('#session-list time').first()).toHaveText(
+      /^(just now|\d+ minutes? ago)$/,
+    );
+    await expect(a.page.locator('#session-list time').first()).toHaveAttribute(
+      'datetime',
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/,
+    );
+    await expect(a.page.locator('#session-list .anvil-time-secondary').first()).toContainText('UTC');
+    // "Sign out all other sessions" comes before the list.
+    expect(
+      await a.page.locator('#sessions-revoke-others').evaluate(
+        (form) =>
+          !!(form.compareDocumentPosition(document.getElementById('session-list')!) &
+            Node.DOCUMENT_POSITION_FOLLOWING),
+      ),
+    ).toBe(true);
 
     // A signs out B.
     const other = a.page.locator('#session-list tbody tr:not([data-current])');

@@ -354,14 +354,119 @@ async fn page_lists_both_sessions_with_ip_and_agent_and_marks_the_current_one() 
         assert!(!html.contains(raw), "raw {raw} in {html}");
     }
     assert!(html.contains("aria-label=\"Sign out Safari on iOS\""));
-    // Times are machine-readable and labelled UTC (the page runs no script).
+    // Times are machine-readable, relative, and followed by the absolute UTC time (the page
+    // runs no script).
     assert!(html.contains("<time datetime=\""), "{html}");
-    assert!(html.contains(" UTC</time>"), "{html}");
+    assert!(html.contains(">just now</time>"), "{html}");
+    assert!(
+        html.contains(" UTC</span>") && html.contains("class=\"anvil-time-secondary\""),
+        "{html}"
+    );
+    assert!(
+        html.contains("class=\"anvil-badge\" id=\"session-current-marker\">This device</span>"),
+        "{html}"
+    );
     assert!(html.contains("id=\"sessions-revoke-others\""));
     assert!(
         html.contains("aria-current=\"page\""),
         "account nav marks Sessions"
     );
+}
+
+/// The `<td>` of column `n` (1-based: 3 "Signed in", 4 "Last active") of session `id`'s row.
+fn cell(html: &str, id: SessionId, n: usize) -> String {
+    let row = html
+        .split(&format!("id=\"session-{id}\""))
+        .nth(1)
+        .and_then(|r| r.split("</tr>").next())
+        .unwrap_or_else(|| panic!("row {id} in {html}"));
+    row.split("<td")
+        .nth(n)
+        .unwrap_or_else(|| panic!("cell {n} in {row}"))
+        .to_owned()
+}
+
+/// Asserts the relative text of a time cell, its `<time datetime>` and the absolute UTC text.
+fn assert_time(cell: &str, relative: &str) {
+    assert!(
+        cell.contains(&format!(">{relative}</time>")),
+        "{relative} in {cell}"
+    );
+    assert!(cell.contains("<time datetime=\""), "{cell}");
+    assert!(
+        cell.contains("class=\"anvil-time-secondary\"") && cell.contains(" UTC</span>"),
+        "{cell}"
+    );
+}
+
+#[tokio::test]
+async fn times_read_relative_to_the_clock_in_the_page_language() {
+    let app = TestApp::new().await;
+    let alice = user(&app, "alice@example.com").await;
+    let (b, browser_b) = sign_in(&app, alice, "192.0.2.11", UA_B).await;
+    let (_, browser_a) = sign_in(&app, alice, "192.0.2.10", UA_A).await;
+    // Both browsers stay active hourly (the idle timeout is 12 hours).
+    let hours = async |n: u64| {
+        for _ in 0..n {
+            app.clock().advance(Duration::from_secs(3600));
+            browser_a.page().await;
+            browser_b.page().await;
+        }
+    };
+
+    let html = decoded(&browser_a.page().await);
+    assert_time(&cell(&html, b, 3), "just now");
+    app.clock().advance(Duration::from_secs(5 * 60));
+    let html = decoded(&browser_a.page().await);
+    assert_time(&cell(&html, b, 3), "5 minutes ago");
+    assert_time(&cell(&html, b, 4), "5 minutes ago");
+    app.clock().advance(Duration::from_secs(55 * 60));
+    let html = decoded(&browser_a.page().await);
+    assert_time(&cell(&html, b, 3), "1 hour ago");
+    assert_time(&cell(&html, b, 4), "1 hour ago");
+    hours(47).await;
+    let html = decoded(&browser_a.page().await);
+    assert_time(&cell(&html, b, 3), "2 days ago");
+
+    // German: the plural forms of the de catalog.
+    let resp = browser_a
+        .send(
+            Request::get(PAGE)
+                .header(header::ACCEPT_LANGUAGE, "de")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let html = decoded(&resp.html());
+    assert_time(&cell(&html, b, 3), "vor 2 Tagen");
+    assert!(html.contains(">Dieses Gerät</span>"), "{html}");
+
+    // A week after sign-in: the date.
+    hours(5 * 24).await;
+    let html = decoded(&browser_a.page().await);
+    let signed_in = cell(&html, b, 3);
+    let date = signed_in
+        .split("datetime=\"")
+        .nth(1)
+        .map(|d| d[..10].to_owned())
+        .expect("datetime");
+    assert_time(&signed_in, &date);
+}
+
+#[tokio::test]
+async fn sign_out_others_comes_before_the_table() {
+    let app = TestApp::new().await;
+    let alice = user(&app, "alice@example.com").await;
+    let (_a, browser_a) = sign_in(&app, alice, "192.0.2.10", UA_A).await;
+    let (_b, _browser_b) = sign_in(&app, alice, "192.0.2.11", UA_B).await;
+    let html = browser_a.page().await;
+    let form = html
+        .find("<form id=\"sessions-revoke-others\"")
+        .expect("revoke-others form");
+    let table = html.find("id=\"session-list\"").expect("table");
+    assert!(form < table, "sign out others above the list");
+    assert!(html.contains("id=\"sessions-revoke-others-submit\" class=\"anvil-button-secondary\""));
 }
 
 #[tokio::test]

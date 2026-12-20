@@ -1,10 +1,13 @@
 {#- Account sessions page (plan 03-19). Variables (besides page/account_base/account_nav):
       csrf_token, messages [{level, key, text}],
-      sessions [{id, device, ip, created, created_iso, last_seen, last_seen_iso, current, revoke_url}],
+      sessions [{id, device, ip, created, created_iso, created_ago, last_seen, last_seen_iso,
+                 last_seen_ago, current, revoke_url}],
       other_count, revoke_others_url
-    Selectors: table session-list; rows session-{id} (data-current on this browser's row, marker
-    session-current-marker); forms session-revoke-{id} and sessions-revoke-others; submit buttons
-    "{form id}-submit". -#}
+    Times: <time datetime="ISO"> holds the relative text ("5 minutes ago", computed on the
+    server), the absolute UTC time follows as .anvil-time-secondary.
+    Selectors: table session-list; rows session-{id} (data-current on this browser's row, badge
+    session-current-marker "This device"); forms sessions-revoke-others (above the table) and
+    session-revoke-{id}; submit buttons "{form id}-submit". -#}
 {% extends "account_base.html" %}
 {% block account %}
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
@@ -16,16 +19,22 @@
 
 <section class="anvil-account-section" id="sessions" aria-labelledby="sessions-heading">
 <h2 id="sessions-heading">{{ t("sessions.heading") }}</h2>
+{% if other_count > 0 %}
+<form id="sessions-revoke-others" method="post" action="{{ revoke_others_url }}">
+{{ csrf() }}
+<button type="submit" id="sessions-revoke-others-submit" class="anvil-button-secondary">{{ t("sessions.sign_out_others") }}</button>
+</form>
+{% endif %}
 <table class="anvil-table" id="session-list">
 <caption>{{ t("sessions.caption") }}</caption>
 <thead><tr><th scope="col">{{ t("sessions.col_device") }}</th><th scope="col">{{ t("sessions.col_ip") }}</th><th scope="col">{{ t("sessions.col_signed_in") }}</th><th scope="col">{{ t("sessions.col_last_active") }}</th><th scope="col">{{ t("sessions.col_action") }}</th></tr></thead>
 <tbody>
 {% for s in sessions %}
 <tr id="session-{{ s.id }}"{% if s.current %} data-current{% endif %}>
-<td class="anvil-session-device" data-label="{{ t("sessions.col_device") }}"><bdi>{{ s.device }}</bdi>{% if s.current %} <strong id="session-current-marker">{{ t("sessions.this_device") }}</strong>{% endif %}</td>
+<td class="anvil-session-device" data-label="{{ t("sessions.col_device") }}"><bdi>{{ s.device }}</bdi>{% if s.current %} <span class="anvil-badge" id="session-current-marker">{{ t("account_content.this_device") }}</span>{% endif %}</td>
 <td class="anvil-session-ip" data-label="{{ t("sessions.col_ip") }}">{% if s.ip %}{{ s.ip }}{% else %}{{ t("sessions.unknown_ip") }}{% endif %}</td>
-<td data-label="{{ t("sessions.col_signed_in") }}"><time datetime="{{ s.created_iso }}">{{ s.created }}</time></td>
-<td data-label="{{ t("sessions.col_last_active") }}"><time datetime="{{ s.last_seen_iso }}">{{ s.last_seen }}</time></td>
+<td data-label="{{ t("sessions.col_signed_in") }}"><time datetime="{{ s.created_iso }}">{{ s.created_ago }}</time><br><span class="anvil-time-secondary">{{ s.created }}</span></td>
+<td data-label="{{ t("sessions.col_last_active") }}"><time datetime="{{ s.last_seen_iso }}">{{ s.last_seen_ago }}</time><br><span class="anvil-time-secondary">{{ s.last_seen }}</span></td>
 <td>
 <form id="session-revoke-{{ s.id }}" method="post" action="{{ s.revoke_url }}">
 {{ csrf() }}
@@ -36,11 +45,5 @@
 {% endfor %}
 </tbody>
 </table>
-{% if other_count > 0 %}
-<form id="sessions-revoke-others" method="post" action="{{ revoke_others_url }}">
-{{ csrf() }}
-<button type="submit" id="sessions-revoke-others-submit" class="anvil-button-danger">{{ t("sessions.sign_out_others") }}</button>
-</form>
-{% endif %}
 </section>
 {% endblock %}

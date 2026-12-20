@@ -33,7 +33,7 @@ use super::account_attributes::attributes_nav_or_page;
 use super::account_confirm::{Confirmation, Destructive, confirm_page, confirmed};
 use super::account_security::{AccountHeader, account_header, client_id_param};
 use super::consent::{PageMessage, account_locale, localized};
-use super::format::{device, human, iso};
+use super::format::{Ago, ago, device, human, iso};
 use super::login::{UiQuery, csrf_page, rejected_form};
 use super::logout::signed_out_url;
 use super::nav::{AccountSection, NavContext};
@@ -87,10 +87,14 @@ struct SessionRow {
     id: String,
     device: String,
     ip: Option<String>,
+    /// Absolute, `YYYY-MM-DD HH:MM UTC` (secondary text).
     created: String,
     created_iso: String,
+    /// Relative to the clock ("5 minutes ago"), localized.
+    created_ago: String,
     last_seen: String,
     last_seen_iso: String,
+    last_seen_ago: String,
     current: bool,
     revoke_url: String,
 }
@@ -134,6 +138,22 @@ fn device_label(state: &AppState, loc: &Locale, user_agent: Option<&str>) -> Str
     }
 }
 
+/// `t` relative to the server clock, localized ("5 minutes ago", "vor 5 Minuten"; the date
+/// after a week).
+fn relative(state: &AppState, loc: &Locale, t: time::OffsetDateTime) -> String {
+    match ago(state.clock().now(), t) {
+        Ago::On(date) => date,
+        a => {
+            // Every other bucket has a message key.
+            let (key, count) = a.key().unwrap_or(("time.just_now", 0));
+            state
+                .renderer()
+                .catalogs()
+                .text(loc, key, &[("count", count.into())])
+        }
+    }
+}
+
 fn flow_url(tenant: &ResolvedTenant, path: &str, flow: FlowId) -> String {
     tenant.ui_url(&format!("{path}?flow={flow}"))
 }
@@ -151,8 +171,10 @@ fn row(
         ip: s.ip.clone(),
         created: human(s.created_at),
         created_iso: iso(s.created_at),
+        created_ago: relative(state, loc, s.created_at),
         last_seen: human(s.last_seen_at),
         last_seen_iso: iso(s.last_seen_at),
+        last_seen_ago: relative(state, loc, s.last_seen_at),
         current: s.current,
         revoke_url: flow_url(
             tenant,
@@ -552,6 +574,8 @@ mod tests {
             "sessions.unknown_device",
             "sessions.unknown_browser",
             "sessions.device",
+            "account_content.this_device",
+            "time.just_now",
         ] {
             assert_ne!(catalogs.text(&en, key, &[]), key, "{key}");
         }

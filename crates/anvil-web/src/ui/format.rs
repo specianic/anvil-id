@@ -1,8 +1,9 @@
 //! Formatting shared by the account pages: timestamps (a machine-readable ISO 8601 form for
 //! `<time datetime>` and a short human form, both in UTC and labelled so) and a readable device
-//! summary of a session's user agent ("Firefox on Linux", U-M16).
+//! summary of a session's user agent ("Firefox on Linux", U-M16), and the relative time a page
+//! shows next to the absolute one ("5 minutes ago", [`ago`]).
 
-use time::{OffsetDateTime, UtcOffset};
+use time::{Duration, OffsetDateTime, UtcOffset};
 
 /// `YYYY-MM-DDTHH:MM:SSZ` in UTC.
 pub(crate) fn iso(t: OffsetDateTime) -> String {
@@ -29,6 +30,58 @@ pub(crate) fn human(t: OffsetDateTime) -> String {
         t.hour(),
         t.minute()
     )
+}
+
+/// `YYYY-MM-DD` in UTC (the date a relative time falls back to after a week).
+pub(crate) fn date(t: OffsetDateTime) -> String {
+    let t = t.to_offset(UtcOffset::UTC);
+    format!("{:04}-{:02}-{:02}", t.year(), u8::from(t.month()), t.day())
+}
+
+/// How long ago `t` was, in the bucket a page shows (computed on the server with the injected
+/// clock, so the page needs no script).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Ago {
+    /// Under a minute (also a `t` slightly in the future, from clock skew).
+    JustNow,
+    /// Whole minutes, 1 to 59.
+    Minutes(i64),
+    /// Whole hours, 1 to 23.
+    Hours(i64),
+    /// Whole days, 1 to 6.
+    Days(i64),
+    /// A week or more: the UTC date ([`date`]).
+    On(String),
+}
+
+impl Ago {
+    /// The Fluent message key and its `$count` (`None` for [`Ago::On`], whose text is the date).
+    pub(crate) fn key(&self) -> Option<(&'static str, i64)> {
+        match self {
+            Self::JustNow => Some(("time.just_now", 0)),
+            Self::Minutes(n) => Some(("time.minutes_ago", *n)),
+            Self::Hours(n) => Some(("time.hours_ago", *n)),
+            Self::Days(n) => Some(("time.days_ago", *n)),
+            Self::On(_) => None,
+        }
+    }
+}
+
+/// The [`Ago`] bucket of `t` seen at `now`: under 60 s just now, under 60 min minutes, under
+/// 24 h hours, under 7 days days, else the date.
+pub(crate) fn ago(now: OffsetDateTime, t: OffsetDateTime) -> Ago {
+    let d = now - t;
+    if d < Duration::minutes(1) {
+        Ago::JustNow
+    } else if d < Duration::hours(1) {
+        Ago::Minutes(d.whole_minutes())
+    } else if d < Duration::days(1) {
+        Ago::Hours(d.whole_hours())
+    } else if d < Duration::days(7) {
+        Ago::Days(d.whole_days())
+    } else {
+        Ago::On(date(t))
+    }
 }
 
 /// The browser and operating system families a user agent names, from a small allowlist (no
@@ -134,6 +187,56 @@ mod tests {
         let t = datetime!(2026-11-25 12:03:04 UTC);
         assert_eq!(iso(t), "2026-11-25T12:03:04Z");
         assert_eq!(human(t), "2026-11-25 12:03 UTC");
+    }
+
+    #[test]
+    fn ago_buckets_relative_times() {
+        let now = datetime!(2026-12-20 12:00:00 UTC);
+        let before = |d: Duration| ago(now, now - d);
+        assert_eq!(before(Duration::ZERO), Ago::JustNow);
+        assert_eq!(before(Duration::seconds(30)), Ago::JustNow);
+        assert_eq!(before(Duration::seconds(59)), Ago::JustNow);
+        assert_eq!(before(Duration::seconds(-90)), Ago::JustNow, "clock skew");
+        assert_eq!(before(Duration::seconds(60)), Ago::Minutes(1));
+        assert_eq!(before(Duration::minutes(5)), Ago::Minutes(5));
+        assert_eq!(before(Duration::seconds(3599)), Ago::Minutes(59));
+        assert_eq!(before(Duration::hours(1)), Ago::Hours(1));
+        assert_eq!(before(Duration::hours(3)), Ago::Hours(3));
+        assert_eq!(before(Duration::minutes(24 * 60 - 1)), Ago::Hours(23));
+        assert_eq!(before(Duration::days(1)), Ago::Days(1));
+        assert_eq!(before(Duration::days(2)), Ago::Days(2));
+        assert_eq!(
+            before(Duration::days(7) - Duration::seconds(1)),
+            Ago::Days(6)
+        );
+        assert_eq!(before(Duration::days(7)), Ago::On("2026-12-13".into()));
+        assert_eq!(before(Duration::days(10)), Ago::On("2026-12-10".into()));
+        assert_eq!(Ago::Minutes(5).key(), Some(("time.minutes_ago", 5)));
+        assert_eq!(Ago::On("2026-12-10".into()).key(), None);
+    }
+
+    #[test]
+    fn relative_time_messages_use_plural_rules() {
+        let catalogs = crate::i18n::Catalogs::load(None).expect("catalogs");
+        let text = |lang: &str, a: Ago| {
+            let loc = crate::i18n::Locale::new(lang);
+            let (key, count) = a.key().expect("key");
+            catalogs.text(&loc, key, &[("count", count.into())])
+        };
+        assert_eq!(text("en", Ago::JustNow), "just now");
+        assert_eq!(text("en", Ago::Minutes(1)), "1 minute ago");
+        assert_eq!(text("en", Ago::Minutes(5)), "5 minutes ago");
+        assert_eq!(text("en", Ago::Hours(1)), "1 hour ago");
+        assert_eq!(text("en", Ago::Hours(3)), "3 hours ago");
+        assert_eq!(text("en", Ago::Days(1)), "yesterday");
+        assert_eq!(text("en", Ago::Days(2)), "2 days ago");
+        assert_eq!(text("de", Ago::JustNow), "gerade eben");
+        assert_eq!(text("de", Ago::Minutes(1)), "vor 1 Minute");
+        assert_eq!(text("de", Ago::Minutes(5)), "vor 5 Minuten");
+        assert_eq!(text("de", Ago::Hours(1)), "vor 1 Stunde");
+        assert_eq!(text("de", Ago::Hours(3)), "vor 3 Stunden");
+        assert_eq!(text("de", Ago::Days(1)), "gestern");
+        assert_eq!(text("de", Ago::Days(2)), "vor 2 Tagen");
     }
 
     #[test]
