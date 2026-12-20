@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 09.3-02-PLAN.md
-last_updated: "2026-12-20T12:54:19.927Z"
+stopped_at: Completed 09.3-05-PLAN.md
+last_updated: "2026-12-20T13:02:10.412Z"
 last_activity: "2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)"
 progress:
   total_phases: 13
   completed_phases: 7
   total_plans: 267
-  completed_plans: 246
+  completed_plans: 247
 ---
 
 # Project State
@@ -274,6 +274,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.3 P04 | 13min | 3 tasks | 15 files |
 | Phase 09.3 P03 | 35min | 3 tasks | 20 files |
 | Phase 09.3 P02 | 75min | 3 tasks | 30 files |
+| Phase 09.3 P05 | 49min | 1 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -663,6 +664,7 @@ Recent decisions affecting current work:
 - [Phase 09.3]: 09.3-04: email-delivery and preview use the settings read scopes; installation flag = config.installation_smtp (same as /system/info); render_sample shares check_and_render
 - [Phase 09.3]: 09.3-03: account layout opt-in via base.html body_attrs/frame blocks; account_base also fills content (self.account()) so old base.html overrides keep the card; danger buttons outlined on --anvil-danger-bg; auto-width buttons only in the account column
 - [Phase 09.3]: 09.3-02: nav model in lib/tenant.ts (systemLabel/systemGroup/systemNav); system tenant nav = Administration scope; Tenant settings page /t/$tenant/tenant holds tenant deletion; nav group lists carry no aria-labelledby (the Tenant heading collided with the switcher label)
+- [Phase 09.3]: 09.3-05: UX tour seed/navigation shared in tests/e2e/lib/ux-tour.ts (seedTour strict|lenient, walkConsole/walkEndUser with Stop metadata); tour = 137 captures
 
 ### Roadmap Evolution
 
@@ -685,6 +687,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-20T12:54:19.923Z
-Stopped at: Completed 09.3-02-PLAN.md
+Last session: 2026-12-20T13:02:10.408Z
+Stopped at: Completed 09.3-05-PLAN.md
 Resume file: None
