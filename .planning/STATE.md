@@ -658,6 +658,7 @@ Recent decisions affecting current work:
 ### Roadmap Evolution
 
 - Phase 09.2 inserted after Phase 09.1 (2026-12-19): Operator UX, admin API clients in the console and SAML login hint (1.2.0); owner request "do the Product work"
+- Phase 09.3 inserted after Phase 09.2 (2026-12-20): UI/UX overhaul (1.3.0) from the 2026-12-20 audit; owner request "find a way to test and be critical about the UI/UX"
 
 - Phase 9.1 inserted after Phase 9: ID token claims option (1.1.x), owner-approved follow-up 2026-12-11
 

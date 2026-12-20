@@ -32,6 +32,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 9: Release 1.1 "Developer experience" (post-1.0 priority)** - AnvilID as the easiest IdP to develop and test against: seed on start, `anvilid dev`, dev mailbox, CI recipes and GitHub Action, framework quickstarts with tested examples (completed 2026-12-11)
 - [x] **Phase 09.1: ID token claims option (1.1.x)** (INSERTED) - Optional per-client setting to also put email/profile claims in the ID token (off by default); ships as 1.1.1 (completed 2026-12-11)
 - [x] **Phase 09.2: Operator UX (1.2.0)** (INSERTED) - Admin API clients created from the console (secret shown once, rotate, delete), SAML login hint per connection (off by default) (completed 2026-12-19)
+- [ ] **Phase 09.3: UI/UX overhaul (1.3.0)** (INSERTED) - Fix the 2026-12-20 UI/UX audit: wayfinding, task language, shared primitives, guided next steps, designed phone layout, objective UX checks in e2e
 
 ## Phase Details
 
@@ -461,6 +462,23 @@ Plans:
 - [x] 09.2-06-PLAN.md — saml-interop hint on/off per IdP (Keycloak, SimpleSAMLphp, Shibboleth), docs/SAML.md records only observed behaviour (wave 5)
 - [x] 09.2-08-PLAN.md — Gate: 1.2.0 bump, UPGRADING/CHANGELOG (env client 409 behaviour change), full gate, owner checkpoint for push + tag (wave 6)
 
+### Phase 09.3: UI/UX overhaul (1.3.0) (INSERTED)
+
+**Goal:** The console and the end-user pages read and navigate like the easiest identity platform: every page says where you are and how to get back, labels describe the task rather than the protocol, shared primitives replace drifting copies, the main flows end with a concrete next step, and the phone layout is designed. Source: the 2026-12-20 audit (.planning/ux-audit/2026-12-20-AUDIT.md), produced by tests/e2e/specs/ux-tour.spec.ts and three critical reviews; owner request 2026-12-20.
+
+**Success criteria:**
+1. A console admin reaches their own account (password, passkeys, MFA, sessions) from the console header and gets back to the console; `/ui/account` is an account overview, and every account page has a way back to the app or console.
+2. Every console route has a unique title and a breadcrumb; the system tenant is visibly and navigationally distinct; the console says "Applications".
+3. All audit blockers (B1-B7) are fixed, and each major finding is fixed or recorded as deferred with a reason.
+4. The objective tour checks run in the default e2e suite and pass: no 390 px overflow, unique console titles, zero axe violations, no console errors on healthy pages, a way back from every account page.
+5. No-JS end-user flows, existing e2e and conformance keep passing; a re-run of the tour and a fresh critical review record before/after.
+**Requirements**: TBD
+**Depends on:** Phase 09.2
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd:plan-phase 09.3 to break down)
+
 ## Progress
 
 **Execution Order:**
@@ -480,6 +498,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
 | 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
 | 9.2 Operator UX (1.2.0) | 8/8 | Complete (v1.2.0) | 2026-12-19 |
+| 9.3 UI/UX overhaul (1.3.0) | 0/? | Not planned | - |
 
 ---
 *Roadmap created: 2026-11-25*
