@@ -474,7 +474,7 @@ Plans:
 5. No-JS end-user flows, existing e2e and conformance keep passing; a re-run of the tour and a fresh critical review record before/after.
 **Requirements**: UI-09, UI-10, UI-11, UI-12, UI-13, UI-14
 **Depends on:** Phase 09.2
-**Plans:** 14/17 plans executed
+**Plans:** 15/17 plans executed
 
 Plans:
 - [x] 09.3-01-PLAN.md — Console primitives: PageHeader (titles, breadcrumb), EmptyState, StatusBadge, FormActions, ChoiceCard, CodeBlock, DataTable upgrade (wave 1)
@@ -482,7 +482,7 @@ Plans:
 - [x] 09.3-03-PLAN.md — End-user design primitives (button variants, form controls, B3) and the account layout frame (wave 1)
 - [x] 09.3-04-PLAN.md — Additive admin API: email-delivery status and template preview, negatives, OpenAPI/schema regeneration, useEmailDelivery (wave 1)
 - [x] 09.3-05-PLAN.md — Tour extraction into lib/ux-tour.ts and expectWayBack (wave 1)
-- [ ] 09.3-06-PLAN.md — Console shell: account menu (B1), sticky bar + drawer, route announcer, shell specs (wave 3)
+- [x] 09.3-06-PLAN.md — Console shell: account menu (B1), sticky bar + drawer, route announcer, shell specs (wave 3)
 - [x] 09.3-07-PLAN.md — Applications: minimal create, .env CodeBlock (B5), next steps per kind (B6), app-kind column, empty state (B7) (wave 2)
 - [x] 09.3-08-PLAN.md — Users, roles, sessions, attributes (type picker) on the primitives (wave 2)
 - [x] 09.3-09-PLAN.md — Organizations on the primitives, SSO tab, summary strip (wave 2)
