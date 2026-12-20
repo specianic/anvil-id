@@ -129,6 +129,40 @@ test('password login through the sample RP without JavaScript', async ({ page, b
   await expect(page.locator('#email')).toHaveText(email);
 });
 
+// 09.3-15: the language switcher is a list of GET links: without JavaScript, "Deutsch" shows the
+// same sign-in in German, and the sign-in still continues the app. The passkey "or" divider stays
+// hidden with its JavaScript-only button; after a failed sign-in the password has the focus.
+test('language switcher works without JavaScript and the sign-in continues the app', async ({ page, browser }) => {
+  const creds = await sharedManagementCredential(browser);
+  const email = randomEmail('nojs-lang');
+  const password = randomPassword();
+  await createUser(await adminToken(creds), { email, password, email_verified: true });
+
+  await page.goto(`${rpBase}/login`);
+  await expect(page).toHaveURL((url) => url.href.startsWith(anvilUrl()));
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('#continue-to')).toHaveText('to continue to e2e no-JS sample RP');
+  await expect(page.locator('#login-passkey-or')).toBeHidden();
+  const german = page.locator('#language-de');
+  await expect(german).toHaveText('Deutsch');
+  await expect(german).toHaveAttribute('href', /[?&]request=[0-9a-f-]+&ui_locales=de$/);
+  await german.click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await expect(page.locator('#page-heading')).toHaveText('Anmelden');
+  await expect(page.locator('#continue-to')).toHaveText('weiter zu e2e no-JS sample RP');
+  await expect(page.locator('#language-de')).toHaveAttribute('aria-current', 'true');
+
+  // A failed sign-in keeps German and focuses the password.
+  await login(page, email, randomPassword());
+  await expect(page.locator('[data-message-key="login.invalid_credentials"]')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await expect(page.locator('#password')).toBeFocused();
+
+  await login(page, email, password);
+  await expect(page).toHaveURL(`${rpBase}/me`);
+  await expect(page.locator('#email')).toHaveText(email);
+});
+
 // ---------------------------------------------------------------------------------------------
 // 0.2 flows without JavaScript.
 

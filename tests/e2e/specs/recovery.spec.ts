@@ -1,5 +1,6 @@
 // Password recovery over real SMTP (Mailpit): the reset link sets a new password, the old one stops
-// working with the generic message, and an unknown address gets the same page.
+// working with the generic message, and an unknown address gets the same page. 09.3-15: the reset
+// form states the minimum password length.
 //
 // Env: ANVIL_URL, MAILPIT_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
 
@@ -52,6 +53,9 @@ test('recovery link sets a new password; the old one stops working', async ({ pa
   const link = extractLink(message.Text || message.HTML, '/ui/recovery');
 
   await page.goto(link);
+  await expect(page.locator('form#recovery-reset [data-message-key="password.min_length"]')).toHaveText(
+    /^Use at least \d+ characters\.$/,
+  );
   await page.locator('input[type="password"]').first().fill(newPassword);
   const confirm = page.locator('input[type="password"]').nth(1);
   if ((await confirm.count()) > 0) {

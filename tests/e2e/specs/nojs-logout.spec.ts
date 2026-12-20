@@ -65,10 +65,15 @@ test('logout confirmation without JavaScript', async ({ page }) => {
 
   await page.goto(endSessionUrl(anvilUrl()));
   await expect(page).toHaveURL((url) => url.pathname.endsWith('/ui/logout'));
+  // 09.3-15: the account is named and "Stay signed in" is a secondary action.
+  await expect(page.locator('#page-heading')).toHaveText(`Sign out ${user.email}?`);
+  await expect(page.locator('#logout-cancel')).toHaveText('Stay signed in');
+  await expect(page.locator('#logout-cancel')).toHaveClass(/anvil-button-secondary/);
   await page.locator('#logout-confirm-submit').click();
   await expect(page).toHaveURL((url) => url.pathname.endsWith('/ui/signed-out'));
   await expect(page.locator('#logout-message')).toHaveAttribute('data-message-key', 'logout.signed_out');
   await expect(page.locator('#link-login')).toBeVisible();
+  await expect(page.locator('#sign-out-submit')).toHaveCount(0);
   expect(await userSessions(await adminToken(creds), user.id)).toHaveLength(0);
 
   // Signed out: the account pages send the browser to the sign-in form.

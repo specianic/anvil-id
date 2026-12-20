@@ -4,6 +4,8 @@
 //   German heading and the unchanged German contract sentence, a danger label, and a way forward
 //   (expectWayForward) for page not found, an unknown client, an expired sign-in link and a
 //   cross-site form post (CSRF).
+// - 09.3-15: one heading, the status code as the small error label ("Error 404"), and the way
+//   forward as buttons (the first one primary).
 // - Technical detail is shown only in development mode (the dev banner is the marker).
 // - The tenant root page: signed out it offers sign-in (and "Administration" on the default
 //   tenant), signed in the account link and the sign-out form.
@@ -46,8 +48,11 @@ async function newUser(browser: Browser, prefix: string): Promise<{ email: strin
 async function expectFriendlyError(page: Page, key: string): Promise<void> {
   await expect(page.locator('#error-message')).toHaveAttribute('data-error-key', key);
   await expect(page.locator('#error-label')).toBeVisible();
+  await expect(page.locator('#error-label')).toHaveText(/\b[45]\d\d\b/);
+  await expect(page.locator('h1')).toHaveCount(1);
   await expect(page.locator('#error-explanation')).toBeVisible();
   await expectWayForward(page);
+  await expect(page.locator('main nav a').first()).toHaveClass(/anvil-button-primary/);
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -64,6 +69,7 @@ test('page not found is German for a German browser and offers sign-in', async (
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
     await expect(page.locator('h1')).toHaveText('Diese Seite gibt es nicht');
     await expect(page.locator('#error-message')).toHaveText(DE.notFound);
+    await expect(page.locator('#error-label')).toHaveText('Fehler 404');
     await expectFriendlyError(page, 'not_found');
     await expect(page.locator('#link-login')).toBeVisible();
     await expectNoA11yViolations(page);

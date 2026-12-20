@@ -1,6 +1,8 @@
 // Hosted login page: a wrong password gets the generic message, and the page loads nothing from
 // any host other than AnvilID itself. The first field has the initial focus, an empty submit
 // asks for the address, and with email sign-in on there is one address field (plan 07.1-13).
+// 09.3-15: after a failed sign-in the error is above the fields and the password has the focus;
+// a sign-in for an app says "to continue to <app>"; the signed-in page names the account.
 //
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
 
@@ -8,6 +10,7 @@ import { expect, test } from '@playwright/test';
 import {
   adminToken,
   anvilUrl,
+  createClient,
   createUser,
   login,
   randomEmail,
@@ -48,6 +51,12 @@ test('wrong password shows the generic message and the page makes no external re
   // Post/Redirect/Get: the error page is a GET of the flow, with the identifier kept.
   await expect(page).toHaveURL(/\/ui\/login\?flow=/);
   await expect(page.locator('#identifier')).toHaveValue(email);
+  // The error sits above the fields and the password field has the focus (no JavaScript needed:
+  // autofocus).
+  await expect(page.locator('#password')).toBeFocused();
+  const errorBox = await page.locator('#login .anvil-form-error').boundingBox();
+  const fieldBox = await page.locator('#identifier').boundingBox();
+  expect(errorBox && fieldBox && errorBox.y + errorBox.height <= fieldBox.y, 'error above the fields').toBe(true);
   const wrongText = (await wrongPassword.textContent())?.trim();
 
   // An unknown account gets the identical message.
@@ -62,8 +71,44 @@ test('wrong password shows the generic message and the page makes no external re
   // The right password signs in.
   await login(page, email, password);
   await expect(page.locator('#message-body')).toHaveAttribute('data-message-key', 'login.signed_in');
+  // The signed-in page says who and where, and leads to the account first.
+  await expect(page.locator('#page-heading')).toHaveText("You're signed in");
+  await expect(page.locator('#message-body')).toHaveText(`Signed in as ${email} at Default.`);
+  await expect(page.locator('#link-account')).toHaveText('Manage your account');
+  await expect(page.locator('#link-account')).toHaveAttribute('href', /\/ui\/account\/$/);
+  await expect(page.locator('#sign-out-submit')).toHaveClass(/anvil-button-secondary/);
 
   expect(foreign, 'requests to hosts other than AnvilID').toEqual([]);
+});
+
+test('a sign-in for an app says "to continue to" that app', async ({ page }) => {
+  const token = await adminToken(creds);
+  const redirectUri = 'http://localhost:9/cb';
+  const client = await createClient(token, {
+    name: 'Continue Demo',
+    client_type: 'public',
+    application_type: 'web',
+    auth_method: 'none',
+    redirect_uris: [redirectUri],
+    grant_types: ['authorization_code'],
+    scopes: ['openid'],
+  });
+  const url = new URL(`${anvilUrl()}/authorize`);
+  url.search = new URLSearchParams({
+    client_id: client.client_id,
+    response_type: 'code',
+    scope: 'openid',
+    redirect_uri: redirectUri,
+    state: 'continue-to',
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+  }).toString();
+  await page.goto(url.href);
+  await expect(page.locator('form#login')).toBeVisible();
+  await expect(page.locator('#continue-to')).toHaveText('to continue to Continue Demo');
+  // Without an app there is nothing to name.
+  await page.goto(`${anvilUrl()}/ui/login`);
+  await expect(page.locator('#continue-to')).toHaveCount(0);
 });
 
 test('sign-in page: initial focus, empty submit asks for the address, one email field', async ({

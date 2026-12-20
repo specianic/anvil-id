@@ -116,6 +116,11 @@ test('logout without a hint asks for confirmation, then shows the signed-out pag
   await expect(page.locator('form#logout-confirm-form')).toBeVisible();
   await expect(page.locator('#logout-confirm-submit')).toHaveText('Sign out');
   await expect(page.locator('#logout-cancel')).toBeVisible();
+  // 09.3-15: the heading names the account; "Stay signed in" is the secondary action.
+  await expect(page.locator('#page-heading')).toHaveText(`Sign out ${user.email}?`);
+  await expect(page.locator('#logout-confirm-submit')).toHaveClass(/anvil-button-primary/);
+  await expect(page.locator('#logout-cancel')).toHaveText('Stay signed in');
+  await expect(page.locator('#logout-cancel')).toHaveClass(/anvil-button-secondary/);
   await expectNoA11yViolations(page);
   expect(await userSessions(await adminToken(creds), user.id)).toHaveLength(1);
 

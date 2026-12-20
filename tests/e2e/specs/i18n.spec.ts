@@ -8,6 +8,8 @@
 // - German layouts hold at 320 CSS px (no horizontal scrolling) on login, consent and account pages,
 //   and the German login page passes axe (valid lang attribute).
 // - Discovery advertises de in ui_locales_supported.
+// - 09.3-15: the language switcher before sign-in lists each language by its own name; its links
+//   carry ui_locales and the validated request only, and switching keeps the authorization going.
 //
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
 
@@ -90,7 +92,9 @@ async function expectGermanSecurityPage(page: Page): Promise<void> {
   await expect(page.locator('#page-heading')).toHaveText('Sicherheit');
   await expect(page.locator('#account-nav-security')).toHaveText('Sicherheit');
   await expect(page.locator('#account-nav-sessions')).toHaveText('Sitzungen');
-  await expect(page.locator('#account-nav-linked')).toHaveText('Verknüpfte Konten');
+  // 09.3-13: "Linked accounts" only shows when the tenant has upstream connections; the overview
+  // entry is always first.
+  await expect(page.locator('#account-nav-overview')).toHaveText('Übersicht');
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -152,6 +156,36 @@ test('Accept-Language de-DE renders German without ui_locales', async ({ browser
   } finally {
     await context.close();
   }
+});
+
+test('the language switcher links carry ui_locales and keep the request', async ({ page, browser }) => {
+  const user = await newUser(browser, 'i18n-switch');
+  await page.goto(authorizeUrl());
+  await expectEnglishLogin(page);
+  const switcher = page.locator('#language-switcher');
+  await expect(switcher).toHaveAttribute('aria-label', 'Language');
+  await expect(switcher.locator('a')).toHaveText(['Deutsch', 'English']);
+  await expect(page.locator('#language-en')).toHaveAttribute('aria-current', 'true');
+  for (const tag of ['de', 'en']) {
+    const href = new URL((await page.locator(`#language-${tag}`).getAttribute('href')) ?? '', anvilUrl());
+    expect(href.searchParams.get('ui_locales')).toBe(tag);
+    expect(href.searchParams.get('request')).toMatch(/^[0-9a-f-]{36}$/);
+    expect([...href.searchParams.keys()].sort()).toEqual(['flow', 'request', 'ui_locales']);
+  }
+  await page.locator('#language-de').click();
+  await expectGermanLogin(page);
+  await expect(page.locator('#continue-to')).toHaveText('weiter zu e2e i18n client');
+  await test.step('axe on the page with the switcher', async () => {
+    await expectNoA11yViolations(page);
+  });
+  // A failed sign-in stays German (the form actions carry ui_locales), and the authorization goes
+  // on: the consent page follows. (Consent negotiates from the request and the browser, not from
+  // the switcher: the switcher is for the pages before sign-in.)
+  await login(page, user.email, randomPassword());
+  await expect(page.locator('[data-message-key="login.invalid_credentials"]')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await login(page, user.email, user.password);
+  await expect(page.locator('form#consent-form')).toBeVisible();
 });
 
 test('an unknown ui_locales tag falls through to English', async ({ page }) => {
