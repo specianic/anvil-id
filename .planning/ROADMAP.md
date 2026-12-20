@@ -474,7 +474,7 @@ Plans:
 5. No-JS end-user flows, existing e2e and conformance keep passing; a re-run of the tour and a fresh critical review record before/after.
 **Requirements**: UI-09, UI-10, UI-11, UI-12, UI-13, UI-14
 **Depends on:** Phase 09.2
-**Plans:** 16/17 plans executed
+**Plans:** 16/21 plans executed
 
 Plans:
 - [x] 09.3-01-PLAN.md — Console primitives: PageHeader (titles, breadcrumb), EmptyState, StatusBadge, FormActions, ChoiceCard, CodeBlock, DataTable upgrade (wave 1)
@@ -494,6 +494,10 @@ Plans:
 - [x] 09.3-15-PLAN.md — Signed-in page (B4), failed sign-in, error/logout pages, registration order, monogram, system label, language switcher (wave 3)
 - [x] 09.3-16-PLAN.md — ux-gate.spec.ts in the default suite, cross-plan leftovers, full suite green (wave 4)
 - [ ] 09.3-17-PLAN.md — Phase gate: docs labels, 1.3.0, CHANGELOG/UPGRADING, tour re-run + AFTER review, owner push/tag checkpoint (wave 5)
+- [ ] 09.3-18-PLAN.md — Gap closure, end-user: one action row (N1), phone account nav keeps the current section visible without JS (N2), plain error page (N3), one security method row (N4), console-admin 2-step warning (N5), end-user minors (wave 1)
+- [ ] 09.3-19-PLAN.md — Gap closure, console primitives: shared controls (N8), one empty-state rule (N9), table truncation + clip gate check (N10), mobile column roles (N11), tenant in phone bar (N13), header actions (N14), link/create-wording/list minors (wave 1)
+- [ ] 09.3-20-PLAN.md — Gap closure, console pages: email preview sizing (N6), attribute label (N7), Getting started count (N12), plain labels, webhook DangerZone, client header and ID (wave 1)
+- [ ] 09.3-21-PLAN.md — Gap closure gate: account nav gate check, handoffs, `just ci` + full e2e, tour re-run (sticky-bar gap), CHANGELOG/UPGRADING, stop for re-review and owner checkpoint (wave 2)
 
 ## Progress
 
@@ -514,7 +518,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
 | 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
 | 9.2 Operator UX (1.2.0) | 8/8 | Complete (v1.2.0) | 2026-12-19 |
-| 9.3 UI/UX overhaul (1.3.0) | 0/17 | Planned | - |
+| 9.3 UI/UX overhaul (1.3.0) | 16/21 | In progress (gap closure 18-21 after the 2026-12-20 re-review; 17 checkpoint pending) | - |
 
 ---
 *Roadmap created: 2026-11-25*
