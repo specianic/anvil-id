@@ -5,6 +5,13 @@ AnvilID migrates its database automatically when `anvilid serve` starts (turn th
 database and the key-encryption key (KEK) before every upgrade; a downgrade means restoring that
 backup.
 
+**Upgrading to 1.3.0:**
+
+- From **1.2.0**: see [1.2.0 to 1.3.0](#120-to-130). There is no migration. The console and the
+  end-user pages are reworded and rearranged; the admin API gains two additive operations.
+- From **1.1.1** or older: also read the sections for 1.2.0 and earlier below. You can start 1.3.0
+  directly; it applies every older migration.
+
 **Upgrading to 1.2.0:**
 
 - From **1.1.1**: see [1.1.1 to 1.2.0](#111-to-120). There is no migration. One behaviour change:
@@ -197,9 +204,9 @@ logout endpoints are internal, add their addresses to `outbound_allow_cidrs`, an
 
 - Register `post_logout_redirect_uris` on clients that use RP-initiated logout, and a
   `backchannel_logout_uri` on clients that want back-channel logout.
-- Add upstream connections (console: **Connections**). Register the redirect URI shown on the
+- Add upstream connections (console: **Social & enterprise login**). Register the redirect URI shown on the
   connection page at the provider, then set the secret. Secrets are write-only.
-- Choose the MFA policy and email sign-in options (console: **Login settings**) and, per client,
+- Choose the MFA policy and email sign-in options (console: **Sign-in & sign-up**) and, per client,
   an MFA policy override and `allowed_resources`.
 - Brand the login pages (console: **Branding**), per tenant or per client.
 - Back-channel logout runs on every node; no extra process or setting is needed.
@@ -792,7 +799,7 @@ by the same code as UserInfo. UserInfo is unchanged. See
 default.
 
 - **Off by default and admin-only.** It can be set through the admin API (new optional boolean
-  member on the client resource), the console (the app's settings, Advanced, Tokens) and the tenant
+  member on the client resource), the console (the app's settings, Advanced settings, Tokens) and the tenant
   configuration document. Dynamic client registration (RFC 7591, RFC 7592) and Client ID Metadata
   Documents ignore the member, and the admin API refuses `true` for such clients with `422`.
 - **Tenant YAML is desired state.** `anvilid tenant apply` (and the seed) treats a client without
@@ -890,3 +897,123 @@ the repository's test scripts, not the server.
   `structure` instead of `status_not_success`.
 - The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
   [Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.2.0.
+
+## 1.2.0 to 1.3.0
+
+1.3.0 reworks the admin console and the end-user pages (sign-in, registration, account area). The
+console uses task language, shared page and form building blocks, guided flows for applications,
+email and webhooks, and a phone layout. The account area gains an overview page. Nothing in the
+database changes and every public API stays compatible. Back up the database and the KEK first, as
+for every upgrade.
+
+### Database
+
+No migration on either backend. SQLite `0012_release_1_1_1.sql` and Postgres
+`0010_release_1_1_1.sql` remain the newest, so a 1.2.0 database is already at the 1.3.0 schema. A
+rolling upgrade from 1.2.0 is possible because the schema does not change.
+
+### Console wording and navigation
+
+The console navigation is grouped by task. Console URLs are unchanged, except that tenant deletion
+moved to a new page (see below). Renamed pages and controls:
+
+| 1.2.0 | 1.3.0 |
+|---|---|
+| Clients | Applications |
+| New client, Create client | Create application |
+| Connections | Social & enterprise login |
+| Login settings | Sign-in & sign-up (system tenant: Admin sign-in) |
+| Password hash profiles | Password import |
+| Dynamic client registration | App registration |
+| Configuration page: Export, Plan and apply | Configuration: Download the configuration, Apply a configuration file |
+| Users (system tenant) | Administrators |
+| Navigation groups Applications, Users and access, Branding and email, Security, Advanced | Applications, Authentication, Users (system tenant: Administration), Branding & email, Security, Developer, Tenant |
+| Application settings: Advanced | Customize settings (create) / Advanced settings (edit), with the sections Tokens, Sign-out notifications, Authorization requests and client kind |
+| Back-channel logout (section) | Sign-out notifications |
+| Organization tab Connections | SSO |
+| "Login settings saved." | "Sign-in settings saved." |
+
+Protocol terms (client ID, client secret, PKCE, PAR, `client_credentials`) stay in the help text
+next to the new labels. The admin API, the tenant configuration document and the CLI keep their
+names (`clients`, `connections`, and so on); only the console wording changed. Scripts that drive
+the console by its visible text need the new labels.
+
+- **Tenant deletion** moved from the Login settings page to the new **Tenant settings** page
+  (`/console/t/{slug}/tenant`). The `system` and `default` tenants still cannot be deleted; the page
+  says so.
+- **Account menu:** the administrator's email in the console header opens a menu with "Your
+  account" and "Security" (the administrator's own account pages in the system tenant) and "Sign
+  out".
+- **Email:** the Email page states where mail goes (own SMTP server, installation server, or not
+  configured), and a template page shows a live preview. The preview runs in a sandboxed frame under
+  the console's Content Security Policy, so inline `style=` attributes in an override are not
+  applied there and the browser logs a CSP message for each; the sent email is not affected (see
+  the [theme README](https://github.com/specianic/anvil-id/blob/main/themes/default/README.md#email-templates)).
+
+### Admin API: two additive operations
+
+- `GET /api/admin/v1/tenants/{slug}/email-delivery`: which SMTP server delivers the tenant's email
+  (`tenant`, `installation` or `none`). Always `200` for a known tenant, including when nothing is
+  configured. Scopes `admin:settings:read` (or `admin:read`, or the write scopes).
+- `POST /api/admin/v1/tenants/{slug}/email-templates/{kind}/preview`: renders a submitted template
+  with the sample values of the save check. It runs the same checks as saving (`422` with field and
+  line) and stores and sends nothing. Same scopes.
+
+`GET …/smtp` is unchanged and still answers `404` when the tenant has no SMTP settings of its own.
+The OpenAPI document lists both new operations. Additions are compatible under the
+[compatibility policy](COMPATIBILITY.md).
+
+### Account area
+
+- **New landing page `/ui/account/`** (path form `/t/{slug}/ui/account/`): an overview with the
+  name, the email and whether it is verified, the 2-step verification status, the number of active
+  sessions and a link to each section. `/ui/account` (without the slash) answers `303` to it.
+  Signed-out visitors go to sign-in and return to the overview.
+- **`return_to` allowlist:** `/ui/account/` joins the account paths accepted as `return_to`. The
+  match is exact; near misses (`/ui/account`, extra slashes, queries, fragments, encoded dots,
+  absolute URLs) are still refused.
+- The account link on the signed-in, root and message pages, and an accepted invitation, now lead
+  to the overview instead of the profile page.
+- **Account navigation:** the first entry is the new `account-nav-overview`, followed by profile,
+  email, password, security, sessions, apps, linked, attributes, in three labelled groups.
+  `account-nav-linked` is shown only when the tenant has at least one upstream connection (or on
+  the Linked accounts page itself). System-tenant users get `link-console` ("Back to console") in
+  the account header. Theme overrides and tests that select account ids should check the
+  [theme README](https://github.com/specianic/anvil-id/blob/main/themes/default/README.md) selector
+  contract, which lists every new id and class.
+- **Theme overrides:** the account pages fill new `base.html` blocks for their layout and still
+  fill `content`, so an older `base.html` override keeps rendering the account pages inside its
+  card.
+- Session times read as relative times ("5 minutes ago"), with the UTC time next to them; the
+  current session is marked "This device".
+
+### Sign-in pages
+
+- **Registration field order** is now name, email, password (1.2.0: email, name, password). The
+  form's shape is unchanged: the same fields with the same names, kinds and messages. Headless
+  clients (`/api/flows/v1`) must select fields by `name`, not by position; see
+  [Headless flows](HEADLESS.md).
+- **New info message `password.min_length`** (with `args.min`, the tenant's minimum password length)
+  on the new-password field of registration and password reset. New message keys are additive under
+  the headless versioning rules; clients render or ignore keys they do not know.
+- **Error pages** show the label "Error {status}" (for example "Error 404") above one heading, and
+  button-styled ways forward.
+- The sign-in card shows the tenant's initial when it has no logo, "to continue to <app>" during an
+  authorization request, and a language switcher that works without JavaScript. The system
+  tenant's pages, while it keeps its default name "System", read "AnvilID console".
+
+### Known limitations and deferrals in 1.3.0
+
+- Footer privacy and terms links are not shown: there is no tenant or client setting that holds
+  them yet.
+- A language chosen with the sign-in page's switcher is not carried to the consent page; that needs
+  `ui_locales` passed through the authorization continuation.
+- The console's users list has no prefix search, total count or status filter: each needs a new
+  storage query on both backends.
+- There is no "Test sign-in" button for an application: it would need a new protocol surface.
+- The SMTP test send uses the stored settings only; testing unsaved form values needs a new
+  operation.
+- The admin API, configuration and CLI keep the name "clients"; renaming them to "applications"
+  would be a breaking change.
+- The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
+  [Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.3.0.

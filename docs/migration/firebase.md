@@ -44,7 +44,7 @@ Treat `users.json` as a secret and delete it after the migration.
 
 ## 3. Create a hash profile in AnvilID
 
-The project parameters go into a tenant **hash profile** (console: **Password hash profiles**, or
+The project parameters go into a tenant **hash profile** (console: **Password import**, or
 the management API):
 
 ```sh

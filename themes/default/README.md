@@ -656,6 +656,14 @@ default templates use every key, and overrides are checked like the other kinds.
 `expires_in` is human-readable text such as `1 hour`; `expires_minutes` is a number. No email
 reveals whether any other account exists. Emails are not translated in 0.3.
 
+Since 1.3.0 the console previews an override as you edit it (`POST …/email-templates/{kind}/preview`
+renders it with the save check's sample values; nothing is stored or sent). The HTML preview is a
+sandboxed `srcdoc` frame, which inherits the console's Content Security Policy (`style-src 'self'`):
+inline `style=` attributes and `<style>` blocks in an override are not applied in the preview, and
+the browser logs a CSP message in its developer console for each. The email that is sent is not
+affected. Presentational HTML attributes (`bgcolor`, `<font color>`) do apply in the
+preview. The default templates use no inline styles and preview without CSP messages.
+
 ## Overriding the theme
 
 Most branding needs no theme directory: since 0.3 the console (**Branding**) and the management API

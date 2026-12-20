@@ -8,6 +8,77 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-20
+
+UI/UX overhaul of the admin console and the end-user pages, driven by a recorded UX audit. No
+migration, and every public API stays compatible; the admin API gains two additive operations.
+The registration form's field order changed (headless clients select fields by name). See
+[docs/UPGRADING.md](docs/UPGRADING.md#120-to-130).
+
+### Added
+
+- **Account overview** at `/ui/account/`, the new landing of the account area: name, email and
+  verification, 2-step verification status, active session count and a link to each section.
+  `/ui/account` answers `303` to it, and `/ui/account/` joins the exact-match `return_to`
+  allowlist (near misses are refused, with tests).
+- **Admin API:** `GET …/tenants/{slug}/email-delivery` (which SMTP server delivers the tenant's
+  email: `tenant`, `installation` or `none`; always `200`) and
+  `POST …/tenants/{slug}/email-templates/{kind}/preview` (renders a submitted template with the
+  save check's sample values; `422` with field and line; stores and sends nothing). OpenAPI updated.
+- **Console:** an account menu in the header; a phone layout with a navigation drawer; a Tenant
+  settings page; guided application creation (app type, name, home page, redirect URIs, then one
+  `.env` block and next steps per app kind); a live, sandboxed email template preview with variable
+  insertion; the Email page states where mail goes; webhook events picked by group and a test
+  delivery on the "Endpoint created" step; an "On this page" index on Sign-in & sign-up; a guided
+  new-connection page; a brand colour contrast warning in the branding editor.
+- **End-user pages:** button variants (primary, secondary, ghost, danger, link) and form building
+  blocks in the default theme; the tenant initial when there is no logo; "to continue to <app>"
+  during an authorization request; a language switcher that works without JavaScript; relative
+  session times and a "This device" marker; "Back to console" in the account header for
+  system-tenant users; a 2-step verification status line and method rows on the security page.
+- **Info message `password.min_length`** (`args.min`) on the new-password field of registration and
+  password reset, in the HTML pages and the headless API.
+- **UX gate in the default e2e suite:** axe at 1440 and 390 px, no horizontal overflow at 390 px,
+  no console errors on healthy pages, unique page titles and a way back on every account page.
+
+### Changed
+
+- **Console wording:** task language and grouped navigation. Clients is Applications, Connections is
+  Social & enterprise login, Login settings is Sign-in & sign-up (system tenant: Admin sign-in),
+  Password hash profiles is Password import, Dynamic client registration is App registration, and
+  the system tenant's Users is Administrators. Protocol terms stay in the help text. The admin API,
+  configuration and CLI names are unchanged. Full table in UPGRADING.
+- **Tenant deletion** moved from the Login settings page to Tenant settings.
+- **Registration field order** is name, email, password (was email, name, password). Fields, names
+  and kinds are unchanged; headless clients must select fields by `name`
+  ([docs/HEADLESS.md](docs/HEADLESS.md)).
+- **Account navigation** starts with Overview, sits in three labelled groups, and shows Linked
+  accounts only when the tenant has upstream connections. The signed-in, root and message pages and
+  an accepted invitation lead to the overview.
+- **Error pages** show one heading, the label "Error {status}" and button-styled ways forward. The
+  logout confirmation names the account.
+- Console pages share one page header (breadcrumb, title, description, actions), data table, empty
+  state, status badge, form actions and code block implementation.
+
+### Fixed
+
+- Checkboxes and radios in the end-user theme no longer stretch to the field width.
+- No horizontal overflow at 390 px on the console and account pages covered by the gate.
+- The sticky phone bar no longer covers a focused element (`scroll-padding-top`).
+- Code blocks in the console have one focusable scroll region instead of two nested ones.
+- The console no longer probes `GET …/smtp` (and logs a `404`) to find out whether email is
+  configured.
+
+### Known limitations
+
+- Footer privacy and terms links are not shown (no setting holds them yet).
+- A language chosen on the sign-in page is not carried to the consent page.
+- The users list has no prefix search, total count or status filter; there is no "Test sign-in"
+  button; the SMTP test send uses the stored settings only.
+- In the email template preview, inline `style=` in an override is not applied and logs a CSP
+  message (the preview frame inherits the console's `style-src 'self'`); the sent email is not
+  affected.
+
 ## [1.2.0] - 2026-12-19
 
 Operator UX: admin API clients are managed in the console, and SAML connections can pass the email
@@ -236,7 +307,8 @@ milestones and the 1.0 feature set.
 - Password sign-in, registration, email verification and recovery; setup page for the first
   administrator; management API.
 
-[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/specianic/anvil-id/releases/tag/v1.3.0
 [1.2.0]: https://github.com/specianic/anvil-id/releases/tag/v1.2.0
 [1.1.1]: https://github.com/specianic/anvil-id/releases/tag/v1.1.1
 [1.1.0]: https://github.com/specianic/anvil-id/releases/tag/v1.1.0

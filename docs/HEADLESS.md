@@ -71,6 +71,12 @@ Fields carry `label_key` and messages carry `key` plus `args`. A field's `value`
 is never present for `password` fields. Hidden fields (for example `factor_token` on the
 second-factor, enrolment and email-code steps) must be submitted back unchanged.
 
+Find fields by `name`, never by their position in `fields`: the order is a presentation hint and
+may change in a minor release. Since 1.3.0 the `registration` form lists `name`, `email`,
+`password` (before: `email`, `name`, `password`). A new-password field (registration and
+`recovery-reset`) carries the info message `password.min_length` with `args.min`, the tenant's
+minimum password length.
+
 ### Submitting
 
 ```json

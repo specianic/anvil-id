@@ -26,12 +26,12 @@ Rules for the run:
       public providers; a corporate egress proxy is not supported, proxy variables are ignored).
 - [ ] SMTP is configured, so new accounts and email changes can be checked.
 - [ ] A test tenant exists with open registration, `require_verified_email` off, MFA policy
-      `optional` and auto-link on (console: **Login settings**).
+      `optional` and auto-link on (console: **Sign-in & sign-up**).
 - [ ] A downstream test client signs in through the tenant, for example `examples/node-rp`, so the
       ID token can be inspected (expected `amr` for an upstream sign-in: `["fed"]`).
 - [ ] A local account `alice@…` exists with a password and a verified email that is also the email
       of one provider test account (used for the linking checks).
-- [ ] The console audit page (**Audit**) is open in a second tab.
+- [ ] The console audit page (**Audit log**) is open in a second tab.
 
 For every connection, the redirect URI to register at the provider is shown on the connection page
 in the console. Its form is:
@@ -40,7 +40,7 @@ in the console. Its form is:
 https://id.example.com/ui/login/upstream/{connection-slug}/callback
 ```
 
-Create each connection in the console (**Connections → New**), copy the redirect URI from its page,
+Create each connection in the console (**Social & enterprise login → New connection**), copy the redirect URI from its page,
 register it at the provider exactly (scheme, host, path, no trailing slash), then set the secret.
 
 ## 1. Google

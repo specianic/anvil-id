@@ -20,7 +20,7 @@ with the issuer and let it read the endpoints from discovery rather than hard-co
 
 ## 2. Register the client
 
-In the admin console (**Clients**, then **New client**) or through the management API, create a
+In the admin console (**Applications**, then **Create application**) or through the management API, create a
 confidential web client:
 
 ```sh
