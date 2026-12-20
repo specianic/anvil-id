@@ -4,11 +4,13 @@ import { Ban, CircleCheck, KeyRound, MailCheck, Pencil, ShieldOff } from "lucide
 import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { ApiError, type UserView, api, unwrap } from "@/api/client";
 import { useAuth } from "@/auth/AuthProvider";
-import { SYSTEM_TENANT, useTenant } from "@/lib/tenant";
+import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
 import type { components } from "@/api/schema";
 import { ADMINISTRATOR_ROLE } from "@/components/AddAdministrator";
 import { DangerZone } from "@/components/DangerZone";
-import { UserForm, type UserFormValues, NEW_USER, NoSmtpWarning, useSmtpAvailable } from "@/components/UserForm";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge } from "@/components/StatusBadge";
+import { UserForm, type UserFormValues, NEW_USER, NoSmtpWarning, useSmtpAvailable, userName } from "@/components/UserForm";
 import {
   type AttributeDefinition,
   AttributeValueInput,
@@ -22,7 +24,6 @@ import { ConfirmDialog, Modal } from "@/components/ConfirmDialog";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { type RoleDto, RoleProblem } from "@/components/RoleForm";
 import { type FieldErrors, SelectField, StatusMessage } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -47,17 +48,47 @@ function validateSearch(search: Record<string, unknown>): { tab?: TabId } {
   return tab && tab !== "overview" ? { tab } : {};
 }
 
+/** One label/value row; stacks label over value on a phone, side by side from `sm`. */
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-3 gap-4 py-2">
+    <div className="grid gap-1 py-2 sm:grid-cols-3 sm:gap-4">
       <dt className="text-muted-foreground text-sm">{label}</dt>
-      <dd className="col-span-2 text-sm break-all">{children}</dd>
+      <dd className="min-w-0 text-sm break-words sm:col-span-2">{children}</dd>
     </div>
   );
 }
 
+/** Labels of the OIDC standard claims (OpenID Connect Core 5.1). */
+const CLAIM_LABELS: Record<string, string> = {
+  name: "Name",
+  given_name: "Given name",
+  family_name: "Family name",
+  middle_name: "Middle name",
+  nickname: "Nickname",
+  preferred_username: "Preferred username",
+  profile: "Profile URL",
+  picture: "Picture URL",
+  website: "Website",
+  gender: "Gender",
+  birthdate: "Birth date",
+  zoneinfo: "Time zone",
+  locale: "Locale",
+  phone_number: "Phone number",
+  phone_number_verified: "Phone number verified",
+  address: "Address",
+};
+
+/** "given_name" -> "Given name"; unknown claims get the same treatment. */
+export function claimLabel(name: string): string {
+  const known = CLAIM_LABELS[name];
+  if (known) return known;
+  const words = name.replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+}
+
 function claimValue(value: unknown): string {
   if (typeof value === "string") return value;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
   return JSON.stringify(value);
 }
 
@@ -73,13 +104,19 @@ function UserDetails({ user }: { user: UserView }) {
         <CardContent>
           <dl className="divide-y">
             <Field label="ID">
-              <code>{user.id}</code>
+              <code className="break-all">{user.id}</code>
             </Field>
-            <Field label="Email">{user.email}</Field>
+            <Field label="Email">
+              <span className="break-all">{user.email}</span>
+            </Field>
             <Field label="Email verified">{user.email_verified ? "Yes" : "No"}</Field>
             <Field label="Username">{user.username ?? "—"}</Field>
             <Field label="Status">
-              <Badge variant={user.status === "blocked" ? "destructive" : "secondary"}>{user.status}</Badge>
+              {user.status === "blocked" ? (
+                <StatusBadge tone="danger">Blocked</StatusBadge>
+              ) : (
+                <StatusBadge tone="success">Active</StatusBadge>
+              )}
             </Field>
             <Field label="Created">{formatDateTime(user.created_at)}</Field>
             <Field label="Updated">{formatDateTime(user.updated_at)}</Field>
@@ -97,7 +134,7 @@ function UserDetails({ user }: { user: UserView }) {
           ) : (
             <dl className="divide-y">
               {claims.map(([name, value]) => (
-                <Field key={name} label={name}>
+                <Field key={name} label={claimLabel(name)}>
                   {claimValue(value)}
                 </Field>
               ))}
@@ -109,38 +146,16 @@ function UserDetails({ user }: { user: UserView }) {
   );
 }
 
-type Confirm = "block" | "mfa" | null;
-
-/** Summary of removed second factors, e.g. "an authenticator app and 2 passkeys". */
-function removedSummary(removed: CredentialView[]): string {
-  const totp = removed.filter((c) => c.kind === "totp").length;
-  const passkeys = removed.filter((c) => c.kind === "webauthn").length;
-  const parts = [
-    totp ? (totp === 1 ? "the authenticator app (with its recovery codes)" : `${totp} authenticator apps`) : "",
-    passkeys ? (passkeys === 1 ? "1 passkey" : `${passkeys} passkeys`) : "",
-  ].filter(Boolean);
-  return parts.join(" and ");
-}
-
 /**
- * Account actions of the user page (C-H1): edit email/username, mark the email verified,
- * block/unblock, send a password reset, reset MFA and delete. Each goes through the existing admin
- * API and shows the server's refusal (e.g. the last-administrator guard) inline.
+ * Edit and Block/Unblock are the user page's header actions; the account card holds the rest. One
+ * PATCH mutation and one status line serve both, so they live with the loaded page.
  */
-function UserAccountActions({ user }: { user: UserView }) {
+function useAccountUpdate(user: UserView) {
   const tenant = useTenant();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const smtpAvailable = useSmtpAvailable(tenant);
   const [editing, setEditing] = useState(false);
-  const [confirm, setConfirm] = useState<Confirm>(null);
+  const [confirmBlock, setConfirmBlock] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-  const userKey = ["user", tenant, user.id];
-
-  const afterChange = async (saved?: UserView) => {
-    if (saved) queryClient.setQueryData(userKey, saved);
-    await queryClient.invalidateQueries({ queryKey: ["users", tenant] });
-  };
 
   const update = useMutation({
     mutationFn: async (args: { body: components["schemas"]["UpdateUser"]; message: string }) => {
@@ -155,9 +170,10 @@ function UserAccountActions({ user }: { user: UserView }) {
     onMutate: () => setStatus(null),
     onSuccess: async ({ saved, message }) => {
       setEditing(false);
-      setConfirm(null);
+      setConfirmBlock(false);
       setStatus(message);
-      await afterChange(saved);
+      queryClient.setQueryData(["user", tenant, user.id], saved);
+      await queryClient.invalidateQueries({ queryKey: ["users", tenant] });
     },
   });
 
@@ -175,6 +191,110 @@ function UserAccountActions({ user }: { user: UserView }) {
     }
     update.mutate({ body, message: "Account saved." });
   };
+
+  return { update, edit, editing, setEditing, confirmBlock, setConfirmBlock, status, setStatus };
+}
+
+type AccountUpdate = ReturnType<typeof useAccountUpdate>;
+
+/** Header actions: Edit and Block (or Unblock). */
+function UserHeaderActions({ user, account }: { user: UserView; account: AccountUpdate }) {
+  const { update } = account;
+  return (
+    <>
+      <Button size="sm" onClick={() => account.setEditing(true)} data-testid="user-edit">
+        <Pencil aria-hidden="true" />
+        Edit
+      </Button>
+      {user.status === "blocked" ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={update.isPending}
+          onClick={() => update.mutate({ body: { status: "active" }, message: "User unblocked. They can sign in again." })}
+          data-testid="user-unblock"
+        >
+          <CircleCheck aria-hidden="true" />
+          Unblock
+        </Button>
+      ) : (
+        <Button variant="outline" size="sm" onClick={() => account.setConfirmBlock(true)} data-testid="user-block">
+          <Ban aria-hidden="true" />
+          Block
+        </Button>
+      )}
+    </>
+  );
+}
+
+/** The edit dialog and the block confirmation opened from the header. */
+function UserHeaderDialogs({ user, account }: { user: UserView; account: AccountUpdate }) {
+  const { update } = account;
+  const closeEdit = () => {
+    account.setEditing(false);
+    update.reset();
+  };
+  return (
+    <>
+      <Modal open={account.editing} onClose={closeEdit} title="Edit account">
+        <UserForm
+          mode="edit"
+          initial={{ ...NEW_USER, email: user.email, username: user.username ?? "" }}
+          pending={update.isPending}
+          error={account.editing ? update.error : null}
+          onSubmit={account.edit}
+        />
+        <div className="flex justify-end">
+          <Button type="button" variant="outline" onClick={closeEdit} disabled={update.isPending}>
+            Cancel
+          </Button>
+        </div>
+      </Modal>
+      <ConfirmDialog
+        open={account.confirmBlock}
+        title="Block this user?"
+        description={
+          <p>
+            {user.email} can no longer sign in or get new tokens until you unblock the account. Nothing else changes.
+          </p>
+        }
+        confirmLabel="Block user"
+        onConfirm={() => update.mutate({ body: { status: "blocked" }, message: "User blocked. They can no longer sign in." })}
+        onCancel={() => {
+          update.reset();
+          account.setConfirmBlock(false);
+        }}
+        pending={update.isPending}
+        error={account.confirmBlock ? update.error : null}
+      />
+    </>
+  );
+}
+
+/** Summary of removed second factors, e.g. "an authenticator app and 2 passkeys". */
+function removedSummary(removed: CredentialView[]): string {
+  const totp = removed.filter((c) => c.kind === "totp").length;
+  const passkeys = removed.filter((c) => c.kind === "webauthn").length;
+  const parts = [
+    totp ? (totp === 1 ? "the authenticator app (with its recovery codes)" : `${totp} authenticator apps`) : "",
+    passkeys ? (passkeys === 1 ? "1 passkey" : `${passkeys} passkeys`) : "",
+  ].filter(Boolean);
+  return parts.join(" and ");
+}
+
+/**
+ * Account actions of the user page (C-H1): edit email/username, mark the email verified,
+ * block/unblock, send a password reset, reset MFA and delete. Each goes through the existing admin
+ * API and shows the server's refusal (e.g. the last-administrator guard) inline.
+ */
+function UserAccountActions({ user, account }: { user: UserView; account: AccountUpdate }) {
+  const tenant = useTenant();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const smtpAvailable = useSmtpAvailable(tenant);
+  const [confirmMfa, setConfirmMfa] = useState(false);
+  const { update, setStatus } = account;
+  const userKey = ["user", tenant, user.id];
 
   const recovery = useMutation({
     mutationFn: async () => {
@@ -209,7 +329,7 @@ function UserAccountActions({ user }: { user: UserView }) {
     },
     onMutate: () => setStatus(null),
     onSuccess: (removed) => {
-      setConfirm(null);
+      setConfirmMfa(false);
       setStatus(
         removed.length === 0
           ? "The user has no authenticator app or passkey; nothing was removed."
@@ -231,9 +351,6 @@ function UserAccountActions({ user }: { user: UserView }) {
     },
   });
 
-  const blocked = user.status === "blocked";
-  const actionError = (update.error && !editing && confirm === null ? update.error : null) ?? recovery.error;
-
   return (
     <div className="space-y-4">
       <Card data-testid="user-account-actions">
@@ -243,13 +360,8 @@ function UserAccountActions({ user }: { user: UserView }) {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <StatusMessage message={status} />
-          {actionError ? <RoleProblem error={actionError} /> : null}
+          {recovery.error ? <RoleProblem error={recovery.error} /> : null}
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => setEditing(true)} data-testid="user-edit">
-              <Pencil aria-hidden="true" />
-              Edit
-            </Button>
             {!user.email_verified && (
               <Button
                 variant="outline"
@@ -262,23 +374,6 @@ function UserAccountActions({ user }: { user: UserView }) {
                 Mark email verified
               </Button>
             )}
-            {blocked ? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={update.isPending}
-                onClick={() => update.mutate({ body: { status: "active" }, message: "User unblocked. They can sign in again." })}
-                data-testid="user-unblock"
-              >
-                <CircleCheck aria-hidden="true" />
-                Unblock
-              </Button>
-            ) : (
-              <Button variant="outline" size="sm" onClick={() => setConfirm("block")} data-testid="user-block">
-                <Ban aria-hidden="true" />
-                Block
-              </Button>
-            )}
             <Button
               variant="outline"
               size="sm"
@@ -289,15 +384,15 @@ function UserAccountActions({ user }: { user: UserView }) {
               <KeyRound aria-hidden="true" />
               {recovery.isPending ? "Sending…" : "Send password reset"}
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setConfirm("mfa")} data-testid="user-reset-mfa">
+            <Button variant="outline" size="sm" onClick={() => setConfirmMfa(true)} data-testid="user-reset-mfa">
               <ShieldOff aria-hidden="true" />
               Reset MFA
             </Button>
           </div>
           {smtpAvailable === false && <NoSmtpWarning action="Sending a password reset" />}
           <p className="text-muted-foreground text-xs">
-            The password reset email links to the tenant's recovery page and is valid for one hour. Blocked users get no
-            reset email.
+            Edit and Block are at the top of the page. The password reset email links to the tenant's recovery page and
+            is valid for one hour. Blocked users get no reset email.
           </p>
         </CardContent>
       </Card>
@@ -312,55 +407,8 @@ function UserAccountActions({ user }: { user: UserView }) {
         error={remove.error}
       />
 
-      <Modal
-        open={editing}
-        onClose={() => {
-          setEditing(false);
-          update.reset();
-        }}
-        title="Edit account"
-      >
-        <UserForm
-          mode="edit"
-          initial={{ ...NEW_USER, email: user.email, username: user.username ?? "" }}
-          pending={update.isPending}
-          error={editing ? update.error : null}
-          onSubmit={edit}
-        />
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setEditing(false);
-              update.reset();
-            }}
-            disabled={update.isPending}
-          >
-            Cancel
-          </Button>
-        </div>
-      </Modal>
-
       <ConfirmDialog
-        open={confirm === "block"}
-        title="Block this user?"
-        description={
-          <p>
-            {user.email} can no longer sign in or get new tokens until you unblock the account. Nothing else changes.
-          </p>
-        }
-        confirmLabel="Block user"
-        onConfirm={() => update.mutate({ body: { status: "blocked" }, message: "User blocked. They can no longer sign in." })}
-        onCancel={() => {
-          update.reset();
-          setConfirm(null);
-        }}
-        pending={update.isPending}
-        error={confirm === "block" ? update.error : null}
-      />
-      <ConfirmDialog
-        open={confirm === "mfa"}
+        open={confirmMfa}
         title="Reset MFA?"
         description={
           <p>
@@ -372,7 +420,7 @@ function UserAccountActions({ user }: { user: UserView }) {
         onConfirm={() => resetMfa.mutate()}
         onCancel={() => {
           resetMfa.reset();
-          setConfirm(null);
+          setConfirmMfa(false);
         }}
         pending={resetMfa.isPending}
         error={resetMfa.error}
@@ -1116,8 +1164,6 @@ function UserExport({ userId }: { userId: string }) {
 function UserPage() {
   const tenant = useTenant();
   const { userId } = Route.useParams();
-  const { tab = "overview" } = Route.useSearch();
-  const navigate = useNavigate({ from: "/t/$tenant/users/$userId" });
   const query = useQuery({
     queryKey: ["user", tenant, userId],
     queryFn: async ({ signal }) =>
@@ -1129,50 +1175,63 @@ function UserPage() {
       ),
   });
 
+  if (query.isSuccess) return <UserLoaded user={query.data} />;
   return (
-    <section aria-labelledby="user-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/users"
-        params={{ tenant }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        ← Users
-      </Link>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h1 id="user-heading" className="text-xl font-semibold break-all">
-          {query.data?.email ?? "User"}
-        </h1>
-        {query.isSuccess ? <UserExport userId={userId} /> : null}
-      </div>
+    <section className="space-y-4">
+      <PageHeader title="User" tenant={tenant} crumbs={usersCrumbs(tenant, "User")} />
       {query.isPending ? (
         <div role="status" aria-label="Loading user" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />
           <Skeleton className="h-6 w-2/3" />
           <Skeleton className="h-6 w-1/3" />
         </div>
-      ) : query.isError ? (
-        <ProblemAlert error={query.error} />
       ) : (
-        <>
-          <Tabs
-            active={tab}
-            onSelect={(next) => void navigate({ search: next === "overview" ? {} : { tab: next }, replace: true })}
-          />
-          <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="focus:outline-none">
-            {tab === "overview" && (
-              <div className="space-y-4">
-                <UserDetails user={query.data} />
-                <UserOrganizations userId={userId} />
-                <UserAccountActions user={query.data} />
-              </div>
-            )}
-            {tab === "sessions" && <UserSessions userId={userId} />}
-            {tab === "credentials" && <UserCredentials userId={userId} />}
-            {tab === "roles" && <UserRoles userId={userId} />}
-            {tab === "attributes" && <UserAttributes userId={userId} />}
-          </div>
-        </>
+        <ProblemAlert error={query.error} />
       )}
+    </section>
+  );
+}
+
+function usersCrumbs(tenant: string, current: string) {
+  return [{ label: labelFor("/t/$tenant/users", tenant), to: "/t/$tenant/users", params: { tenant } }, { label: current }];
+}
+
+function UserLoaded({ user }: { user: UserView }) {
+  const tenant = useTenant();
+  const { tab = "overview" } = Route.useSearch();
+  const navigate = useNavigate({ from: "/t/$tenant/users/$userId" });
+  const account = useAccountUpdate(user);
+  const title = userName(user) ?? user.email;
+  const { update } = account;
+  const headerError = update.error && !account.editing && !account.confirmBlock ? update.error : null;
+
+  return (
+    <section className="space-y-4">
+      <PageHeader
+        title={title}
+        tenant={tenant}
+        crumbs={usersCrumbs(tenant, title)}
+        description={title === user.email ? undefined : <span className="break-all">{user.email}</span>}
+        actions={<UserHeaderActions user={user} account={account} />}
+      />
+      <StatusMessage message={account.status} />
+      {headerError ? <RoleProblem error={headerError} /> : null}
+      <UserExport userId={user.id} />
+      <Tabs active={tab} onSelect={(next) => void navigate({ search: next === "overview" ? {} : { tab: next }, replace: true })} />
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="focus:outline-none">
+        {tab === "overview" && (
+          <div className="space-y-4">
+            <UserDetails user={user} />
+            <UserOrganizations userId={user.id} />
+            <UserAccountActions user={user} account={account} />
+          </div>
+        )}
+        {tab === "sessions" && <UserSessions userId={user.id} />}
+        {tab === "credentials" && <UserCredentials userId={user.id} />}
+        {tab === "roles" && <UserRoles userId={user.id} />}
+        {tab === "attributes" && <UserAttributes userId={user.id} />}
+      </div>
+      <UserHeaderDialogs user={user} account={account} />
     </section>
   );
 }

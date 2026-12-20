@@ -14,9 +14,11 @@
 // with createConsoleAdmin (its token carries admin:write, which allows exports).
 //
 // Console test ids (admin-ui, plan 07-20):
-// - users list: `import-users-link`, `export-all-users`, `export-scope-missing`
-// - import page: `import-form`, `import-file`, `import-file-error`, `import-file-summary`,
-//   `import-dry-run`, `import-update`, `import-source`, `import-submit`; report `import-report`
+// - users list: `users-more-actions` (the "Import and export" disclosure) holding
+//   `import-users-link`, `export-all-users`, `export-scope-missing`
+// - import page (09.3-08: steps 1 template, 2 upload, 3 check, 4 import): `import-form`, `import-file`,
+//   `import-file-error`, `import-file-summary`, `import-update`, `import-source`, `import-check` (the dry
+//   run), `import-submit` (the import, enabled after a check); report `import-report`
 //   (`data-dry-run`), `import-count-{created|updated|unchanged|conflict|rejected|weak}`, rows
 //   `import-row` (`data-line`, `data-outcome`, `data-reason`, `data-weak`)
 // - user page: `user-export`, `export-user`, `export-user-gdpr`
@@ -85,6 +87,10 @@ test('console: import users with a dry run, sign in with the old bcrypt password
 
   await test.step('the users list links to the import page', async () => {
     await openTenantPage(page, slug, 'users');
+    const more = page.getByTestId('users-more-actions');
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByTestId('export-all-users')).toBeEnabled();
     await expect(page.getByTestId('export-scope-missing')).toHaveCount(0);
     await page.getByTestId('import-users-link').click();
@@ -96,9 +102,10 @@ test('console: import users with a dry run, sign in with the old bcrypt password
   await test.step('a dry run reports every line and creates nothing', async () => {
     await page.getByTestId('import-file').setInputFiles(file);
     await expect(page.getByTestId('import-file-summary')).toContainText('3 records');
-    await expect(page.getByTestId('import-dry-run')).toBeChecked();
+    // Importing waits for a check of the file.
+    await expect(page.getByTestId('import-submit')).toBeDisabled();
     await page.getByTestId('import-source').fill('e2e-legacy');
-    await page.getByTestId('import-submit').click();
+    await page.getByTestId('import-check').click();
 
     const report = page.getByTestId('import-report');
     await expect(report).toHaveAttribute('data-dry-run', 'true');
@@ -123,7 +130,7 @@ test('console: import users with a dry run, sign in with the old bcrypt password
   });
 
   await test.step('the real run creates the two valid users', async () => {
-    await page.getByTestId('import-dry-run').uncheck();
+    await expect(page.getByTestId('import-submit')).toBeEnabled();
     await page.getByTestId('import-submit').click();
     const report = page.getByTestId('import-report');
     await expect(report).toHaveAttribute('data-dry-run', 'false');
@@ -149,6 +156,7 @@ test('console: import users with a dry run, sign in with the old bcrypt password
 
   await test.step('Export all downloads NDJSON with the users and no password hash', async () => {
     await openTenantPage(page, slug, 'users');
+    await page.getByTestId('users-more-actions').click();
     const { name, text } = await download(page, 'export-all-users');
     expect(name).toBe(`${slug}.users.ndjson`);
     const records = text
@@ -194,6 +202,10 @@ test('console: import users from CSV (line-numbered errors, Would create, then c
   await test.step('the page links the docs and offers an example CSV', async () => {
     await openTenantPage(page, slug, 'users/import');
     await expect(page.getByRole('heading', { level: 1, name: 'Import users' })).toBeVisible();
+    const steps = page.getByRole('list', { name: 'Import steps' });
+    for (const name of ['Step 1: Download the template', 'Step 2: Upload your file', 'Step 3: Check the file', 'Step 4: Import']) {
+      await expect(steps.getByRole('heading', { level: 2, name, exact: true })).toBeVisible();
+    }
     await expect(page.getByTestId('import-docs-link')).toHaveAttribute('href', /IMPORT-EXPORT\.html$/);
     const example = await download(page, 'import-example');
     expect(example.name).toBe('users-example.csv');
@@ -228,8 +240,8 @@ test('console: import users from CSV (line-numbered errors, Would create, then c
     await page.getByTestId('import-file').setInputFiles({ name: 'users.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
     await expect(page.getByTestId('import-file-error')).toHaveCount(0);
     await expect(page.getByTestId('import-file-summary')).toContainText('2 records (converted from CSV)');
-    await expect(page.getByTestId('import-dry-run')).toBeChecked();
-    await page.getByTestId('import-submit').click();
+    await expect(page.getByTestId('import-submit')).toBeDisabled();
+    await page.getByTestId('import-check').click();
 
     const report = page.getByTestId('import-report');
     await expect(report).toHaveAttribute('data-dry-run', 'true');
@@ -239,9 +251,9 @@ test('console: import users from CSV (line-numbered errors, Would create, then c
     await expectNoA11yViolations(page);
     expect((await tenantUsers(token, slug)).map((u) => u.email)).not.toContain(ada);
 
-    await page.getByTestId('import-dry-run').uncheck();
     await page.getByTestId('import-submit').click();
     await expect(report).toHaveAttribute('data-dry-run', 'false');
+    await expect(page.getByTestId('import-submit')).toBeDisabled();
     await expect(report.getByTestId('import-count-created')).toHaveText('2');
     await expect(report.locator('[data-testid="import-row"][data-line="2"]')).toContainText('Created');
 

@@ -89,6 +89,7 @@ test('console: create, invite, search, edit, verify, block, reset and delete a u
     await page.getByTestId('user-search-submit').click();
     const table = page.getByRole('table', { name: `Users with the email ${email.toUpperCase()}` });
     await expect(table.getByRole('link', { name: email })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'Name' })).toBeAttached();
     await expect(table.locator('tbody tr')).toHaveCount(1);
     await expectNoA11yViolations(page);
 
@@ -119,6 +120,9 @@ test('console: create, invite, search, edit, verify, block, reset and delete a u
   await test.step('edit the email; the changed address is unverified until marked', async () => {
     await page.goto(consoleUrl(`t/default/users/${user.id}`));
     await expect(page.getByRole('heading', { level: 1, name: email })).toBeVisible();
+    // Edit and Block are header actions; the breadcrumb leads back to the list.
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Users' })).toBeVisible();
+    await expect(page.locator('header', { has: page.getByRole('heading', { level: 1 }) }).getByTestId('user-edit')).toBeVisible();
     await expect(page.getByTestId('user-account-actions')).toBeVisible();
     await expectNoA11yViolations(page);
 

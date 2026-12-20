@@ -2,15 +2,15 @@
 // username. One Save button; unsaved edits are guarded (lib/formState.ts + lib/unsaved.ts). The
 // API decides every rule (password policy, email syntax, uniqueness); its field errors show next to
 // the fields and anything else in a problem alert, with the server's own text.
-import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useId } from "react";
-import { ApiError, api, unwrap } from "@/api/client";
+import { ApiError, type UserView } from "@/api/client";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { CheckboxField, TextField, fieldErrors } from "@/components/form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useFormState } from "@/lib/formState";
+import { useEmailDelivery } from "@/lib/smtp";
 import { useUnsavedChanges } from "@/lib/unsaved";
 
 export type UserFormMode = "create" | "edit";
@@ -30,33 +30,20 @@ export interface UserFormValues {
 export const NEW_USER: UserFormValues = { email: "", username: "", method: "password", password: "", emailVerified: false };
 
 /**
- * Whether this tenant can send email: its own SMTP settings, or the installation SMTP server
- * (`smtp_configured` of system info). `undefined` while unknown (loading, or the token may not read
- * one of the two), so callers warn only when both are known to be missing.
+ * Whether this tenant can send email: its own SMTP settings or the installation SMTP server
+ * (GET email-delivery, `source` tenant | installation | none). `undefined` while unknown (loading,
+ * or the token may not read it), so callers warn only when delivery is known to be missing.
  */
 export function useSmtpAvailable(tenant: string): boolean | undefined {
-  const info = useQuery({
-    queryKey: ["system", "info"],
-    queryFn: async ({ signal }) => unwrap(await api.GET("/api/admin/v1/system/info", { signal })),
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  });
-  // Same key and value as the SMTP settings page: the settings, or null when the tenant has none.
-  const smtp = useQuery({
-    queryKey: ["smtp", tenant],
-    queryFn: async ({ signal }) => {
-      try {
-        return unwrap(await api.GET("/api/admin/v1/tenants/{slug}/smtp", { params: { path: { slug: tenant } }, signal }));
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return null;
-        throw error;
-      }
-    },
-    retry: false,
-  });
-  if (info.data?.smtp_configured || smtp.data) return true;
-  if (info.isSuccess && smtp.isSuccess) return false;
-  return undefined;
+  const delivery = useEmailDelivery(tenant);
+  if (!delivery.isSuccess) return undefined;
+  return delivery.data.source !== "none";
+}
+
+/** The user's display name (`name` claim), if set; pages fall back to the email. */
+export function userName(user: UserView): string | null {
+  const name = user.claims.name;
+  return typeof name === "string" && name.trim() !== "" ? name : null;
 }
 
 /** Shown where an action sends email and the tenant has no way to send it. */

@@ -1,12 +1,16 @@
-// Import users with their existing password hashes (07-17 API, docs/IMPORT-EXPORT.md): one NDJSON
+// Import users with their existing password hashes (07-17 API, docs/IMPORT-EXPORT.md) in four
+// steps: 1 download the template, 2 upload a file, 3 check it (a dry run: the server's report, nothing
+// written), 4 import. Import is offered only after a check of the same file and options. One NDJSON
 // batch per upload, checked here against the server's limits (1 MiB, 1,000 records) before it is
 // sent. A CSV file is converted to NDJSON in the browser first (lib/csv.ts, C-M10) and goes to the
 // same endpoint. The report lists every line's outcome and reason; it never contains a hash.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
+import { FormActions } from "@/components/FormActions";
+import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { CheckboxField, TextField, controlClass } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type CsvError, EXAMPLE_CSV, csvToNdjson, looksLikeCsv } from "@/lib/csv";
 import { saveBlob } from "@/lib/export";
-import { useTenant } from "@/lib/tenant";
+import { labelFor, useTenant } from "@/lib/tenant";
 
 type ImportReportView = components["schemas"]["ImportReportView"];
 type ImportCountsView = components["schemas"]["ImportCountsView"];
@@ -183,6 +187,27 @@ function Report({ report, tenant, sourceLines }: { report: ImportReportView; ten
   );
 }
 
+/** One numbered step of the import. */
+function Step({ n, title, children, testId }: { n: number; title: string; children: ReactNode; testId?: string }) {
+  return (
+    <li className="space-y-3 rounded-md border p-4" data-testid={testId}>
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <span
+          aria-hidden="true"
+          className="bg-primary text-primary-foreground flex size-6 shrink-0 items-center justify-center rounded-full text-xs"
+        >
+          {n}
+        </span>
+        <span>
+          <span className="sr-only">Step {n}: </span>
+          {title}
+        </span>
+      </h2>
+      {children}
+    </li>
+  );
+}
+
 function ImportUsersPage() {
   const tenant = useTenant();
   const queryClient = useQueryClient();
@@ -190,38 +215,46 @@ function ImportUsersPage() {
   const [upload, setUpload] = useState<Upload | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [csvErrors, setCsvErrors] = useState<CsvError[]>([]);
-  const [dryRun, setDryRun] = useState(true);
   const [update, setUpdate] = useState(false);
   const [source, setSource] = useState("");
 
-  const run = useMutation({
-    mutationFn: async (args: { text: string; dryRun: boolean; update: boolean; source: string }) =>
-      unwrap(
-        await api.POST("/api/admin/v1/tenants/{slug}/users/import", {
-          params: {
-            path: { slug: tenant },
-            query: {
-              ...(args.dryRun ? { dry_run: true } : {}),
-              ...(args.update ? { update: true } : {}),
-              ...(args.source ? { source: args.source } : {}),
-            },
+  const post = async (args: { text: string; dryRun: boolean; update: boolean; source: string }) =>
+    unwrap(
+      await api.POST("/api/admin/v1/tenants/{slug}/users/import", {
+        params: {
+          path: { slug: tenant },
+          query: {
+            ...(args.dryRun ? { dry_run: true } : {}),
+            ...(args.update ? { update: true } : {}),
+            ...(args.source ? { source: args.source } : {}),
           },
-          body: args.text,
-          // The body is the NDJSON file as is (openapi-fetch would JSON-encode it otherwise).
-          bodySerializer: (body: string) => body,
-          headers: { "Content-Type": "application/x-ndjson" },
-        }),
-      ),
-    onSuccess: async (report) => {
-      if (!report.dry_run) await queryClient.invalidateQueries({ queryKey: ["users", tenant] });
+        },
+        body: args.text,
+        // The body is the NDJSON file as is (openapi-fetch would JSON-encode it otherwise).
+        bodySerializer: (body: string) => body,
+        headers: { "Content-Type": "application/x-ndjson" },
+      }),
+    );
+
+  // Step 3: the dry run. Step 4: the real import, after a check of the same file and options.
+  const check = useMutation({ mutationFn: (args: { text: string; update: boolean; source: string }) => post({ ...args, dryRun: true }) });
+  const commit = useMutation({
+    mutationFn: (args: { text: string; update: boolean; source: string }) => post({ ...args, dryRun: false }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["users", tenant] });
     },
   });
+
+  const resetRuns = () => {
+    check.reset();
+    commit.reset();
+  };
 
   const tooManyRecords = (records: number) =>
     `The file holds ${records.toLocaleString()} records; one import holds at most 1,000. Split it into several files.`;
 
   const chooseFile = async (file: File | undefined) => {
-    run.reset();
+    resetRuns();
     setUpload(null);
     setFileError(null);
     setCsvErrors([]);
@@ -261,124 +294,164 @@ function ImportUsersPage() {
 
   const downloadExample = () => saveBlob(new Blob([EXAMPLE_CSV], { type: "text/csv" }), "users-example.csv");
 
-  const submit = (e: FormEvent) => {
+  const args = () => ({ text: upload?.text ?? "", update, source: source.trim() });
+
+  const submitCheck = (e: FormEvent) => {
     e.preventDefault();
     if (!upload) {
       setFileError("Choose a CSV or NDJSON file first.");
       return;
     }
-    run.mutate({ text: upload.text, dryRun, update, source: source.trim() });
+    commit.reset();
+    check.mutate(args());
   };
 
+  const checked = check.isSuccess;
+  const imported = commit.isSuccess;
+  const report = commit.data ?? check.data;
   const fileHintId = `${fileId}-hint`;
   const fileErrorId = `${fileId}-error`;
+  const importHintId = `${fileId}-import-hint`;
 
   return (
-    <section aria-labelledby="import-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/users"
-        params={{ tenant }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        ← Users
-      </Link>
-      <h1 id="import-heading" className="text-xl font-semibold">
-        Import users
-      </h1>
-      <p className="text-muted-foreground text-sm">
-        Upload users, optionally with their existing password hashes, as CSV (a header row naming the fields) or NDJSON
-        (one user per line). Users sign in with their old passwords; each hash is replaced by an Argon2id hash at the
-        first sign-in. Firebase hashes need a{" "}
-        <Link to="/t/$tenant/password-profiles" params={{ tenant }} className="underline underline-offset-4">
-          password hash profile
-        </Link>
-        .
-      </p>
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <a
-          href={IMPORT_DOCS_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="text-link underline underline-offset-4"
-          data-testid="import-docs-link"
-        >
-          Import file format (documentation)
-        </a>
-        <Button type="button" variant="outline" size="sm" onClick={downloadExample} data-testid="import-example">
-          Download example CSV
-        </Button>
-      </div>
-      <form onSubmit={submit} noValidate aria-label="Import users" className="space-y-4" data-testid="import-form">
-        <div className="space-y-1.5">
-          <label htmlFor={fileId} className="block text-sm font-medium">
-            CSV or NDJSON file
-          </label>
-          <input
-            id={fileId}
-            type="file"
-            accept=".csv,.ndjson,.jsonl,text/csv,application/x-ndjson,text/plain"
-            className={controlClass}
-            aria-describedby={fileError ? `${fileHintId} ${fileErrorId}` : fileHintId}
-            aria-invalid={fileError ? true : undefined}
-            onChange={(e) => void chooseFile(e.target.files?.[0])}
-            data-testid="import-file"
-          />
-          <p id={fileHintId} className="text-muted-foreground text-xs">
-            At most 1 MiB (after conversion from CSV) and 1,000 records per file. CSV columns: email (required),
-            email_verified, id, claims.name and other standard claims, attributes.&lt;name&gt;, password.scheme,
-            password.hash and the other password fields.
-          </p>
-          {fileError && (
-            <div id={fileErrorId} className="text-destructive space-y-1 text-sm" data-testid="import-file-error">
-              <p>{fileError}</p>
-              {csvErrors.length > 0 && (
-                <ul className="list-disc pl-5" data-testid="import-csv-errors">
-                  {csvErrors.map((e) => (
-                    <li key={`${e.line}:${e.message}`} data-line={e.line}>
-                      Line {e.line}: {e.message}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-          {upload && (
-            <p className="text-sm" data-testid="import-file-summary">
-              {upload.name}: {upload.records} {upload.records === 1 ? "record" : "records"}
-              {upload.sourceLines ? " (converted from CSV)" : ""}.
+    <section className="space-y-4">
+      <PageHeader
+        title="Import users"
+        tenant={tenant}
+        crumbs={[{ label: labelFor("/t/$tenant/users", tenant), to: "/t/$tenant/users", params: { tenant } }, { label: "Import users" }]}
+        description={
+          <>
+            Upload users, optionally with their existing password hashes, as CSV or NDJSON. Users sign in with their old
+            passwords; each hash is replaced by an Argon2id hash at the first sign-in. Firebase hashes need a{" "}
+            <Link to="/t/$tenant/password-profiles" params={{ tenant }} className="text-link underline underline-offset-4">
+              password import profile
+            </Link>
+            .
+          </>
+        }
+      />
+      <form onSubmit={submitCheck} noValidate aria-label="Import users" data-testid="import-form">
+        <ol className="space-y-4" aria-label="Import steps">
+          <Step n={1} title="Download the template" testId="import-step-template">
+            <p className="text-muted-foreground text-sm">
+              A CSV file with a header row naming the fields, or NDJSON with one user per line. Start from the example or
+              read the format.
             </p>
-          )}
-        </div>
-        <CheckboxField
-          label="Dry run"
-          hint="Check every record and show the report without creating or changing users."
-          checked={dryRun}
-          onChange={(e) => setDryRun(e.target.checked)}
-          data-testid="import-dry-run"
-        />
-        <CheckboxField
-          label="Update existing users"
-          hint="Users that already exist (same email) with different data are overwritten instead of reported as conflicts."
-          checked={update}
-          onChange={(e) => setUpdate(e.target.checked)}
-          data-testid="import-update"
-        />
-        <TextField
-          label="Source label"
-          optional
-          value={source}
-          maxLength={64}
-          onChange={(e) => setSource(e.target.value)}
-          hint="Names the source system in the audit log, for example auth0 or firebase."
-          autoComplete="off"
-          data-testid="import-source"
-        />
-        {run.error ? <ProblemAlert error={run.error} /> : null}
-        <Button type="submit" disabled={run.isPending || !upload} data-testid="import-submit">
-          {run.isPending ? "Importing…" : dryRun ? "Run dry run" : "Import users"}
-        </Button>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <Button type="button" variant="outline" size="sm" onClick={downloadExample} data-testid="import-example">
+                Download example CSV
+              </Button>
+              <a
+                href={IMPORT_DOCS_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="text-link underline underline-offset-4"
+                data-testid="import-docs-link"
+              >
+                Import file format (documentation)
+              </a>
+            </div>
+          </Step>
+          <Step n={2} title="Upload your file" testId="import-step-upload">
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor={fileId} className="block text-sm font-medium">
+                  CSV or NDJSON file
+                </label>
+                <input
+                  id={fileId}
+                  type="file"
+                  accept=".csv,.ndjson,.jsonl,text/csv,application/x-ndjson,text/plain"
+                  className={controlClass}
+                  aria-describedby={fileError ? `${fileHintId} ${fileErrorId}` : fileHintId}
+                  aria-invalid={fileError ? true : undefined}
+                  onChange={(e) => void chooseFile(e.target.files?.[0])}
+                  data-testid="import-file"
+                />
+                <p id={fileHintId} className="text-muted-foreground text-xs">
+                  At most 1 MiB (after conversion from CSV) and 1,000 records per file. CSV columns: email (required),
+                  email_verified, id, claims.name and other standard claims, attributes.&lt;name&gt;, password.scheme,
+                  password.hash and the other password fields.
+                </p>
+                {fileError && (
+                  <div id={fileErrorId} className="text-destructive space-y-1 text-sm" data-testid="import-file-error">
+                    <p>{fileError}</p>
+                    {csvErrors.length > 0 && (
+                      <ul className="list-disc pl-5" data-testid="import-csv-errors">
+                        {csvErrors.map((e) => (
+                          <li key={`${e.line}:${e.message}`} data-line={e.line}>
+                            Line {e.line}: {e.message}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+                {upload && (
+                  <p className="text-sm" data-testid="import-file-summary">
+                    {upload.name}: {upload.records} {upload.records === 1 ? "record" : "records"}
+                    {upload.sourceLines ? " (converted from CSV)" : ""}.
+                  </p>
+                )}
+              </div>
+              <CheckboxField
+                label="Update existing users"
+                hint="Users that already exist (same email) with different data are overwritten instead of reported as conflicts."
+                checked={update}
+                onChange={(e) => {
+                  setUpdate(e.target.checked);
+                  resetRuns();
+                }}
+                data-testid="import-update"
+              />
+              <TextField
+                label="Source label"
+                optional
+                value={source}
+                maxLength={64}
+                onChange={(e) => setSource(e.target.value)}
+                hint="Names the source system in the audit log, for example auth0 or firebase."
+                autoComplete="off"
+                data-testid="import-source"
+              />
+            </div>
+          </Step>
+          <Step n={3} title="Check the file" testId="import-step-check">
+            <p className="text-muted-foreground text-sm">
+              The server checks every record and reports what an import would do. Nothing is created or changed.
+            </p>
+            {check.error ? <ProblemAlert error={check.error} /> : null}
+            <FormActions
+              submitLabel="Check file"
+              pending={check.isPending}
+              disabled={!upload || commit.isPending}
+              cancel={{ to: "/t/$tenant/users", params: { tenant } }}
+              testId="import-check"
+            />
+          </Step>
+          <Step n={4} title="Import" testId="import-step-import">
+            <p id={importHintId} className="text-muted-foreground text-sm">
+              {imported
+                ? "Imported. Choose another file to import more users."
+                : checked
+                  ? "Creates (and with “Update existing users”, updates) the users the check reported."
+                  : "Check the file first; the import runs on the checked file and options."}
+            </p>
+            {commit.error ? <ProblemAlert error={commit.error} /> : null}
+            <Button
+              type="button"
+              disabled={!upload || !checked || imported || commit.isPending || check.isPending}
+              aria-busy={commit.isPending || undefined}
+              aria-describedby={importHintId}
+              onClick={() => commit.mutate(args())}
+              data-testid="import-submit"
+            >
+              Import users
+            </Button>
+          </Step>
+        </ol>
       </form>
-      {run.data ? <Report report={run.data} tenant={tenant} sourceLines={upload?.sourceLines} /> : null}
+      {report ? <Report report={report} tenant={tenant} sourceLines={upload?.sourceLines} /> : null}
     </section>
   );
 }

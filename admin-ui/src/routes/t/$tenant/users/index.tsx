@@ -1,19 +1,27 @@
 // Users of a tenant: create (password or invitation), exact email search, the import page and the
-// bulk NDJSON export. In the system tenant also "Add administrator" (C-H2).
+// bulk NDJSON export (behind one "Import and export" disclosure). In the system tenant the page is
+// "Administrators" and its primary action is "Add administrator" (C-H2).
+//
+// The admin API lists users by cursor and finds one user by exact email (`?email=`); there is no
+// prefix search, total count or status filter (each would need a new storage query on both
+// backends), so the page offers what the API answers: "Find by email" and an "N users" count of a
+// single page.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { Search, UserPlus, X } from "lucide-react";
-import { type FormEvent, useId, useMemo, useState } from "react";
+import { Download, Ellipsis, Search, Upload, UserPlus, X } from "lucide-react";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type UserView, api, unwrap } from "@/api/client";
 import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
 import { AddAdministrator } from "@/components/AddAdministrator";
 import { Modal } from "@/components/ConfirmDialog";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
-import { NEW_USER, UserForm, type UserFormValues, useSmtpAvailable } from "@/components/UserForm";
+import { StatusBadge } from "@/components/StatusBadge";
+import { NEW_USER, UserForm, type UserFormValues, useSmtpAvailable, userName } from "@/components/UserForm";
 import { StatusMessage, controlClass } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EXPORT_SCOPE_HINT, saveBlob, useCanExportUsers } from "@/lib/export";
 import { formatDateTime } from "@/lib/format";
@@ -23,13 +31,18 @@ const col = createColumnHelper<DataTableFeatures, UserView>();
 
 function columnsFor(tenant: string) {
   return col.columns([
+    col.accessor((u) => userName(u) ?? "", {
+      id: "name",
+      header: "Name",
+      cell: (info) => info.getValue() || <span className="text-muted-foreground">—</span>,
+    }),
     col.accessor("email", {
       header: "Email",
       cell: (info) => (
         <Link
           to="/t/$tenant/users/$userId"
           params={{ tenant, userId: info.row.original.id }}
-          className="font-medium underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="font-medium break-all underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           {info.getValue()}
         </Link>
@@ -41,9 +54,12 @@ function columnsFor(tenant: string) {
     }),
     col.accessor("status", {
       header: "Status",
-      cell: (info) => (
-        <Badge variant={info.getValue() === "blocked" ? "destructive" : "secondary"}>{info.getValue()}</Badge>
-      ),
+      cell: (info) =>
+        info.getValue() === "blocked" ? (
+          <StatusBadge tone="danger">Blocked</StatusBadge>
+        ) : (
+          <StatusBadge tone="success">Active</StatusBadge>
+        ),
     }),
     col.accessor("created_at", { header: "Created", cell: (info) => formatDateTime(info.getValue()) }),
     col.accessor("last_login_at", { header: "Last login", cell: (info) => formatDateTime(info.getValue()) }),
@@ -53,11 +69,13 @@ function columnsFor(tenant: string) {
 /** The failure marker the server appends when a bulk export breaks off mid-stream. */
 const EXPORT_FAILED_MARKER = '{"error":"export_failed"}';
 
-/** "Export all (NDJSON)": downloads every user (never password hashes) through the typed client. */
-function ExportAll({ tenant }: { tenant: string }) {
-  const canExport = useCanExportUsers();
+/**
+ * "Export all (NDJSON)": downloads every user (never password hashes) through the typed client. The
+ * menu item triggers it; the outcome is announced on the page (the menu closes on activation).
+ */
+function useExportAll(tenant: string) {
   const [status, setStatus] = useState<string | null>(null);
-  const exportAll = useMutation({
+  const mutation = useMutation({
     mutationFn: async () => {
       const blob = unwrap(
         await api.GET("/api/admin/v1/tenants/{slug}/users/export", {
@@ -76,26 +94,98 @@ function ExportAll({ tenant }: { tenant: string }) {
     onMutate: () => setStatus(null),
     onSuccess: (filename) => setStatus(`Downloaded ${filename}.`),
   });
-  const hintId = `export-all-hint-${tenant}`;
+  return { mutation, status };
+}
+
+/**
+ * The page's secondary actions (Import users, Export all) behind one disclosure button: a plain
+ * button with aria-expanded that shows a list of links/buttons below it. Escape and a click outside
+ * close it; activating an item closes it too.
+ */
+function MoreActions({ tenant, exportAll }: { tenant: string; exportAll: ReturnType<typeof useExportAll>["mutation"] }) {
+  const canExport = useCanExportUsers();
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const hintId = `${menuId}-export-hint`;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [open]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape" && open) {
+      e.stopPropagation();
+      setOpen(false);
+      buttonRef.current?.focus();
+    }
+  };
+
+  const itemClass =
+    "hover:bg-accent focus-visible:bg-accent flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50";
+
   return (
-    <div className="space-y-2">
+    <div ref={rootRef} className="relative" onKeyDown={onKeyDown}>
       <Button
+        ref={buttonRef}
+        type="button"
         variant="outline"
         size="sm"
-        onClick={() => exportAll.mutate()}
-        disabled={!canExport || exportAll.isPending}
-        aria-describedby={canExport ? undefined : hintId}
-        data-testid="export-all-users"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen((o) => !o)}
+        data-testid="users-more-actions"
       >
-        {exportAll.isPending ? "Exporting…" : "Export all (NDJSON)"}
+        <Ellipsis aria-hidden="true" />
+        Import and export
       </Button>
-      {!canExport && (
-        <p id={hintId} className="text-muted-foreground text-xs" data-testid="export-scope-missing">
-          {EXPORT_SCOPE_HINT}
-        </p>
-      )}
-      {exportAll.error ? <ProblemAlert error={exportAll.error} /> : null}
-      <StatusMessage message={status} />
+      <div
+        id={menuId}
+        hidden={!open}
+        className="bg-popover text-popover-foreground absolute right-0 z-20 mt-1 w-64 rounded-md border p-1 shadow-md"
+      >
+        <ul className="space-y-0.5">
+          <li>
+            <Link
+              to="/t/$tenant/users/import"
+              params={{ tenant }}
+              className={itemClass}
+              onClick={() => setOpen(false)}
+              data-testid="import-users-link"
+            >
+              <Upload aria-hidden="true" className="size-4" />
+              Import users
+            </Link>
+          </li>
+          <li>
+            <button
+              type="button"
+              className={itemClass}
+              onClick={() => {
+                setOpen(false);
+                exportAll.mutate();
+              }}
+              disabled={!canExport || exportAll.isPending}
+              aria-describedby={canExport ? undefined : hintId}
+              data-testid="export-all-users"
+            >
+              <Download aria-hidden="true" className="size-4" />
+              {exportAll.isPending ? "Exporting…" : "Export all (NDJSON)"}
+            </button>
+            {!canExport && (
+              <p id={hintId} className="text-muted-foreground px-3 pb-2 text-xs" data-testid="export-scope-missing">
+                {EXPORT_SCOPE_HINT}
+              </p>
+            )}
+          </li>
+        </ul>
+      </div>
     </div>
   );
 }
@@ -197,7 +287,7 @@ function EmailSearch({ value, onSearch }: { value: string; onSearch: (email: str
           data-testid="user-search"
         />
         <p id={`${id}-hint`} className="text-muted-foreground text-xs">
-          The exact address (not case-sensitive).
+          Finds the one user with exactly this address (not case-sensitive); partial matches are not searched.
         </p>
       </div>
       <div className="flex gap-2 pb-5">
@@ -227,10 +317,12 @@ function EmailSearch({ value, onSearch }: { value: string; onSearch: (email: str
 
 function UsersPage() {
   const tenant = useTenant();
+  const system = tenant === SYSTEM_TENANT;
   const columns = useMemo(() => columnsFor(tenant), [tenant]);
   const pager = useCursorPager();
   const [email, setEmail] = useState("");
   const [created, setCreated] = useState<Created | null>(null);
+  const exportAll = useExportAll(tenant);
   const query = useQuery({
     queryKey: ["users", tenant, email ? { email } : pager.after],
     queryFn: async ({ signal }) =>
@@ -246,25 +338,32 @@ function UsersPage() {
     placeholderData: keepPreviousData,
   });
 
-  const noUsersAtAll = !email && pager.page === 1 && query.isSuccess && query.data.items.length === 0;
+  const title = labelFor("/t/$tenant/users", tenant);
 
   return (
-    <section aria-labelledby="users-heading" className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h1 id="users-heading" className="text-xl font-semibold">
-          {labelFor("/t/$tenant/users", tenant)}
-        </h1>
-        <div className="flex flex-wrap items-start gap-2">
-          <CreateUser tenant={tenant} onCreated={setCreated} />
-          {tenant === SYSTEM_TENANT && <AddAdministrator />}
-          <Button asChild variant="outline" size="sm">
-            <Link to="/t/$tenant/users/import" params={{ tenant }} data-testid="import-users-link">
-              Import users
-            </Link>
-          </Button>
-          <ExportAll tenant={tenant} />
-        </div>
-      </div>
+    <section className="space-y-4">
+      <PageHeader
+        title={title}
+        tenant={tenant}
+        description={
+          system
+            ? "Accounts of the system tenant. Add administrator invites someone and gives them the administrator role (console access); Create user adds an account without it."
+            : "The people who sign in to this tenant's applications."
+        }
+        actions={
+          <>
+            {system ? (
+              <>
+                <AddAdministrator primary />
+                <CreateUser tenant={tenant} onCreated={setCreated} variant="outline" />
+              </>
+            ) : (
+              <CreateUser tenant={tenant} onCreated={setCreated} />
+            )}
+            <MoreActions tenant={tenant} exportAll={exportAll.mutation} />
+          </>
+        }
+      />
       <div aria-live="polite" role="status" data-testid="user-created-status">
         {created && (
           <p className="rounded-md border px-3 py-2 text-sm">
@@ -280,31 +379,39 @@ function UsersPage() {
           </p>
         )}
       </div>
+      {exportAll.mutation.error ? <ProblemAlert error={exportAll.mutation.error} /> : null}
+      <StatusMessage message={exportAll.status} />
       <EmailSearch value={email} onSearch={setEmail} />
-      {noUsersAtAll ? (
-        <div className="space-y-3 rounded-md border p-6 text-center" data-testid="users-empty">
-          <p className="font-medium">No users yet</p>
-          <p className="text-muted-foreground text-sm">
-            Create a user with a password, invite someone by email, or import users from another system.
-          </p>
-          <div className="flex justify-center">
-            <CreateUser tenant={tenant} onCreated={setCreated} variant="outline" testId="create-user-empty" />
-          </div>
-        </div>
-      ) : (
-        <DataTable
-          caption={email ? `Users with the email ${email}` : "Users"}
-          columns={columns}
-          data={query.data?.items}
-          getRowId={(u) => u.id}
-          isPending={query.isPending}
-          isFetching={query.isFetching}
-          error={query.error}
-          emptyMessage={email ? `No user has the email ${email}.` : "No users on this page."}
-          pager={pager}
-          nextCursor={email ? null : query.data?.next_cursor}
-        />
-      )}
+      <DataTable
+        caption={email ? `Users with the email ${email}` : "Users"}
+        columns={columns}
+        data={query.data?.items}
+        getRowId={(u) => u.id}
+        isPending={query.isPending}
+        isFetching={query.isFetching}
+        error={query.error}
+        empty={
+          email ? undefined : (
+            <EmptyState
+              title="No users yet"
+              testId="users-empty"
+              action={<CreateUser tenant={tenant} onCreated={setCreated} variant="outline" testId="create-user-empty" />}
+            >
+              Create a user with a password, invite someone by email, or import users from another system.
+            </EmptyState>
+          )
+        }
+        emptyMessage={email ? `No user has the email ${email}.` : "No users on this page."}
+        pager={pager}
+        nextCursor={email ? null : query.data?.next_cursor}
+        rowLink={(u) => ({
+          to: "/t/$tenant/users/$userId",
+          params: { tenant, userId: u.id },
+          // Not the email: the email cell is the named link; this one is the row target.
+          label: `Open user ${u.id}`,
+        })}
+        itemNoun="users"
+      />
     </section>
   );
 }

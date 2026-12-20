@@ -20,7 +20,8 @@ export const ADMINISTRATOR_ROLE = "administrator";
 
 type Outcome = { kind: "invited"; user: UserView } | { kind: "assigned"; user: UserView };
 
-export function AddAdministrator() {
+/** `primary`: the page's main action (the system tenant's Administrators page); otherwise outline. */
+export function AddAdministrator({ primary = false }: { primary?: boolean }) {
   const queryClient = useQueryClient();
   const smtpAvailable = useSmtpAvailable(SYSTEM_TENANT);
   const [open, setOpen] = useState(false);
@@ -116,7 +117,7 @@ export function AddAdministrator() {
 
   return (
     <div className="space-y-2">
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="add-administrator">
+      <Button variant={primary ? "default" : "outline"} size="sm" onClick={() => setOpen(true)} data-testid="add-administrator">
         <UserPlus aria-hidden="true" />
         Add administrator
       </Button>
