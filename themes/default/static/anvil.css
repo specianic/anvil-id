@@ -134,14 +134,17 @@ main {
 /* Page title. The sign-in card is narrow, so the title uses the 24/30 px section size of the type
    scale rather than the 40 px page-title size meant for wide pages. */
 /* Headings can hold user values (the logout confirmation names the account's email): long
-   addresses wrap instead of scrolling a 320 px screen sideways. */
+   addresses wrap instead of scrolling a 320 px screen sideways. `break-word` breaks a word only
+   when it does not fit on a line of its own, so an address that fits is never split mid-word.
+   `anywhere` is kept only for codes and URLs (code, the development mailbox, table cells that must
+   fit their column). */
 h1 {
   margin: 0 0 var(--anvil-space-6);
   font-size: 1.5rem;
   line-height: 1.875rem;
   font-weight: 500;
   letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 form {
@@ -694,7 +697,7 @@ form > p {
 .anvil-consent-cimd p {
   margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* The note takes its own line below the initials and the name. */
@@ -1058,7 +1061,7 @@ body:has(main > .anvil-account-nav) .anvil-dev-banner {
 /* The account header names the signed-in user; long addresses wrap instead of overflowing narrow
    screens. */
 .anvil-account-header strong {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -1066,7 +1069,7 @@ body:has(main > .anvil-account-nav) .anvil-dev-banner {
    through {% block body_attrs %} and its own markup through {% block frame %}. An operator's
    base.html without these blocks keeps the older card layout above.
    Desktop: header bar, grouped side navigation and a content column (forms capped at 28rem).
-   Phone: the navigation is one horizontally scrollable row; nothing overflows the page.
+   Phone: the navigation wraps (Overview and the current group, see below); nothing overflows the page.
    --------------------------------------------------------------------------------------------- */
 
 /* Group headings are only shown in the side navigation (visually hidden elsewhere, still read as
@@ -1153,7 +1156,13 @@ body.anvil-layout-account {
   color: var(--anvil-text);
   font-size: var(--anvil-text-body);
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+/* The header's brand row (monogram and tenant name, the same markup as the sign-in card). */
+.anvil-account-brand .anvil-brand-row {
+  min-width: 0;
+  margin: 0;
 }
 
 .anvil-layout-account .anvil-account-nav {
@@ -1179,6 +1188,56 @@ body.anvil-layout-account {
 
 .anvil-layout-account .anvil-account-nav a {
   white-space: nowrap;
+}
+
+/* Phone (below 48rem): the navigation never scrolls sideways (a current item scrolled out of view
+   was cut off). It shows Overview and the group holding the current section as wrapping pills;
+   the other groups are hidden (every section stays reachable from the overview's section links).
+   No JavaScript and no reordering: the server marks the current item with aria-current. The header
+   is compact: the brand on its own line, then the signed-in user and Sign out. */
+@media (max-width: 47.99rem) {
+  .anvil-layout-account .anvil-account-nav,
+  .anvil-layout-account .anvil-account-nav:has(.anvil-account-nav-group) {
+    flex-wrap: wrap;
+    gap: var(--anvil-space-2);
+    padding: var(--anvil-space-2) var(--anvil-space-4);
+    overflow: visible;
+  }
+
+  .anvil-layout-account .anvil-account-nav ul {
+    flex-wrap: wrap;
+    gap: var(--anvil-space-2);
+  }
+
+  .anvil-layout-account .anvil-account-nav-group:not(:has([aria-current="page"])) {
+    display: none;
+  }
+
+  .anvil-layout-account .anvil-account-nav a {
+    min-height: 2.25rem;
+    padding: 0 var(--anvil-space-3);
+    border: 1px solid var(--anvil-border);
+    border-radius: 999px;
+    background: var(--anvil-surface);
+  }
+
+  .anvil-layout-account .anvil-account-nav a[aria-current="page"] {
+    border-color: var(--anvil-link);
+    box-shadow: inset 0 0 0 1px var(--anvil-link);
+  }
+
+  .anvil-layout-account .anvil-account-header {
+    row-gap: var(--anvil-space-1);
+    padding: var(--anvil-space-2) var(--anvil-space-4);
+  }
+
+  .anvil-layout-account .anvil-account-brand {
+    flex-basis: 100%;
+  }
+
+  .anvil-layout-account .anvil-account-header .anvil-account-identity {
+    flex: 1 1 10rem;
+  }
 }
 
 main.anvil-account-main {
@@ -1403,13 +1462,10 @@ main.anvil-account-main {
   margin: 0;
 }
 
-/* The overview card's link sits at the bottom of the card; the email may be long. */
-.anvil-overview-card > p:last-child {
-  margin-top: auto;
-}
-
+/* The cards share one grid row: equal tops and heading baselines; each card's content follows its
+   title directly (no empty band under the title). The email may be long. */
 .anvil-overview-card bdi {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* Overview: the list of every account section. */
@@ -1443,14 +1499,19 @@ form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-companio
 .anvil-brand-row {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: var(--anvil-space-3);
   margin: 0 0 var(--anvil-space-2);
 }
 
+/* The tenant name is the brand: body size, semibold, in the text colour (not small and muted). */
 .anvil-brand-row .anvil-tenant {
   margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
+  color: var(--anvil-text);
+  font-size: var(--anvil-text-body);
+  font-weight: 600;
+  overflow-wrap: break-word;
 }
 
 /* Brand: initials when the tenant has no logo. */

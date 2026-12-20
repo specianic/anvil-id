@@ -47,12 +47,31 @@ const ACCOUNT_NAV_OPTIONAL = ['account-nav-linked', 'account-nav-attributes'];
 /** What every signed-in account page starts with, in DOM order: the account header
  * (#account-header: #link-console "Back to console" in the system tenant only, then the sign-out
  * button; no back-to-app link without a client_id), then the account navigation (09.3-03 layout:
- * header and navigation sit before <main>). */
+ * header and navigation sit before <main>). 09.3-18: below 48rem the navigation shows only
+ * Overview and the current section's group, so on the mobile viewport the hidden items are no tab
+ * stops (the desktop sequence keeps every item, in the same DOM order). */
 async function accountChrome(page: Page): Promise<string[]> {
   const present = async (id: string) => (await page.locator(`[id="${id}"]`).count()) > 0;
+  const shown = async (id: string) => page.locator(`[id="${id}"]`).isVisible();
   const chrome = (await present('link-console')) ? ['link-console'] : [];
-  chrome.push('sign-out-submit', ...ACCOUNT_NAV);
-  for (const id of ACCOUNT_NAV_OPTIONAL) if (await present(id)) chrome.push(id);
+  chrome.push('sign-out-submit');
+  const desktop = (page.viewportSize()?.width ?? 1280) >= 768;
+  for (const id of [...ACCOUNT_NAV, ...ACCOUNT_NAV_OPTIONAL]) {
+    if (!(await present(id))) continue;
+    if (desktop) {
+      expect(await shown(id), `#${id} is shown on desktop`).toBe(true);
+      chrome.push(id);
+    } else if (await shown(id)) {
+      chrome.push(id);
+    }
+  }
+  if (!desktop) {
+    // The phone row: Overview first, then the current item's group.
+    expect(chrome[chrome.indexOf('sign-out-submit') + 1]).toBe('account-nav-overview');
+    expect(chrome).toContain(
+      await page.locator('#account-nav [aria-current="page"]').getAttribute('id'),
+    );
+  }
   return chrome;
 }
 

@@ -5,6 +5,9 @@
 // 09.3-13: the account overview and the security page's method rows work without JavaScript, and
 // the security page shows no passkey name field without its (JavaScript-only) Add button.
 //
+// 09.3-18 (N2): on a 390 px phone, without JavaScript, the current navigation item of every account
+// page is fully visible on load and the navigation does not scroll sideways.
+//
 // Runs in the Playwright `nojs` project (JavaScript disabled); each test asserts that it really is off.
 //
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
@@ -21,6 +24,7 @@ import {
 } from '../lib/anvil';
 import { userSessions } from '../lib/admin';
 import { enrolTotp, signInDirect } from '../lib/account';
+import { expectCurrentNavItemVisible, expectNoHorizontalOverflow } from '../lib/layout';
 
 const account = (path: string) => `${anvilUrl()}/ui/account/${path}`;
 
@@ -174,3 +178,21 @@ test('the overview and the security page work without JavaScript', async ({ page
   await expect(page).toHaveURL((url) => url.pathname.endsWith('/ui/signed-out'));
   expect(await userSessions(await adminToken(creds), user.id)).toHaveLength(0);
 });
+
+test('on a phone the current account section is visible without JavaScript', async ({ page }) => {
+  await expectJavaScriptOff(page);
+  const user = await newUser('nojs-phone-nav');
+  await signInDirect(page, user.email, user.password);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['', 'profile', 'email', 'password', 'security', 'sessions', 'apps', 'linked', 'attributes']) {
+    await page.goto(account(path));
+    await expectCurrentNavItemVisible(page);
+    await expectNoHorizontalOverflow(page, 390);
+  }
+  // The other sections stay one tap away through the overview's section links.
+  await page.goto(account(''));
+  for (const section of ['profile', 'email', 'password', 'security', 'sessions', 'apps']) {
+    await expect(page.locator(`#overview-link-${section}`)).toBeVisible();
+  }
+});
+

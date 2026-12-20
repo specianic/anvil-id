@@ -606,7 +606,8 @@ test('account pages with the account header and the confirmation step', async ({
   const tok = await token(await uxState(browser));
   const user = await detourUser(tok, 'a11y-acct');
   await signIn(page, user.email, user.password);
-  for (const section of ['profile', 'email', 'password', 'linked', 'attributes']) {
+  // 09.3-18: the overview and the sessions page too (phone navigation pills, This device button).
+  for (const section of ['', 'profile', 'email', 'password', 'sessions', 'linked', 'attributes']) {
     await page.goto(`${anvilUrl()}/ui/account/${section}`);
     await expect(page.locator('#account-identity')).toContainText(user.email);
     await expect(page.locator('#sign-out-submit')).toBeVisible();

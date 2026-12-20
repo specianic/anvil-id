@@ -164,11 +164,17 @@ mod tests {
             r#"<a id="link-console" href="https://id.test/console/">Back to console</a>"#,
             r#"id="account-nav-linked""#,
             r#"id="account-nav-overview""#,
+            r#"<div class="anvil-brand-row">"#,
+            r#"<ul class="anvil-account-nav-top">"#,
         ] {
             assert_eq!(html.matches(id).count(), 1, "{id}: {html}");
         }
-        // Overview first in the navigation.
+        // Overview first in the navigation, in its own list above the groups (09.3-18).
         assert!(html.find("account-nav-overview") < html.find("account-nav-profile"));
+        assert!(
+            html.find("account-nav-overview") < html.find("class=\"anvil-account-nav-group\""),
+            "{html}"
+        );
         // Header (sign out) comes before the navigation, so the focus order is unchanged.
         assert!(html.find("sign-out-submit") < html.find("account-nav-profile"));
     }

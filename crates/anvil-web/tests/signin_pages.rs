@@ -521,15 +521,25 @@ async fn signed_in_page_puts_its_actions_in_one_row() {
     let row = tag(&html, "message-actions");
     assert!(row.contains("class=\"anvil-actions\""), "{row}");
     let inside = inner(&html, "message-actions");
-    let account = inside.find("id=\"link-account\"").expect("account link in the row");
-    let sign_out = inside.find("id=\"form-sign-out\"").expect("sign-out form in the row");
+    let account = inside
+        .find("id=\"link-account\"")
+        .expect("account link in the row");
+    let sign_out = inside
+        .find("id=\"form-sign-out\"")
+        .expect("sign-out form in the row");
     assert!(account < sign_out, "{inside}");
     assert!(inside.contains("id=\"sign-out-submit\""), "{inside}");
     // The row holds a form, so it is a labelled group rather than a navigation landmark.
-    assert!(row.starts_with("<div role=\"group\" aria-label=\""), "{row}");
+    assert!(
+        row.starts_with("<div role=\"group\" aria-label=\""),
+        "{row}"
+    );
     assert_eq!(html.matches("class=\"anvil-actions\"").count(), 1, "{html}");
     let css = app.get("/assets/anvil.css").await.text();
-    assert!(css.contains(".anvil-actions > form {\n  display: contents;"), "forms join the row");
+    assert!(
+        css.contains(".anvil-actions > form {\n  display: contents;"),
+        "forms join the row"
+    );
 }
 
 #[tokio::test]
@@ -563,15 +573,24 @@ async fn signed_in_not_found_is_a_plain_sentence_with_the_account_in_the_action_
     // Signed out: the way forward is sign-in, in a navigation row.
     app.clear_cookies();
     let html = app.get("/ui/nope").await.html();
-    assert!(tag(&html, "error-actions").starts_with("<nav class=\"anvil-actions\""), "{html}");
-    assert!(inner(&html, "error-actions").contains("id=\"link-login\""), "{html}");
+    assert!(
+        tag(&html, "error-actions").starts_with("<nav class=\"anvil-actions\""),
+        "{html}"
+    );
+    assert!(
+        inner(&html, "error-actions").contains("id=\"link-login\""),
+        "{html}"
+    );
     let css = app.get("/assets/anvil.css").await.text();
     let rule = css
         .split(".anvil-error-sentence {")
         .nth(1)
         .expect("error sentence rule");
     let rule = &rule[..rule.find('}').expect("rule end")];
-    assert!(!rule.contains("background") && !rule.contains("border"), "{rule}");
+    assert!(
+        !rule.contains("background") && !rule.contains("border"),
+        "{rule}"
+    );
 }
 
 #[tokio::test]
@@ -586,7 +605,10 @@ async fn sign_in_or_is_a_divider_with_rules() {
         );
     }
     let css = app.get("/assets/anvil.css").await.text();
-    assert!(css.contains(".anvil-divider::before,\n.anvil-divider::after {"), "{css}");
+    assert!(
+        css.contains(".anvil-divider::before,\n.anvil-divider::after {"),
+        "{css}"
+    );
 }
 
 #[tokio::test]
@@ -595,5 +617,8 @@ async fn help_links_use_the_body_size() {
     // not shrink them and links inside small muted text are reset to the body size.
     let app = TestApp::new().await;
     let css = app.get("/assets/anvil.css").await.text();
-    assert!(css.contains(".anvil-muted a,\n.anvil-message a {\n  font-size: var(--anvil-text-body);"), "{css}");
+    assert!(
+        css.contains(".anvil-muted a,\n.anvil-message a {\n  font-size: var(--anvil-text-body);"),
+        "{css}"
+    );
 }

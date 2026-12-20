@@ -195,11 +195,12 @@ test('account page: connect and disconnect, last method refused', async ({ page,
   await test.step('the linked accounts page offers Connect and passes axe', async () => {
     await signInAtTenant(page, tenant, user.email, user.password);
     await page.goto(linkedPage);
-    await expect(page.locator('#linked-heading')).toBeVisible();
+    await expect(page.locator('#page-heading')).toHaveText('Linked accounts');
     await expect(page.locator('#account-reauth')).toHaveCount(0);
     await expect(page.locator('#linked-none')).toBeVisible();
     await expect(page.locator('#linked-connect-apple-submit')).toHaveAttribute('data-connection', 'apple');
     await expect(page.locator('#account-nav-linked')).toBeVisible();
+    await expect(page.locator('#account-nav-linked')).toHaveAttribute('aria-current', 'page');
     await expectNoA11yViolations(page);
   });
 

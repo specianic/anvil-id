@@ -17,8 +17,9 @@
 {% endfor %}
 </div>
 
-<section class="anvil-account-section" id="sessions" aria-labelledby="sessions-heading">
-<h2 id="sessions-heading">{{ t("sessions.heading") }}</h2>
+{#- No h2 here: it repeated the page h1 (09.3-18). The section has no accessible name of its own,
+    so it is not a second region named by the h1 next to #account-content (axe landmark-unique). -#}
+<section class="anvil-account-section" id="sessions">
 {% if other_count > 0 %}
 <form id="sessions-revoke-others" method="post" action="{{ revoke_others_url }}">
 {{ csrf() }}
@@ -38,7 +39,7 @@
 <td>
 <form id="session-revoke-{{ s.id }}" method="post" action="{{ s.revoke_url }}">
 {{ csrf() }}
-<button type="submit" id="session-revoke-{{ s.id }}-submit" class="anvil-button-danger" aria-label="{% if s.current %}{{ t("sessions.sign_out_this_device", device=s.device) }}{% else %}{{ t("sessions.sign_out_device", device=s.device) }}{% endif %}">{{ t("sessions.sign_out") }}</button>
+<button type="submit" id="session-revoke-{{ s.id }}-submit" class="{% if s.current %}anvil-button-secondary{% else %}anvil-button-danger{% endif %}" aria-label="{% if s.current %}{{ t("sessions.sign_out_this_device", device=s.device) }}{% else %}{{ t("sessions.sign_out_device", device=s.device) }}{% endif %}">{{ t("sessions.sign_out") }}</button>
 </form>
 </td>
 </tr>

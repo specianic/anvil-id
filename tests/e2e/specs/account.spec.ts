@@ -114,10 +114,17 @@ test('every account navigation entry opens its page and passes axe', async ({ pa
   await expect(page.locator('#passkeys-heading')).toBeVisible();
   await expect(page.locator('#totp-begin-submit')).toBeVisible();
 
-  // Linked accounts: reachable (marked current when open), and this user has no linked identity.
+  // Linked accounts: reachable when opened directly, and this user has no linked identity. 09.3-18:
+  // the navigation entry shows (marked current) only when the tenant has connections; opening the
+  // page directly no longer brings a hidden entry back.
   await page.goto(account('linked'));
-  await expect(page.locator('#account-nav-linked')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#linked-none')).toBeVisible();
+  const linked = page.locator('#account-nav-linked');
+  if (navIds.includes('account-nav-linked')) {
+    await expect(linked).toHaveAttribute('aria-current', 'page');
+  } else {
+    await expect(linked).toHaveCount(0);
+  }
 });
 
 test('the password page checkbox is a small box on the same line as its label (B3)', async ({ page }) => {

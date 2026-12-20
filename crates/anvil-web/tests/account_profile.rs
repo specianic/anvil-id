@@ -1316,3 +1316,106 @@ async fn failed_account_form_keeps_only_a_resolved_client() {
         location(&resp)
     );
 }
+
+/// The text of the element with `id` (up to its closing tag), tags stripped.
+fn text_of_id(html: &str, id: &str) -> String {
+    let at = html
+        .find(&format!("id=\"{id}\""))
+        .unwrap_or_else(|| panic!("#{id} in {html}"));
+    let start = html[..at].rfind('<').expect("tag start");
+    let open_end = html[at..].find('>').expect("tag end") + at + 1;
+    let name = html[start + 1..]
+        .split(|c: char| c.is_whitespace() || c == '>')
+        .next()
+        .expect("tag name");
+    let close = html[open_end..]
+        .find(&format!("</{name}>"))
+        .expect("closing tag")
+        + open_end;
+    let mut out = String::new();
+    let mut inside = false;
+    for c in html[open_end..close].chars() {
+        match c {
+            '<' => inside = true,
+            '>' => inside = false,
+            _ if !inside => out.push(c),
+            _ => {}
+        }
+    }
+    out.trim().to_owned()
+}
+
+#[tokio::test]
+async fn password_page_states_the_same_minimum_as_registration() {
+    // 09.3-18: the password change page says the policy's minimum with the registration sentence
+    // (password.min_length), never a hard-coded number.
+    let app = TestApp::with(|c| c.password_policy.min_len = 12).await;
+    let registration = app.get("/ui/registration").await;
+    let registration = follow_prg(&app, registration).await.html();
+    let sentence = "Use at least 12 characters.";
+    assert!(
+        registration.contains(&format!(
+            "data-message-key=\"password.min_length\">{sentence}</p>"
+        )),
+        "{registration}"
+    );
+    register(&app, "", EMAIL, PASSWORD).await;
+    let resp = login(&app, "", EMAIL, PASSWORD).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let html = app.get("/ui/account/password").await.html();
+    let help = text_of_id(&html, "new-password-help");
+    assert!(help.starts_with(sentence), "{help}");
+    assert!(!help.contains(" 8 "), "{help}");
+}
+
+#[tokio::test]
+async fn account_pages_do_not_repeat_their_heading_and_email_verified_is_a_badge() {
+    // 09.3-18: no account page has an h2 that repeats its h1; "(verified)" on the Email page is
+    // the overview's badge.
+    let app = signed_in().await;
+    for page in [
+        "/ui/account/profile",
+        "/ui/account/email",
+        "/ui/account/password",
+        "/ui/account/sessions",
+        "/ui/account/linked",
+    ] {
+        let html = app.get(page).await.html();
+        let h1 = text_of_id(&html, "page-heading").to_lowercase();
+        for id in [
+            "profile-heading",
+            "email-heading",
+            "password-heading",
+            "sessions-heading",
+            "linked-heading",
+        ] {
+            assert!(!html.contains(&format!("id=\"{id}\"")), "{page}: #{id}");
+        }
+        for h2 in html.split("<h2").skip(1) {
+            let text =
+                h2[h2.find('>').expect("h2") + 1..h2.find("</h2>").expect("h2 end")].to_lowercase();
+            assert!(!text.contains(&h1), "{page}: h2 {text:?} repeats h1 {h1:?}");
+        }
+    }
+    let tenant = default_tenant(&app);
+    let user = user_id(&app, EMAIL).await;
+    app.storage()
+        .users()
+        .update(
+            tenant.id,
+            user,
+            &anvil_core::model::UserUpdate {
+                email_verified: Some(true),
+                ..anvil_core::model::UserUpdate::default()
+            },
+            app.clock().now(),
+        )
+        .await
+        .expect("update")
+        .expect("user");
+    let html = app.get("/ui/account/email").await.html();
+    assert!(
+        html.contains("<span class=\"anvil-badge\" id=\"email-verified\">"),
+        "{html}"
+    );
+}

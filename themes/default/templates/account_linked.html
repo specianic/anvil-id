@@ -17,8 +17,9 @@
 <p class="anvil-message anvil-message-info" id="account-reauth">{{ t("linked.reauth_before") }} <a id="link-reauth" href="{{ login_url }}">{{ t("linked.reauth_link") }}</a> {{ t("linked.reauth_after") }}</p>
 {% endif %}
 
-<section class="anvil-account-section" id="linked" aria-labelledby="linked-heading">
-<h2 id="linked-heading">{{ t("linked.heading") }}</h2>
+{#- No h2 here: it repeated the page h1 (09.3-18). The section has no accessible name of its own,
+    so it is not a second region named by the h1 next to #account-content (axe landmark-unique). -#}
+<section class="anvil-account-section" id="linked">
 {% if linked %}
 <table class="anvil-table" id="linked-list">
 <caption>{{ t("linked.caption") }}</caption>

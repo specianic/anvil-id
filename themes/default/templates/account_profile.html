@@ -14,8 +14,9 @@
 <p class="anvil-message anvil-message-{{ m.level }}" id="account-msg-{{ loop.index }}" data-message-key="{{ m.key }}"{% if m.level == "error" %} role="alert"{% endif %}>{{ m.text }}</p>
 {% endfor %}
 </div>
-<section class="anvil-account-section" id="profile" aria-labelledby="profile-heading">
-<h2 id="profile-heading">{{ t("profile.heading") }}</h2>
+{#- No h2 here: it repeated the page h1 (09.3-18). The section has no accessible name of its own,
+    so it is not a second region named by the h1 next to #account-content (axe landmark-unique). -#}
+<section class="anvil-account-section" id="profile">
 <p class="anvil-muted" id="profile-intro">{{ t("account_content.profile_intro") }}</p>
 <form id="profile-form" method="post" action="{{ action }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

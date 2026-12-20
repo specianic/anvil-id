@@ -625,3 +625,16 @@ async fn last_used_updates_after_an_upstream_sign_in() {
     let user = upstream_only_user(&u).await;
     assert!(links(&u.app, &user).await[0].last_used_at.is_some());
 }
+
+#[tokio::test]
+async fn without_connections_the_page_opened_directly_adds_no_navigation_entry() {
+    // 09.3-18: opening /linked directly no longer brings the hidden navigation item back.
+    let app = TestApp::new().await;
+    register(&app, "", BOB, PASSWORD).await;
+    let resp = login(&app, "", BOB, PASSWORD).await;
+    assert!(resp.status == 200 || resp.status == 303, "{}", resp.text());
+    let html = page(&app).await;
+    assert!(!html.contains("id=\"account-nav-linked\""), "{html}");
+    assert!(html.contains("id=\"linked-none\""), "{html}");
+    assert!(!html.contains("id=\"linked-heading\""), "{html}");
+}

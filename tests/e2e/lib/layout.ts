@@ -152,3 +152,42 @@ export async function expectActionRow(page: Page, row: string, ids: string[]): P
   }
 }
 
+/**
+ * The current item (`[aria-current="page"]`) of `nav` is fully inside the viewport and inside its
+ * nav box, and the nav does not scroll sideways (09.3-18, N2). One synchronous evaluate, so it
+ * also works with JavaScript off.
+ */
+export async function expectCurrentNavItemVisible(page: Page, nav = '#account-nav'): Promise<void> {
+  const report = await page.evaluate((sel: string) => {
+    const n = document.querySelector(sel);
+    if (!n) return { error: `${sel} not found` };
+    const current = n.querySelector('[aria-current="page"]');
+    if (!current) return { error: `no [aria-current="page"] in ${sel}` };
+    const c = current.getBoundingClientRect();
+    const b = n.getBoundingClientRect();
+    return {
+      error: '',
+      id: current.id,
+      item: { top: c.top, left: c.left, right: c.right, bottom: c.bottom, width: c.width, height: c.height },
+      nav: { top: b.top, left: b.left, right: b.right, bottom: b.bottom },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      scrollWidth: (n as HTMLElement).scrollWidth,
+      clientWidth: (n as HTMLElement).clientWidth,
+    };
+  }, nav);
+  expect(report.error, report.error).toBe('');
+  const r = report as Required<typeof report> & {
+    item: Rect;
+    nav: { top: number; left: number; right: number; bottom: number };
+    viewport: { width: number; height: number };
+  };
+  const where = `#${r.id} of ${nav} on ${page.url()}`;
+  expect(r.item.width > 0 && r.item.height > 0, `${where} is rendered`).toBe(true);
+  expect(r.item.left, `${where} starts inside the viewport`).toBeGreaterThanOrEqual(-0.5);
+  expect(r.item.right, `${where} ends inside the viewport`).toBeLessThanOrEqual(r.viewport.width + 0.5);
+  expect(r.item.top, `${where} is below the top edge`).toBeGreaterThanOrEqual(-0.5);
+  expect(r.item.bottom, `${where} is visible without scrolling`).toBeLessThanOrEqual(r.viewport.height + 0.5);
+  expect(r.item.left, `${where} inside its nav`).toBeGreaterThanOrEqual(r.nav.left - 0.5);
+  expect(r.item.right, `${where} inside its nav`).toBeLessThanOrEqual(r.nav.right + 0.5);
+  expect(r.scrollWidth, `${nav} does not scroll sideways on ${page.url()}`).toBeLessThanOrEqual(r.clientWidth);
+}

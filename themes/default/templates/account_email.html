@@ -17,9 +17,10 @@
 {% if not recent_auth %}
 <p class="anvil-message anvil-message-info" id="account-reauth">{{ t("email_change.reauth_before") }} <a id="link-reauth" href="{{ login_url }}">{{ t("email_change.reauth_link") }}</a> {{ t("email_change.reauth_after") }}</p>
 {% endif %}
-<section class="anvil-account-section" id="email" aria-labelledby="email-heading">
-<h2 id="email-heading">{{ t("email_change.heading") }}</h2>
-<p>{{ t("email_change.current") }} <strong id="current-email"><bdi>{{ email }}</bdi></strong> {% if email_verified %}<span id="email-verified">{{ t("email_change.verified") }}</span>{% else %}<span id="email-unverified">{{ t("email_change.unverified") }}</span>{% endif %}</p>
+{#- No h2 here: it repeated the page h1 (09.3-18). The section has no accessible name of its own,
+    so it is not a second region named by the h1 next to #account-content (axe landmark-unique). -#}
+<section class="anvil-account-section" id="email">
+<p>{{ t("email_change.current") }} <strong id="current-email"><bdi>{{ email }}</bdi></strong> {% if email_verified %}<span class="anvil-badge" id="email-verified">{{ t("account_overview.email_verified") }}</span>{% else %}<span class="anvil-status-warn" id="email-unverified">{{ t("account_overview.email_unverified") }}</span>{% endif %}</p>
 <form id="email-change" method="post" action="{{ action }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <div class="anvil-field">
@@ -31,8 +32,7 @@
 </form>
 </section>
 {% elif mode == "confirm" %}
-<section class="anvil-account-section" id="email-confirm-section" aria-labelledby="email-confirm-heading">
-<h2 id="email-confirm-heading">{{ t("email_confirm.heading") }}</h2>
+<section class="anvil-account-section" id="email-confirm-section">
 <p>{{ t("email_confirm.explain") }}</p>
 <form id="email-confirm" method="post" action="{{ confirm_action }}">
 <input type="hidden" id="token" name="token" value="{{ token }}">

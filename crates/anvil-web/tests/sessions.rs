@@ -950,3 +950,26 @@ async fn admin_lists_and_revokes_sessions_with_the_admin_actor() {
         ]
     );
 }
+
+#[tokio::test]
+async fn this_device_sign_out_is_secondary_and_other_sessions_stay_danger() {
+    // 09.3-18: signing out this browser is not destructive for the account; other sessions are.
+    let app = TestApp::new().await;
+    let alice = user(&app, "alice@example.com").await;
+    let (a, browser_a) = sign_in(&app, alice, "192.0.2.10", UA_A).await;
+    let (b, _browser_b) = sign_in(&app, alice, "192.0.2.11", UA_B).await;
+    let html = browser_a.page().await;
+    assert!(
+        html.contains(&format!(
+            "id=\"session-revoke-{a}-submit\" class=\"anvil-button-secondary\""
+        )),
+        "{html}"
+    );
+    assert!(
+        html.contains(&format!(
+            "id=\"session-revoke-{b}-submit\" class=\"anvil-button-danger\""
+        )),
+        "{html}"
+    );
+    assert!(!html.contains("id=\"sessions-heading\""), "{html}");
+}

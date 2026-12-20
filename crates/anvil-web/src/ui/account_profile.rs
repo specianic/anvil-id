@@ -994,6 +994,8 @@ async fn render_password(
         recent_auth => profile.recent_auth,
         login_url => NavContext::login_returning_to(tenant, AccountSection::Password),
         revoke_others => revoke_others,
+        // The minimum registration states (`password.min_length`), from the same policy.
+        password_min_length => state.config().password_policy.min_len,
     };
     render(
         state,

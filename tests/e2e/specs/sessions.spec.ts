@@ -62,6 +62,9 @@ test('list, sign out another browser, sign out all others, sign out this browser
       'This device',
     );
     await expect(a.page.locator('tr[data-current] #session-current-marker')).toHaveClass(/anvil-badge/);
+    // 09.3-18: signing out this device is a secondary button; other sessions keep the danger one.
+    await expect(a.page.locator('tr[data-current] button[id^="session-revoke-"]')).toHaveClass(/anvil-button-secondary/);
+    await expect(a.page.locator('tr:not([data-current]) button[id^="session-revoke-"]')).toHaveClass(/anvil-button-danger/);
     await expect(a.page.locator('#account-nav-sessions')).toHaveAttribute('aria-current', 'page');
     await expect(a.page.locator('#sessions-revoke-others-submit')).toBeVisible();
     // Readable devices: "<browser> on <OS>", never the raw user agent.

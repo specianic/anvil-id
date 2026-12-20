@@ -288,8 +288,8 @@ async fn system_tenant_account_pages_lead_back_to_the_console() {
     }
 }
 
-/// Linked accounts is offered only when the tenant has an upstream connection (it is still
-/// reachable, and marked, when opened directly).
+/// Linked accounts is offered only when the tenant has an upstream connection (the page stays
+/// reachable when opened directly, without a navigation entry).
 #[tokio::test]
 async fn linked_accounts_entry_only_with_upstream_connections() {
     use anvil_core::model::{ConnectionConfig, ConnectionId, NewConnection, OidcConfig};
@@ -298,17 +298,11 @@ async fn linked_accounts_entry_only_with_upstream_connections() {
     signed_in_at(&app, "").await;
     for page in ACCOUNT_PAGES {
         let html = app.get(page).await.html();
-        if page == "/ui/account/linked" {
-            assert!(
-                tag(&html, "account-nav-linked").contains("aria-current=\"page\""),
-                "{page}"
-            );
-        } else {
-            assert!(
-                !html.contains("id=\"account-nav-linked\""),
-                "{page}: {html}"
-            );
-        }
+        // 09.3-18: not even on /linked opened directly (it no longer brings the item back).
+        assert!(
+            !html.contains("id=\"account-nav-linked\""),
+            "{page}: {html}"
+        );
     }
     let html = app.get("/ui/account/").await.html();
     assert!(!html.contains("id=\"overview-link-linked\""), "{html}");
@@ -345,10 +339,64 @@ async fn linked_accounts_entry_only_with_upstream_connections() {
             Some("/ui/account/linked"),
             "{page}"
         );
+        if page == "/ui/account/linked" {
+            assert!(
+                tag(&html, "account-nav-linked").contains("aria-current=\"page\""),
+                "{page}"
+            );
+        }
     }
     let html = app.get("/ui/account/").await.html();
     assert_eq!(
         href(&html, "overview-link-linked").as_deref(),
         Some("/ui/account/linked")
     );
+}
+
+#[tokio::test]
+async fn overview_stands_above_the_groups_and_the_header_shows_the_brand() {
+    // 09.3-18: Overview is its own list before the first group (not under "Personal info"); the
+    // header shows the monogram and the tenant name in the sign-in brand row.
+    let app = app().await;
+    signed_in_at(&app, "").await;
+    for page in ACCOUNT_PAGES {
+        let html = app.get(page).await.html();
+        let overview = html.find("id=\"account-nav-overview\"").expect("overview");
+        let first_group = html
+            .find("class=\"anvil-account-nav-group\"")
+            .expect("a group");
+        assert!(overview < first_group, "{page}: overview before the groups");
+        assert!(
+            html.find("id=\"account-nav-profile\"") > Some(first_group),
+            "{page}"
+        );
+        // Order of the ids is unchanged.
+        assert!(overview < html.find("id=\"account-nav-profile\"").expect("profile"));
+        let header_start = html.find("id=\"account-header\"").expect("header");
+        let header_end = html[header_start..].find("</header>").expect("end") + header_start;
+        let header = &html[header_start..header_end];
+        assert!(
+            header.contains("class=\"anvil-brand-row\""),
+            "{page}: {header}"
+        );
+        assert!(
+            header.contains(
+                "<span class=\"anvil-monogram\" id=\"brand-monogram\" aria-hidden=\"true\">"
+            ),
+            "{page}: {header}"
+        );
+        assert!(
+            header.contains("<p class=\"anvil-tenant\">Default</p>"),
+            "{page}: {header}"
+        );
+        // No h2 repeats the page heading.
+        let h1_at =
+            html.find("<h1 id=\"page-heading\">").expect("h1") + "<h1 id=\"page-heading\">".len();
+        let h1 = html[h1_at..h1_at + html[h1_at..].find("</h1>").expect("h1 end")].to_lowercase();
+        for h2 in html.split("<h2").skip(1) {
+            let text =
+                h2[h2.find('>').expect("h2") + 1..h2.find("</h2>").expect("h2 end")].to_lowercase();
+            assert!(!text.contains(&h1), "{page}: h2 {text:?} repeats h1 {h1:?}");
+        }
+    }
 }

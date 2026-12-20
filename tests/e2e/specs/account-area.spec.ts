@@ -14,6 +14,10 @@
 //   account page has a way back (expectWayBack) and fits 390px; a system-tenant admin sees
 //   "Back to console" (#link-console) leading to /console/.
 //
+// - 09.3-18: on a 390 px phone the current navigation item is visible on load (no sideways
+//   scrolling; Overview plus the current group), the header is at most 96 px high, emails do not
+//   break mid-word, no h2 repeats the page heading, and Overview stands above the groups.
+//
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
 
 import { expect, test, type Page } from '@playwright/test';
@@ -32,7 +36,7 @@ import {
 } from '../lib/anvil';
 import { enrolTotp, signInDirect } from '../lib/account';
 import { expectConsoleHome } from '../lib/console';
-import { expectNoHorizontalOverflow, expectWayBack } from '../lib/layout';
+import { expectCurrentNavItemVisible, expectNoHorizontalOverflow, expectWayBack } from '../lib/layout';
 
 const account = (path: string) => `${anvilUrl()}/ui/account/${path}`;
 
@@ -67,15 +71,13 @@ test('every account page shows who is signed in and signs out with a POST', asyn
   await page.goto(account('profile'));
   await expectNoA11yViolations(page);
 
-  // 1.3 layout: on a phone every account page fits 390px; the navigation is one row that
-  // scrolls inside itself, below the header bar, and the heading is inside the content column.
+  // 1.3 layout: on a phone every account page fits 390px, below the header bar, and the heading
+  // is inside the content column. 09.3-18 (N2): the navigation never scrolls sideways and its
+  // current item is fully visible on load.
   for (const path of ['profile', 'email', 'password', 'security', 'sessions', 'apps', 'linked']) {
     await page.goto(account(path));
     await expectNoHorizontalOverflow(page, 390);
-    const navLinks = await page.locator('#account-nav a').evaluateAll((els) =>
-      els.map((e) => Math.round(e.getBoundingClientRect().top)),
-    );
-    expect(new Set(navLinks).size, `one navigation row on ${path}`).toBe(1);
+    await expectCurrentNavItemVisible(page);
     await expect(page.locator('main #page-heading')).toBeVisible();
     await expect(page.locator('main #account-content')).toHaveCount(1);
   }
@@ -122,7 +124,8 @@ test('an account link from a static app offers "Back to <app>"', async ({ page }
   await expectNoA11yViolations(page);
   await expectNoHorizontalOverflow(page, 390);
 
-  // The account navigation keeps the app.
+  // The account navigation keeps the app (desktop: on a phone only the current group is shown).
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('#account-nav-sessions').click();
   await expect(page).toHaveURL(
     (url) => url.pathname.endsWith('/ui/account/sessions') && url.searchParams.get('client_id') === client.client_id,
@@ -299,4 +302,59 @@ test('a system-tenant admin sees "Back to console" on every account page', async
   await signInDirect(page, user.email, user.password);
   await page.goto(account(''));
   await expect(page.locator('#link-console')).toHaveCount(0);
+});
+
+test('phone account frame: current item visible, compact header, whole emails, no repeated heading (N2)', async ({
+  page,
+}) => {
+  const user = await newUser('area-phone');
+  await signInDirect(page, user.email, user.password);
+  for (const path of ACCOUNT_PAGES) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(account(path));
+    await expectCurrentNavItemVisible(page);
+    await expectNoHorizontalOverflow(page, 390);
+    // Overview and the current group only; the others are hidden on a phone.
+    await expect(page.locator('#account-nav-overview')).toBeVisible();
+    const header = await page.locator('#account-header').boundingBox();
+    expect(header?.height ?? 999, `header height on ${path || 'overview'}`).toBeLessThanOrEqual(96);
+    const rects = await page.locator('#account-identity').evaluate((e) => e.getClientRects().length);
+    expect(rects, `#account-identity on one line on ${path || 'overview'}`).toBe(1);
+    // No h2 repeats the page heading.
+    const h1 = ((await page.locator('#page-heading').textContent()) ?? '').trim().toLowerCase();
+    for (const h2 of await page.locator('main h2').allTextContents()) {
+      expect(h2.trim().toLowerCase(), `h2 repeats the h1 on ${path || 'overview'}`).not.toContain(h1);
+    }
+  }
+  await page.goto(account(''));
+  expect(await page.locator('#overview-email').evaluate((e) => e.getClientRects().length)).toBe(1);
+  await expect(page.locator('#account-header .anvil-brand-row .anvil-tenant')).toHaveCSS('font-weight', '600');
+  await expect(page.locator('#account-header #brand-monogram')).toBeVisible();
+  await page.goto(account('email'));
+  await expect(page.locator('#email-verified')).toHaveClass('anvil-badge');
+
+  // Desktop: the side navigation shows every group, Overview above the first group heading.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(account('sessions'));
+  for (const id of ['#account-nav-overview', '#account-nav-profile', '#account-nav-security', '#account-nav-apps']) {
+    await expect(page.locator(id)).toBeVisible();
+  }
+  const overview = await page.locator('#account-nav-overview').boundingBox();
+  const heading = await page.locator('#account-nav-heading-account').boundingBox();
+  expect(overview && heading && overview.y + overview.height <= heading.y, 'Overview above Personal info').toBe(true);
+});
+
+test('a 64-character address fits a 320 px screen on the account pages', async ({ page }) => {
+  const email = `${'long'.repeat(10)}-${randomPassword().slice(0, 8).toLowerCase().replace(/[^a-z0-9]/g, 'x')}`
+    .padEnd(51, 'x')
+    .slice(0, 51) + '@example.test';
+  expect(email).toHaveLength(64);
+  const password = randomPassword();
+  await createUser(await adminToken(creds), { email, password, email_verified: true });
+  await signInDirect(page, email, password);
+  for (const path of ['', 'profile', 'email', 'sessions']) {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto(account(path));
+    await expectNoHorizontalOverflow(page, 320);
+  }
 });

@@ -44,7 +44,7 @@ test('connect and disconnect on /ui/account/linked without JavaScript', async ({
 
   await test.step('the page renders with a Connect form', async () => {
     await page.goto(linkedPage);
-    await expect(page.locator('#linked-heading')).toBeVisible();
+    await expect(page.locator('#page-heading')).toHaveText('Linked accounts');
     await expect(page.locator('#linked-none')).toBeVisible();
     await expect(page.locator('form#linked-connect-github')).toHaveAttribute('method', 'post');
   });

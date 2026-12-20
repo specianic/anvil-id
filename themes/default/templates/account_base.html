@@ -15,7 +15,14 @@
                     tenant only: #link-console "Back to console") and linked_nav (the tenant
                     has upstream connections: shows #account-nav-linked)
     Way back (1.3): #link-back-to-app when set, #link-console in the system tenant, and always
-    the Overview entry (#account-nav-overview) first in the navigation.
+    the Overview entry (#account-nav-overview) first in the navigation, in its own list above the
+    groups (09.3-18). #account-nav-linked shows only when the tenant has connections, also on
+    /ui/account/linked opened directly.
+    Header (09.3-18): the monogram (#brand-monogram, hidden by the tenant theme when there is a
+    logo) and the tenant name in the sign-in brand row (.anvil-brand-row).
+    Phone (below 48rem): the navigation never scrolls sideways; it shows Overview and the group
+    of the current section (CSS :has), so the current item is visible without JavaScript; every
+    section stays reachable from the overview's section links.
     Child templates fill {% block account %}.
     Layout (1.3): fills base.html's body_attrs (class anvil-layout-account) and frame blocks with
     a header bar (tenant, signed-in user, Sign out), the grouped navigation and the content
@@ -28,8 +35,8 @@
 <header class="anvil-account-header"{% if header %} id="account-header"{% endif %}>
 <div class="anvil-account-brand">
 {% if page.theme_css %}<span class="anvil-logo" role="img" aria-label="{{ page.tenant_name | default(page.title) }}"></span>
-{% endif %}{% if page.tenant_name %}<p class="anvil-tenant">{{ page.tenant_name }}</p>{% endif %}
-</div>
+{% endif %}{% if page.monogram or page.tenant_name %}<div class="anvil-brand-row">{% if page.monogram %}<span class="anvil-monogram" id="brand-monogram" aria-hidden="true">{{ page.monogram }}</span>{% endif %}{% if page.tenant_name %}<p class="anvil-tenant">{{ page.tenant_name }}</p>{% endif %}</div>
+{% endif %}</div>
 {{ self.account_identity() }}</header>
 {{ self.account_navigation() }}<main id="main" class="anvil-account-main" aria-labelledby="page-heading">
 <h1 id="page-heading">{{ self.heading() }}</h1>
@@ -42,7 +49,7 @@
 {% block account_identity %}
 {% set header = account_header | default(none) %}
 {% if header -%}
-<p>{{ t("nav.signed_in_as") }} <strong id="account-identity">{{ header.email }}</strong></p>
+<p class="anvil-account-identity">{{ t("nav.signed_in_as") }} <strong id="account-identity">{{ header.email }}</strong></p>
 {% if header.back_to_app -%}
 <a id="link-back-to-app" href="{{ header.back_to_app.href }}">{{ t("errors_friendly.back_to_app", app=header.back_to_app.name) }}</a>
 {% endif -%}
@@ -61,10 +68,12 @@
 {% set header = account_header | default(none) %}
 {% set q = header.nav_query if header else "" %}
 <nav class="anvil-account-nav" id="account-nav" aria-label="{{ t("account_nav.label") }}">
+<ul class="anvil-account-nav-top">
+<li><a id="account-nav-overview" href="{{ base }}/ui/account/{{ q }}"{% if current == "overview" %} aria-current="page"{% endif %}>{{ t("account_nav.overview") }}</a></li>
+</ul>
 <div class="anvil-account-nav-group">
 <p class="anvil-account-nav-heading" id="account-nav-heading-account">{{ t("account_layout.group_account") }}</p>
 <ul aria-labelledby="account-nav-heading-account">
-<li><a id="account-nav-overview" href="{{ base }}/ui/account/{{ q }}"{% if current == "overview" %} aria-current="page"{% endif %}>{{ t("account_nav.overview") }}</a></li>
 <li><a id="account-nav-profile" href="{{ base }}/ui/account/profile{{ q }}"{% if current == "profile" %} aria-current="page"{% endif %}>{{ t("account_nav.profile") }}</a></li>
 <li><a id="account-nav-email" href="{{ base }}/ui/account/email{{ q }}"{% if current == "email" %} aria-current="page"{% endif %}>{{ t("account_nav.email") }}</a></li>
 <li><a id="account-nav-password" href="{{ base }}/ui/account/password{{ q }}"{% if current == "password" %} aria-current="page"{% endif %}>{{ t("account_nav.password") }}</a></li>
@@ -81,7 +90,7 @@
 <p class="anvil-account-nav-heading" id="account-nav-heading-apps">{{ t("account_layout.group_apps") }}</p>
 <ul aria-labelledby="account-nav-heading-apps">
 <li><a id="account-nav-apps" href="{{ base }}/ui/account/apps{{ q }}"{% if current == "apps" %} aria-current="page"{% endif %}>{{ t("account_nav.apps") }}</a></li>
-{% if (header and header.linked_nav) or current == "linked" %}<li><a id="account-nav-linked" href="{{ base }}/ui/account/linked{{ q }}"{% if current == "linked" %} aria-current="page"{% endif %}>{{ t("account_nav.linked") }}</a></li>
+{% if header and header.linked_nav %}<li><a id="account-nav-linked" href="{{ base }}/ui/account/linked{{ q }}"{% if current == "linked" %} aria-current="page"{% endif %}>{{ t("account_nav.linked") }}</a></li>
 {% endif %}{% if account_attributes_nav | default(false) %}<li><a id="account-nav-attributes" href="{{ base }}/ui/account/attributes{{ q }}"{% if current == "attributes" %} aria-current="page"{% endif %}>{{ t("account_nav.attributes") }}</a></li>{% endif %}
 </ul>
 </div>
