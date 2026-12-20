@@ -28,7 +28,9 @@
 use std::sync::Arc;
 
 use anvil_core::error::CoreError;
-use anvil_core::model::{BrowserSession, CredentialId, CredentialSummary, FlowId};
+use anvil_core::model::{
+    BrowserSession, CredentialId, CredentialSummary, FlowId, SYSTEM_TENANT_SLUG,
+};
 use anvil_core::service::account::{
     AccountError, AccountFailure, AccountService, SettingsBinding, TotpEnrolment,
 };
@@ -264,6 +266,13 @@ pub(crate) async fn account_header(
     })
 }
 
+/// Whether the account pages warn that 2-step verification is off (09.3-18, N5): only in the
+/// system tenant (the installation's console administrators) and only while the user has neither
+/// a passkey nor the authenticator app. App-tenant users keep the neutral status.
+pub(crate) fn two_step_warning(tenant: &ResolvedTenant, two_step: bool) -> bool {
+    tenant.tenant.slug == SYSTEM_TENANT_SLUG && !two_step
+}
+
 /// The caller's active session, if any.
 async fn session(
     state: &AppState,
@@ -476,6 +485,7 @@ async fn render_overview_with(
         totp_url => flow_url(tenant, "/ui/account/security/totp", flow),
         recovery_codes_url => flow_url(tenant, "/ui/account/security/recovery-codes", flow),
         added_passkey => added_passkey,
+        two_step_warning => two_step_warning(tenant, !overview.passkeys.is_empty() || overview.totp.is_some()),
     };
     render(
         state,

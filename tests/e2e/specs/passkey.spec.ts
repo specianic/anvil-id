@@ -124,8 +124,18 @@ test('a passkey registered on the account page is a resident credential', async 
 
   await openAccountSecurity(page);
   await expect(page.locator('#passkeys-empty')).toBeVisible();
+  // 09.3-18 (N4): one method row (title, description, status once, action); the name field has a hint.
+  const row = page.locator('#method-passkeys');
+  for (const part of ['.anvil-method-title', '.anvil-method-desc', '.anvil-method-status', '.anvil-method-action']) {
+    await expect(row.locator(part)).toHaveCount(1);
+  }
+  await expect(row.getByText('Not set up')).toHaveCount(1);
+  await expect(row.locator('#label')).toHaveAttribute('aria-describedby', 'passkey-name-hint');
+  await expect(page.locator('#passkey-name-hint')).toHaveText('Helps you tell your passkeys apart, e.g. Work laptop.');
   await registerPasskey(page, 'Work laptop');
   await expect(page.locator('#passkey-list tbody tr')).toHaveCount(1);
+  await expect(page.locator('#method-passkeys .anvil-method-status')).toHaveText('1 passkey');
+  await expect(page.locator('#two-step-cta')).toHaveCount(0);
 
   const stored = await authenticator.getCredentials();
   expect(stored).toHaveLength(1);

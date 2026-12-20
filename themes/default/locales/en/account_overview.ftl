@@ -47,3 +47,8 @@ security-passkey_new = New
 security-totp_intro = An authenticator app on your phone gives you a one-time code at sign-in.
 security-recovery_codes_heading = Recovery codes
 security-recovery_codes_intro = Each code signs you in once if you lose your authenticator app. Keep them somewhere safe.
+
+## 09.3-18: the 2-step set-up action, the console-administrator warning, the passkey name hint
+security-two_step_cta = Set up 2-step verification
+security-two_step_warning = Console administrators should turn on 2-step verification.
+security-passkey_name_hint = Helps you tell your passkeys apart, e.g. Work laptop.

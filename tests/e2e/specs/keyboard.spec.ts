@@ -492,6 +492,12 @@ for (const vp of PHASE3_VIEWPORTS) {
       const overview = await expectDomTabOrder(page, 'body');
       expect(overview.slice(0, ACCOUNT_CHROME.length)).toEqual(ACCOUNT_CHROME);
       expect(overview).toContain('totp-begin-submit');
+      // 09.3-18: "2-step verification: Off" has its set-up action first in the content, and it
+      // moves the keyboard user to the authenticator app row.
+      expect(overview[ACCOUNT_CHROME.length], `tab stops: ${overview.join(' > ')}`).toBe('two-step-cta');
+      await page.locator('#two-step-cta').focus();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL((url) => url.hash === '#totp');
       await expectTargetSizes(page);
 
       // Start enrolment by keyboard.

@@ -91,6 +91,13 @@ test('TOTP enrolment, sign-in, replay rejection and single-use recovery codes', 
   });
   await page.locator('#link-account-security').click();
   await expect(page.locator('#recovery-codes-count')).toHaveText('10');
+  // 09.3-18 (N4): the authenticator app and the recovery codes are method rows of one shape.
+  for (const id of ['#method-totp', '#method-recovery-codes']) {
+    for (const part of ['.anvil-method-title', '.anvil-method-desc', '.anvil-method-status', '.anvil-method-action']) {
+      await expect(page.locator(`${id} ${part}`)).toHaveCount(1);
+    }
+  }
+  await expect(page.locator('#method-totp .anvil-method-status .anvil-status-ok')).toHaveText('On');
 
   // The code that confirmed the enrolment cannot be used to sign in (its step is used up).
   const enrolmentCode = totp(enrolment.secret, enrolment.step * 30);

@@ -10,9 +10,15 @@
     method-passkeys, method-totp and method-recovery-codes; passkeys-intro explains passkeys;
     passkey-added-name names a passkey just added. The passkey name field (.anvil-passkey-name)
     only shows once webauthn.js revealed the Add button (CSS), so there is no orphan field
-    without JavaScript (1.3). -#}
+    without JavaScript (1.3); its hint passkey-name-hint is linked by aria-describedby.
+    09.3-18: the three rows come from the one macro of account_method_row.html (title,
+    description, status shown once, one action). "2-step verification: Off" carries the set-up
+    action two-step-cta (an anchor to #totp, no JavaScript). two_step_warning (handler: system
+    tenant without passkey or TOTP) turns the Off status to the warning tone and shows the
+    callout two-step-warning. Without passkeys the passkey status mark is passkeys-empty. -#}
 {% extends "account_base.html" %}
 {% block account %}
+{% import "account_method_row.html" as methods %}
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
 <div class="anvil-form-messages" id="account-messages" aria-live="polite">
 {% for m in messages %}
@@ -23,17 +29,33 @@
 <p class="anvil-message anvil-message-info" id="passkey-added-name">{{ t("security.passkey_added_name") }} <bdi>{{ added_passkey }}</bdi></p>
 {% endif %}
 {% set two_step = passkeys or totp %}
-<p class="anvil-status-line" id="two-step-status" data-state="{{ "on" if two_step else "off" }}">{{ t("security.two_step_label") }} {% if two_step %}<span class="anvil-status-ok">{{ t("account_overview.two_step_on") }}</span>{% else %}<span class="anvil-status-off">{{ t("account_overview.two_step_off") }}</span>{% endif %}</p>
+{% set warn = two_step_warning | default(false) %}
+<p class="anvil-status-line" id="two-step-status" data-state="{{ "on" if two_step else "off" }}">{{ t("security.two_step_label") }} {% if two_step %}<span class="anvil-status-ok">{{ t("account_overview.two_step_on") }}</span>{% else %}<span class="{{ "anvil-status-warn" if warn else "anvil-status-off" }}">{{ t("account_overview.two_step_off") }}</span> <a id="two-step-cta" href="#totp">{{ t("security.two_step_cta") }}</a>{% endif %}</p>
+{% if warn and not two_step %}
+<p class="anvil-callout anvil-callout-warning" id="two-step-warning">{{ t("security.two_step_warning") }}</p>
+{% endif %}
 {% if not recent_auth %}
 <p class="anvil-message anvil-message-info" id="account-reauth">{{ t("security.reauth_before") }} <a id="link-reauth" href="{{ login_url }}">{{ t("security.reauth_link") }}</a> {{ t("security.reauth_after") }}</p>
 {% endif %}
 
 <section class="anvil-account-section" id="passkeys" aria-labelledby="passkeys-heading">
-<div class="anvil-method-row" id="method-passkeys">
-<h2 id="passkeys-heading">{{ t("security.passkeys") }}</h2>
-<p class="anvil-muted" id="passkeys-intro">{{ t("security.passkeys_intro") }}</p>
-<p id="passkeys-status">{% if passkeys %}<span class="anvil-status-ok">{{ t("account_overview.passkeys", count=passkeys|length) }}</span>{% else %}<span class="anvil-status-off">{{ t("security.status_not_set_up") }}</span>{% endif %}</p>
+{% call methods.method_row("method-passkeys", "passkeys-heading", 2, t("security.passkeys"), t("security.passkeys_intro"),
+    "anvil-status-ok" if passkeys else "anvil-status-off",
+    t("account_overview.passkeys", count=passkeys|length) if passkeys else t("security.status_not_set_up"),
+    desc_id="passkeys-intro", status_id="passkeys-status", status_span_id="" if passkeys else "passkeys-empty") -%}
+<form id="passkey-register" method="post" action="{{ passkey_url }}" data-webauthn="register" data-options-url="{{ passkey_options_url }}" data-webauthn-msg-cancelled="{{ t("security.webauthn.cancelled") }}" data-webauthn-msg-failed="{{ t("security.webauthn.failed") }}" novalidate>
+{{ csrf() }}
+<input type="hidden" id="response" name="response" value="">
+<div class="anvil-field anvil-passkey-name">
+<label for="label">{{ t("security.passkey_name") }} <span class="anvil-optional">{{ t("form.optional") }}</span></label>
+<input id="label" name="label" type="text" maxlength="64" autocomplete="off" aria-describedby="passkey-name-hint">
+<p class="anvil-field-hint" id="passkey-name-hint">{{ t("security.passkey_name_hint") }}</p>
 </div>
+<button type="button" id="passkey-register-submit" data-webauthn-trigger hidden>{{ t("security.add_passkey") }}</button>
+<p class="anvil-muted" id="passkey-register-status" data-webauthn-status aria-live="polite"></p>
+<noscript><p class="anvil-muted" id="passkey-register-nojs">{{ t("security.passkey_nojs") }}</p></noscript>
+</form>
+{%- endcall %}
 {% if passkeys %}
 <table class="anvil-table" id="passkey-list">
 <thead><tr><th scope="col">{{ t("security.col_name") }}</th><th scope="col">{{ t("security.col_added") }}</th><th scope="col">{{ t("security.col_last_used") }}</th><th scope="col">{{ t("security.col_action") }}</th></tr></thead>
@@ -53,51 +75,36 @@
 {% endfor %}
 </tbody>
 </table>
-{% else %}
-<p id="passkeys-empty">{{ t("security.no_passkeys") }}</p>
 {% endif %}
-<form id="passkey-register" method="post" action="{{ passkey_url }}" data-webauthn="register" data-options-url="{{ passkey_options_url }}" data-webauthn-msg-cancelled="{{ t("security.webauthn.cancelled") }}" data-webauthn-msg-failed="{{ t("security.webauthn.failed") }}" novalidate>
-{{ csrf() }}
-<input type="hidden" id="response" name="response" value="">
-<div class="anvil-field anvil-passkey-name">
-<label for="label">{{ t("security.passkey_name") }} <span class="anvil-optional">{{ t("form.optional") }}</span></label>
-<input id="label" name="label" type="text" maxlength="64" autocomplete="off">
-</div>
-<button type="button" id="passkey-register-submit" data-webauthn-trigger hidden>{{ t("security.add_passkey") }}</button>
-<p class="anvil-muted" id="passkey-register-status" data-webauthn-status aria-live="polite"></p>
-<noscript><p class="anvil-muted" id="passkey-register-nojs">{{ t("security.passkey_nojs") }}</p></noscript>
-</form>
 </section>
 
 <section class="anvil-account-section" id="totp" aria-labelledby="totp-heading">
-<div class="anvil-method-row" id="method-totp">
-<h2 id="totp-heading">{{ t("security.totp_heading") }}</h2>
 {% if totp %}
-<p class="anvil-muted" id="totp-intro">{{ t("security.totp_intro") }}</p>
-<p id="totp-status"><span class="anvil-status-ok">{{ t("security.status_on") }}</span> {{ t("security.totp_set_up_on") }} <time datetime="{{ totp.created_iso }}">{{ totp.created }}</time>{{ t("security.totp_last_used") }} {% if totp.last_used %}<time datetime="{{ totp.last_used_iso }}">{{ totp.last_used }}</time>{% else %}{{ t("security.never_lower") }}{% endif %}{{ t("punct.period") }}</p>
+{% set totp_detail %}{{ t("security.totp_set_up_on") }} <time datetime="{{ totp.created_iso }}">{{ totp.created }}</time>{{ t("security.totp_last_used") }} {% if totp.last_used %}<time datetime="{{ totp.last_used_iso }}">{{ totp.last_used }}</time>{% else %}{{ t("security.never_lower") }}{% endif %}{{ t("punct.period") }}{% endset %}
+{% call methods.method_row("method-totp", "totp-heading", 2, t("security.totp_heading"), t("security.totp_intro"),
+    "anvil-status-ok", t("security.status_on"), desc_id="totp-intro", status_id="totp-status", status_detail=totp_detail) -%}
 <form id="credential-delete-{{ totp.id }}" method="post" action="{{ totp.delete_url }}">
 {{ csrf() }}
 <button type="submit" id="credential-delete-{{ totp.id }}-submit" class="anvil-button-danger">{{ t("security.remove_totp") }}</button>
 </form>
-{% else %}
-<p class="anvil-muted" id="totp-intro">{{ t("security.totp_not_set_up") }}</p>
-<p id="totp-status"><span class="anvil-status-off">{{ t("security.status_not_set_up") }}</span></p>
-<form id="totp-begin" method="post" action="{{ totp_url }}">
-{{ csrf() }}
-<button type="submit" id="totp-begin-submit" class="anvil-button-secondary">{{ t("security.set_up_totp") }}</button>
-</form>
-{% endif %}
-</div>
-{% if totp %}
-<div class="anvil-method-row" id="method-recovery-codes">
-<h3 id="recovery-codes-heading">{{ t("security.recovery_codes_heading") }}</h3>
-<p class="anvil-muted" id="recovery-codes-intro">{{ t("security.recovery_codes_intro") }}</p>
-<p id="recovery-codes-remaining"><span class="{{ "anvil-status-ok" if recovery_codes_remaining > 2 else "anvil-status-warn" }}">{{ t("security.recovery_codes_left") }} <strong id="recovery-codes-count">{{ recovery_codes_remaining }}</strong></span></p>
+{%- endcall %}
+{% set codes_status %}{{ t("security.recovery_codes_left") }} <strong id="recovery-codes-count">{{ recovery_codes_remaining }}</strong>{% endset %}
+{% call methods.method_row("method-recovery-codes", "recovery-codes-heading", 3, t("security.recovery_codes_heading"), t("security.recovery_codes_intro"),
+    "anvil-status-ok" if recovery_codes_remaining > 2 else "anvil-status-warn", codes_status,
+    desc_id="recovery-codes-intro", status_id="recovery-codes-remaining") -%}
 <form id="recovery-codes-regenerate" method="post" action="{{ recovery_codes_url }}">
 {{ csrf() }}
 <button type="submit" id="recovery-codes-regenerate-submit" class="anvil-button-secondary">{{ t("security.new_recovery_codes") }}</button>
 </form>
-</div>
+{%- endcall %}
+{% else %}
+{% call methods.method_row("method-totp", "totp-heading", 2, t("security.totp_heading"), t("security.totp_intro"),
+    "anvil-status-warn" if warn else "anvil-status-off", t("security.status_not_set_up"), desc_id="totp-intro", status_id="totp-status") -%}
+<form id="totp-begin" method="post" action="{{ totp_url }}">
+{{ csrf() }}
+<button type="submit" id="totp-begin-submit" class="anvil-button-secondary">{{ t("security.set_up_totp") }}</button>
+</form>
+{%- endcall %}
 {% endif %}
 </section>
 <script src="{{ page.asset_base }}/webauthn.js" defer></script>

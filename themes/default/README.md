@@ -255,8 +255,15 @@ Release 0.2 pages:
   linked, attributes). The ids and their order are unchanged; tests select `#account-nav a`.
   Since 1.3 the first entry is `account-nav-overview` (`/ui/account/`, in the first group, before
   `account-nav-profile`), and `account-nav-linked` is rendered only when the tenant has at least
-  one upstream connection (`header.linked_nav`) or the Linked accounts page itself is open. The
-  order is: overview, profile, email, password, security, sessions, apps, linked, attributes.
+  one upstream connection (`header.linked_nav`). Since 1.3.0 (09.3-18) opening the Linked accounts
+  page directly no longer adds the entry, and `account-nav-overview` sits in its own list
+  (`anvil-account-nav-top`) above the groups instead of under "Personal info". The order is:
+  overview, profile, email, password, security, sessions, apps, linked, attributes.
+  Phone rule (below 48rem): the navigation never scrolls sideways. It shows Overview and the group
+  that holds the current item (`aria-current="page"`) as wrapping pills; the other groups are
+  hidden with CSS (`:has()`), so the current item is visible on load without JavaScript and every
+  section stays reachable from the overview's section links. Keyboard order on a phone skips the
+  hidden items; the DOM order is unchanged.
 - Account overview (`account_overview.html`, 1.3): page `account-overview`; cards
   `overview-identity`, `overview-security`, `overview-sessions` (`anvil-overview-card` in the
   `overview-cards` grid); facts `overview-name`, `overview-email`, `overview-email-verified` (an
@@ -265,6 +272,12 @@ Release 0.2 pages:
   (`data-count`); card links `overview-edit-profile`, `overview-manage-security`,
   `overview-manage-sessions`; the section list `overview-links` with one `overview-link-{section}`
   per account page (linked and attributes only when their navigation entries show).
+  Since 1.3.0 (09.3-18), with 2-step verification off, `overview-two-step` is followed by the
+  set-up link `two-step-cta` (the security page's authenticator app row, `…/security#totp`); in
+  the system tenant (console administrators) without a passkey or TOTP the status uses
+  `anvil-status-warn` and the callout `two-step-warning` (`anvil-callout anvil-callout-warning`,
+  "Console administrators should turn on 2-step verification.") stands above the cards. App
+  tenants keep the neutral `anvil-status-off`.
 - Account security: `passkeys`, `passkey-list`, `passkey-{id}`, `passkeys-empty`, `passkey-register`
   (`data-webauthn="register"`), input `label`, `passkey-register-submit`, `passkey-register-status`,
   `passkey-register-nojs`, hidden `response`; `totp`, `totp-status`, `totp-begin` /
@@ -278,6 +291,18 @@ Release 0.2 pages:
   added; the passkey name field (`anvil-passkey-name`) is hidden by `anvil.css` while the Add
   button is hidden, so there is no field without its button when JavaScript is off; re-authentication notice
   `account-reauth` with `link-reauth`.
+  Since 1.3.0 (09.3-18) the three method rows come from one macro, `account_method_row.html`
+  (`method_row(id, heading_id, heading_level, title, description, status_class, status_text, …)`
+  with a `{% call %}` block for the row's one action). An operator who overrides
+  `account_security.html` may import it: `{% import "account_method_row.html" as methods %}`.
+  Each row has the parts `anvil-method-title` (the `h2`/`h3` with the existing heading id),
+  `anvil-method-desc`, `anvil-method-status` (the status, shown once) and `anvil-method-action`.
+  `passkeys-empty` is now the "Not set up" status mark of the passkeys row (the separate "You have
+  no passkeys yet." sentence is gone); the passkey register form is the row's action; the passkey
+  table follows the row. The passkey name field has the hint `passkey-name-hint` (linked with
+  `aria-describedby`). "2-step verification: Off" carries the link `two-step-cta` (an anchor to
+  `#totp`, no JavaScript); in the system tenant without passkey or TOTP the Off status uses
+  `anvil-status-warn` and the callout `two-step-warning` follows the status line.
 - TOTP enrolment: `totp-qr`, `totp-manual`, `totp-secret`, `totp-instructions`, form `totp-confirm`
   with input `code` and `totp-confirm-submit`, `link-account-security`.
 - Recovery codes: `recovery-codes` (list), `recovery-codes-text` (copy box), `recovery-codes-help`.
@@ -293,6 +318,21 @@ Release 0.2 pages:
 - Connected apps (1.3): intro `apps-intro` (what the list is, what removing access does); the empty
   state `apps-empty-state` holds `apps-empty` and its explanation `apps-empty-hint`.
 - Profile (1.3): intro `profile-intro` above `profile-form`.
+- Removed in 1.3.0 (09.3-18): the second headings that repeated the page heading, with their ids
+  `profile-heading`, `email-heading`, `email-confirm-heading`, `password-heading`,
+  `sessions-heading` and `linked-heading`. The page heading `page-heading` names those pages; their
+  sections (`profile`, `email`, `email-confirm-section`, `password`, `sessions`, `linked`) have no
+  accessible name of their own, so they are not a second region named by the heading.
+- Email (1.3.0): `email-verified` is an `anvil-badge` ("Verified", like `overview-email-verified`);
+  `email-unverified` is an `anvil-status-warn` mark ("Not verified").
+- Password (1.3.0): `new-password-help` starts with the registration sentence `password.min_length`
+  ("Use at least {min} characters.", `min` from the password policy).
+- Sessions (1.3.0): the current session's `session-revoke-{id}-submit` is `anvil-button-secondary`
+  (signing out this device); the other sessions keep `anvil-button-danger`.
+- Account header (1.3.0): the monogram `brand-monogram` and the tenant name in the same
+  `anvil-brand-row` as the sign-in card, inside `anvil-account-brand`; the signed-in line is
+  `anvil-account-identity`. On a phone the brand takes the first line and the signed-in user and
+  Sign out the second.
 
 Release 0.3 pages:
 
@@ -408,7 +448,16 @@ Release 1.0 rc.4 pages and ids:
 - Check-email page (`message.html`): `message-sent-to` holds the address.
 - Error page (`error.html`): `error-label` (text label next to the icon), `error-explanation`
   (friendly explanation per key); `error-message` keeps the contract sentence below byte for byte;
-  `error-detail` appears only in development mode.
+  `error-detail` appears only in development mode. Since 1.3.0 (09.3-18) `error-message` is plain
+  body text (`anvil-error-sentence`): no danger box and no longer `role="alert"` (the heading
+  already states the error; the sentence and `data-error-key` are unchanged).
+- Action rows (1.3.0, 09.3-18): the way forward and the sign-out form share one `anvil-actions`
+  row: `message-actions` (`message.html`), `error-actions` (`error.html`), `logout-actions`
+  (`logged_out.html`, and on `logout_confirm.html` the row holding `logout-confirm-submit` and
+  `logout-cancel`) and `root-actions` (`root.html`). The first link is the primary button, the
+  others and Sign out are secondary. The row is a `<nav aria-label="Next steps">` when it holds
+  only links and a `<div role="group" aria-label="Next steps">` when it also holds the sign-out
+  form. The ids inside keep their order.
 - Root page (`root.html`): `root-lead`, `link-login`, `link-account`, `form-sign-out` /
   `sign-out-submit`, `link-console` (system tenant), `link-administration` (default tenant).
 - Setup: `setup-command` (`console_setup_pending.html`, the `anvilid admin setup-url` command),
@@ -538,7 +587,7 @@ replace `anvil.css` should keep rules for them:
 | `anvil-passkey`, `anvil-secondary` | Passkey section on the login page; secondary buttons (passkey, consent Deny) |
 | `anvil-disclosure` | `<details>` for the recovery-code input |
 | `anvil-captcha` | CAPTCHA widget container (scrolls inside the card on narrow screens) |
-| `anvil-actions` | Button rows (consent decision) |
+| `anvil-actions` | The one action row (consent decision, way forward, sign-out): see "Design primitives" |
 | `anvil-consent-scopes`, `anvil-scope-list` | Requested and granted scope lists |
 | `anvil-account`, `anvil-account-nav`, `anvil-account-section` | Account pages (wider card) and their navigation |
 | `anvil-table` | Credential and session tables. Cells carry `data-label="{column}"`: below 30rem each row stacks into a block and the label is shown from that attribute |
@@ -548,7 +597,8 @@ replace `anvil.css` should keep rules for them:
 | `anvil-recovery-codes` | The one-time list of recovery codes |
 | `anvil-message`, `anvil-message-info`, `anvil-message-error` | In-page messages |
 | `anvil-lead` | Lead sentence (form_post page, logout pages) |
-| `anvil-error-text` | Error sentence of the sign-out error page (0.3) |
+| `anvil-error-text` | Error sentence of the sign-out error page (0.3); a danger box |
+| `anvil-error-sentence` | The error page's contract sentence (1.3.0): plain body text, no box |
 
 ### Design primitives (1.3)
 
@@ -569,11 +619,18 @@ sign-out buttons are danger.
 | `anvil-form-error` | Form-level error above the fields |
 | `anvil-error-label` | "Error" label with icon on the error pages; draws its own round mark when no `.anvil-icon` is inside |
 | `anvil-optional` | "(optional)" inside a label; labels are block-level, so it stays on the label's line |
+| `anvil-actions` | The one action row (1.3.0): buttons, `a.anvil-button-*` links and forms holding one button. A form in the row is `display: contents`, so its button is the row's flex item and all actions get one height. In the narrow card the actions share the row in equal widths with a 12 px gap; below 40rem they stack at full width; in the account content column they take their content's width |
+| `anvil-divider` | A text divider with a 1 px `--anvil-border` rule on each side (the sign-in page's "or", `login-passkey-or`) |
 
 `select` is styled like the text inputs (16 px text, 44 px high, the same focus ring). From 40rem the
 buttons in the account content column take their content's width and forms are capped at 28rem; the
 narrow sign-in card keeps full-width buttons. Help and way-forward links (`anvil-links`) use the body
-text size.
+text size; so do links inside small hint and message text (`anvil-muted a`, `anvil-message a`).
+
+Wrapping: names and email addresses use `overflow-wrap: break-word`, so an address that fits on a
+line is never split mid-word (only an address longer than the line breaks). `overflow-wrap:
+anywhere` stays only where codes and URLs must break: `code`, the development mailbox and table
+cells, which must fit their column.
 
 Account layout (`body.anvil-layout-account`, set by `account_base.html`):
 
@@ -582,14 +639,15 @@ Account layout (`body.anvil-layout-account`, set by `account_base.html`):
 | `anvil-layout-account` | Body class of the account pages; turns the page into header bar + navigation + content column |
 | `anvil-account-header` | The header bar (`#account-header`): `anvil-account-brand` (logo and tenant name) at the start, the signed-in user and Sign out at the end |
 | `anvil-account-brand` | Tenant logo and name in the header bar |
-| `anvil-account-nav`, `anvil-account-nav-group`, `anvil-account-nav-heading` | Grouped navigation: a side column with visible group headings from 48rem, one horizontally scrollable row (headings visually hidden) on phones |
+| `anvil-account-nav`, `anvil-account-nav-group`, `anvil-account-nav-heading`, `anvil-account-nav-top` | Grouped navigation: a side column with visible group headings from 48rem (Overview in `anvil-account-nav-top` above the groups). On phones (1.3.0) it never scrolls sideways: Overview and the current group as wrapping pills, the other groups hidden, headings visually hidden |
 | `anvil-account-main` | The content column (`<main>`): up to 42rem, forms and paragraphs capped at 28rem so tables can use the full width |
 
 Rows, status and brand (defined in `anvil.css`, used by the account and sign-in pages):
 
 | Class | Used for |
 |---|---|
-| `anvil-method-row` | A row with title, description, status and an action at the end (stacks below 30rem) |
+| `anvil-method-row` | A row with title, description, status and an action at the end (stacks below 30rem); rendered by `account_method_row.html` |
+| `anvil-method-title`, `anvil-method-desc`, `anvil-method-status`, `anvil-method-action` | The four parts of a method row (1.3.0) |
 | `anvil-status-ok`, `anvil-status-off`, `anvil-status-warn` | Status line with a mark that is not colour alone. The bare `anvil-status` (status code on the error page) has no box style |
 | `anvil-badge` | Small label next to a name ("This device", "Verified") |
 | `anvil-time-secondary` | Absolute UTC time on its own line below a relative time |

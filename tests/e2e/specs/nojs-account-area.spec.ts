@@ -16,7 +16,9 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   adminToken,
   anvilUrl,
+  createConsoleAdmin,
   createUser,
+  login,
   randomEmail,
   randomPassword,
   sharedManagementCredential,
@@ -196,3 +198,29 @@ test('on a phone the current account section is visible without JavaScript', asy
   }
 });
 
+test('a console administrator without 2-step verification is warned, without JavaScript, on a phone', async ({
+  page,
+}) => {
+  await expectJavaScriptOff(page);
+  const admin = { email: randomEmail('nojs-admin-2step'), password: randomPassword() };
+  await createConsoleAdmin(await adminToken(creds), admin);
+  await page.goto(`${anvilUrl()}/t/system/ui/login`);
+  await login(page, admin.email, admin.password);
+  await expect(page.locator('#message-body')).toHaveAttribute('data-message-key', 'login.signed_in');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${anvilUrl()}/t/system/ui/account/security`);
+  await expect(page.locator('#two-step-status .anvil-status-warn')).toHaveText('Off');
+  await expect(page.locator('#two-step-warning')).toHaveText(
+    'Console administrators should turn on 2-step verification.',
+  );
+  await expect(page.locator('#two-step-warning')).toHaveClass(/anvil-callout-warning/);
+  await expectCurrentNavItemVisible(page);
+  await expectNoHorizontalOverflow(page, 390);
+  // The set-up action is an anchor to the authenticator app row: it works without JavaScript.
+  await page.locator('#two-step-cta').click();
+  await expect(page).toHaveURL((url) => url.pathname.endsWith('/t/system/ui/account/security') && url.hash === '#totp');
+  await expect(page.locator('#totp-begin-submit')).toBeVisible();
+  await page.goto(`${anvilUrl()}/t/system/ui/account/`);
+  await expect(page.locator('#two-step-warning')).toBeVisible();
+  await expect(page.locator('#overview-two-step')).toHaveClass(/anvil-status-warn/);
+});

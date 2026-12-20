@@ -7,14 +7,19 @@
     overview-sessions; facts overview-name, overview-email, overview-email-verified (badge, only
     when verified) or overview-email-unverified, overview-two-step (data-state on/off),
     overview-sessions-count; section links overview-links with overview-link-{section}. No form,
-    no script. -#}
+    no script. 09.3-18: with 2-step verification off the fact carries the set-up action
+    two-step-cta (the security page's authenticator app row); two_step_warning (handler: system
+    tenant without passkey or TOTP) turns it to the warning tone and shows the callout
+    two-step-warning above the cards. -#}
 {% extends "account_base.html" %}
 {% block account %}
 {% set base = account_base | default("") %}
 {% set header = account_header | default(none) %}
 {% set q = header.nav_query if header else "" %}
+{% set warn = two_step_warning | default(false) and not overview.two_step %}
 <div class="anvil-account-overview" id="account-overview">
-<ul class="anvil-overview-grid" id="overview-cards">
+{% if warn %}<p class="anvil-callout anvil-callout-warning" id="two-step-warning">{{ t("security.two_step_warning") }}</p>
+{% endif %}<ul class="anvil-overview-grid" id="overview-cards">
 <li class="anvil-overview-card" id="overview-identity">
 <h2 id="overview-identity-heading">{{ t("account_overview.identity_heading") }}</h2>
 <p id="overview-name">{% if overview.name %}<bdi>{{ overview.name }}</bdi>{% else %}<span class="anvil-muted">{{ t("account_overview.no_name") }}</span>{% endif %}</p>
@@ -23,7 +28,7 @@
 </li>
 <li class="anvil-overview-card" id="overview-security">
 <h2 id="overview-security-heading">{{ t("account_overview.security_heading") }}</h2>
-<p>{% if overview.two_step %}<span class="anvil-status-ok" id="overview-two-step" data-state="on">{{ t("account_overview.two_step_on") }}</span>{% else %}<span class="anvil-status-off" id="overview-two-step" data-state="off">{{ t("account_overview.two_step_off") }}</span>{% endif %}</p>
+<p>{% if overview.two_step %}<span class="anvil-status-ok" id="overview-two-step" data-state="on">{{ t("account_overview.two_step_on") }}</span>{% else %}<span class="{{ "anvil-status-warn" if warn else "anvil-status-off" }}" id="overview-two-step" data-state="off">{{ t("account_overview.two_step_off") }}</span> <a id="two-step-cta" href="{{ base }}/ui/account/security{{ q }}#totp">{{ t("security.two_step_cta") }}</a>{% endif %}</p>
 <p class="anvil-muted" id="overview-methods">{{ t("account_overview.passkeys", count=overview.passkeys) }} · {% if overview.totp %}{{ t("account_overview.totp_on") }} · {{ t("account_overview.recovery_codes", count=overview.recovery_codes_remaining) }}{% else %}{{ t("account_overview.totp_off") }}{% endif %}</p>
 <p><a id="overview-manage-security" href="{{ base }}/ui/account/security{{ q }}">{{ t("account_overview.manage_security") }}</a></p>
 </li>

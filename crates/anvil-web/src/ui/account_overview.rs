@@ -21,7 +21,7 @@ use axum_extra::extract::cookie::CookieJar;
 use serde::Serialize;
 
 use super::account_attributes::attributes_nav_or_page;
-use super::account_security::{AccountHeader, account_header, client_id_param};
+use super::account_security::{AccountHeader, account_header, client_id_param, two_step_warning};
 use super::consent::{account_locale, current_session, no_store};
 use super::nav::{AccountSection, NavContext};
 use crate::errors::core_error_page_in;
@@ -138,6 +138,7 @@ async fn render(
         account_nav => "overview",
         account_attributes_nav => attributes_nav,
         account_header => header.value(),
+        two_step_warning => two_step_warning(tenant, view.two_step),
         overview => minijinja::Value::from(minijinja::value::Serde(&view)),
     };
     match state.renderer().page("account_overview.html", ctx) {

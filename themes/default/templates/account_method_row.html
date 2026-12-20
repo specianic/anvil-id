@@ -1,0 +1,29 @@
+{#- The one method row of the security page (09.3-18): passkeys, the authenticator app and
+    recovery codes share this structure. An operator who overrides account_security.html can
+    import it the same way:
+      {% import "account_method_row.html" as methods %}
+      {% call methods.method_row("method-totp", "totp-heading", 2, title, description,
+                                 "anvil-status-off", status) %}<form …>…</form>{% endcall %}
+    Arguments:
+      id            the row id (`method-passkeys`, `method-totp`, `method-recovery-codes`)
+      heading_id    the id of the title (`passkeys-heading`, …); heading_level 2 or 3
+      title         the method's name
+      description   one sentence: what the method is (`.anvil-method-desc`)
+      status_class  the status mark: anvil-status-ok, anvil-status-off or anvil-status-warn
+      status_text   the status, shown once (may be markup from a {% set %} block)
+      desc_id, status_id, status_span_id  optional ids of the description, the status line and
+                    the status mark
+      status_detail optional text after the mark on the status line (e.g. when it was set up)
+    The caller block is the row's one action (`.anvil-method-action`): a form with its button.
+    Parts: .anvil-method-row > .anvil-method-title, .anvil-method-desc, .anvil-method-status,
+    .anvil-method-action. -#}
+{% macro method_row(id, heading_id, heading_level, title, description, status_class, status_text, desc_id="", status_id="", status_span_id="", status_detail="") -%}
+<div class="anvil-method-row" id="{{ id }}">
+<h{{ heading_level }} class="anvil-method-title" id="{{ heading_id }}">{{ title }}</h{{ heading_level }}>
+<p class="anvil-method-desc anvil-muted"{% if desc_id %} id="{{ desc_id }}"{% endif %}>{{ description }}</p>
+<p class="anvil-method-status"{% if status_id %} id="{{ status_id }}"{% endif %}><span class="{{ status_class }}"{% if status_span_id %} id="{{ status_span_id }}"{% endif %}>{{ status_text }}</span>{% if status_detail %} {{ status_detail }}{% endif %}</p>
+<div class="anvil-method-action">
+{{ caller() }}
+</div>
+</div>
+{%- endmacro %}

@@ -1338,7 +1338,9 @@ main.anvil-account-main {
   }
 }
 
-/* Method rows (security page): title, description, status, action. */
+/* Method rows (security page, account_method_row.html): title, one-line description, status
+   (shown once) and one action at the end; the action slot spans the three lines on wider screens
+   and stacks below them under 30rem. */
 .anvil-method-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1348,16 +1350,35 @@ main.anvil-account-main {
   border-top: 1px solid var(--anvil-border);
 }
 
-.anvil-method-row > :is(h2, h3, p) {
+.anvil-method-row > :is(h2, h3, p),
+.anvil-method-title,
+.anvil-method-desc,
+.anvil-method-status {
   grid-column: 1;
   margin: 0;
 }
 
-.anvil-method-row > form,
-.anvil-method-row > .anvil-actions {
+.anvil-method-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--anvil-space-1) var(--anvil-space-2);
+}
+
+.anvil-method-action {
   grid-column: 2;
   grid-row: 1 / span 3;
   align-self: center;
+  min-width: 0;
+  max-width: 18rem;
+}
+
+.anvil-method-action > form {
+  align-items: stretch;
+}
+
+.anvil-method-action .anvil-actions {
+  margin-top: 0;
 }
 
 @media (max-width: 30rem) {
@@ -1365,11 +1386,17 @@ main.anvil-account-main {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .anvil-method-row > form,
-  .anvil-method-row > .anvil-actions {
+  .anvil-method-action {
     grid-column: 1;
     grid-row: auto;
+    max-width: none;
+    padding-top: var(--anvil-space-2);
   }
+}
+
+/* The set-up action next to "2-step verification: Off" and the console-administrator warning. */
+.anvil-status-line a {
+  font-weight: 400;
 }
 
 /* Status line with a mark that is not colour alone: .anvil-status-ok (on), -off, -warn. The bare

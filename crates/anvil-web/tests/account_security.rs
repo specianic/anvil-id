@@ -1649,12 +1649,12 @@ async fn security_page_shows_method_rows_and_the_two_step_status() {
     let app = signed_in().await;
     let html = open_page(&app).await;
     assert!(
-        html.contains("<p class=\"anvil-status-line\" id=\"two-step-status\" data-state=\"off\">2-step verification: <span class=\"anvil-status-off\">Off</span></p>"),
+        html.contains("<p class=\"anvil-status-line\" id=\"two-step-status\" data-state=\"off\">2-step verification: <span class=\"anvil-status-off\">Off</span> <a id=\"two-step-cta\" href=\"#totp\">Set up 2-step verification</a></p>"),
         "{html}"
     );
     let passkeys = method_row(&html, "method-passkeys");
     assert!(
-        passkeys.contains("<h2 id=\"passkeys-heading\">Passkeys</h2>"),
+        passkeys.contains("<h2 class=\"anvil-method-title\" id=\"passkeys-heading\">Passkeys</h2>"),
         "{passkeys}"
     );
     assert!(passkeys.contains("id=\"passkeys-intro\""), "{passkeys}");
@@ -1714,7 +1714,9 @@ async fn security_page_shows_method_rows_and_the_two_step_status() {
     assert!(totp.contains("class=\"anvil-button-danger\""), "{totp}");
     let codes = method_row(&html, "method-recovery-codes");
     assert!(
-        codes.contains("<h3 id=\"recovery-codes-heading\">Recovery codes</h3>"),
+        codes.contains(
+            "<h3 class=\"anvil-method-title\" id=\"recovery-codes-heading\">Recovery codes</h3>"
+        ),
         "{codes}"
     );
     assert!(
@@ -1729,4 +1731,218 @@ async fn security_page_shows_method_rows_and_the_two_step_status() {
         !html.contains("id=\"passkey-added-name\""),
         "only right after adding"
     );
+}
+
+/// A system-tenant user (a console administrator) signed in at `/t/system`.
+async fn system_admin_signed_in() -> (TestApp, Tenant, UserId) {
+    let app = TestApp::new().await;
+    let tenant = system_tenant(&app);
+    let mut settings = tenant.settings.clone();
+    settings.registration = anvil_core::model::RegistrationMode::Open;
+    set_settings(&app, tenant.id, settings).await;
+    register(&app, "/t/system", EMAIL, PASSWORD).await;
+    let resp = login(&app, "/t/system", EMAIL, PASSWORD).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let user = app
+        .storage()
+        .users()
+        .get_by_email(tenant.id, EMAIL)
+        .await
+        .expect("lookup")
+        .expect("admin")
+        .id;
+    (app, tenant, user)
+}
+
+/// The opening tag of the element with `id`.
+fn open_tag<'a>(html: &'a str, id: &str) -> &'a str {
+    let at = html
+        .find(&format!("id=\"{id}\""))
+        .unwrap_or_else(|| panic!("#{id} in {html}"));
+    let start = html[..at].rfind('<').expect("tag start");
+    let end = html[at..].find('>').expect("tag end") + at;
+    &html[start..=end]
+}
+
+/// The `<p id="two-step-status">` line.
+fn two_step_line(html: &str) -> &str {
+    let start = html.find("id=\"two-step-status\"").expect("status line");
+    &html[start..start + html[start..].find("</p>").expect("end")]
+}
+
+const WARNING: &str = "Console administrators should turn on 2-step verification.";
+
+#[tokio::test]
+async fn system_admin_without_two_step_gets_a_warning_and_the_set_up_action() {
+    // 09.3-18 (N5): in the system tenant a user without passkey or TOTP sees the 2-step status
+    // in the warning tone, a warning callout and the set-up action, on security and overview.
+    let (app, tenant, user) = system_admin_signed_in().await;
+    let html = app.get("/t/system/ui/account/security").await.html();
+    let line = two_step_line(&html);
+    assert!(
+        line.contains("<span class=\"anvil-status-warn\">Off</span>"),
+        "{line}"
+    );
+    assert!(
+        line.contains("<a id=\"two-step-cta\" href=\"#totp\">"),
+        "{line}"
+    );
+    assert_eq!(
+        open_tag(&html, "two-step-warning"),
+        "<p class=\"anvil-callout anvil-callout-warning\" id=\"two-step-warning\">"
+    );
+    assert!(
+        html.contains(&format!("id=\"two-step-warning\">{WARNING}</p>")),
+        "{html}"
+    );
+
+    let html = app.get("/t/system/ui/account/").await.html();
+    assert!(
+        open_tag(&html, "overview-two-step").contains("class=\"anvil-status-warn\""),
+        "{html}"
+    );
+    assert!(
+        html.contains(&format!("id=\"two-step-warning\">{WARNING}</p>")),
+        "{html}"
+    );
+    let cta = open_tag(&html, "two-step-cta").replace("&#x2f;", "/");
+    assert!(
+        cta.contains("href=\"/t/system/ui/account/security#totp\""),
+        "{cta}"
+    );
+
+    // With a passkey: no warning, the status is on.
+    app.storage()
+        .users()
+        .create_passkey(tenant.id, user, &fake_passkey(b"admin-cred", "Admin key"))
+        .await
+        .expect("store passkey");
+    for page in ["/t/system/ui/account/security", "/t/system/ui/account/"] {
+        let html = app.get(page).await.html();
+        assert!(!html.contains("id=\"two-step-warning\""), "{page}: {html}");
+        assert!(!html.contains("id=\"two-step-cta\""), "{page}: {html}");
+        assert!(!html.contains("anvil-status-warn\">Off"), "{page}");
+    }
+}
+
+#[tokio::test]
+async fn system_admin_with_totp_gets_no_warning() {
+    let (app, _tenant, _user) = system_admin_signed_in().await;
+    let html = app.get("/t/system/ui/account/security").await.html();
+    let csrf = csrf_from(&html);
+    let resp = post(
+        &app,
+        &action_of(&app, &html, "totp-begin"),
+        &[("csrf_token", &csrf)],
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let page = resp.html();
+    let base32: String = element_text(&page, "totp-secret")
+        .split_whitespace()
+        .collect();
+    let code = totp_code(&base32_decode(&base32), current_step(&app));
+    let resp = post(
+        &app,
+        &action_of(&app, &page, "totp-confirm"),
+        &[("csrf_token", &csrf), ("code", &code)],
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    for page in ["/t/system/ui/account/security", "/t/system/ui/account/"] {
+        let html = app.get(page).await.html();
+        assert!(!html.contains("id=\"two-step-warning\""), "{page}: {html}");
+    }
+}
+
+#[tokio::test]
+async fn app_tenant_user_without_two_step_keeps_the_neutral_status() {
+    let app = signed_in().await;
+    let html = open_page(&app).await;
+    assert!(!html.contains("id=\"two-step-warning\""), "{html}");
+    let line = two_step_line(&html);
+    assert!(
+        line.contains("<span class=\"anvil-status-off\">Off</span>"),
+        "{line}"
+    );
+    // "Off" always has its action (anchor to the authenticator app row, no JavaScript).
+    assert!(
+        line.contains("<a id=\"two-step-cta\" href=\"#totp\">"),
+        "{line}"
+    );
+    let html = app.get("/ui/account/").await.html();
+    assert!(!html.contains("id=\"two-step-warning\""), "{html}");
+    assert!(
+        open_tag(&html, "overview-two-step").contains("class=\"anvil-status-off\""),
+        "{html}"
+    );
+}
+
+/// The parts of the method row `id` (one macro: title, description, status, action).
+fn row_parts(html: &str, id: &str) -> String {
+    let start = html
+        .find(&format!("<div class=\"anvil-method-row\" id=\"{id}\">"))
+        .unwrap_or_else(|| panic!("method row {id}: {html}"));
+    let action = html[start..]
+        .find("class=\"anvil-method-action\"")
+        .expect("action slot")
+        + start;
+    let end = html[action..].find("</div>\n</div>").expect("row end") + action;
+    html[start..end].to_owned()
+}
+
+#[tokio::test]
+async fn security_methods_share_one_row_structure() {
+    // 09.3-18 (N4): passkeys, the authenticator app and recovery codes come from one macro with
+    // the same parts; "Not set up" appears at most once per row.
+    let app = signed_in().await;
+    let html = open_page(&app).await;
+    for id in ["method-passkeys", "method-totp"] {
+        let row = row_parts(&html, id);
+        for part in [
+            "class=\"anvil-method-title\"",
+            "class=\"anvil-method-desc anvil-muted\"",
+            "class=\"anvil-method-status\"",
+            "class=\"anvil-method-action\"",
+        ] {
+            assert_eq!(row.matches(part).count(), 1, "{id}: {part}: {row}");
+        }
+        assert!(row.matches("Not set up").count() <= 1, "{id}: {row}");
+    }
+    assert!(
+        html.contains("<span class=\"anvil-status-off\" id=\"passkeys-empty\">Not set up</span>"),
+        "{html}"
+    );
+    assert!(!html.contains("You have no passkeys yet."), "{html}");
+    // The passkey name field explains itself.
+    assert!(
+        html.contains("aria-describedby=\"passkey-name-hint\""),
+        "{html}"
+    );
+    assert!(
+        html.contains(
+            "id=\"passkey-name-hint\">Helps you tell your passkeys apart, e.g. Work laptop.</p>"
+        ),
+        "{html}"
+    );
+    enrol_totp(&app).await;
+    let html = open_page(&app).await;
+    let row = row_parts(&html, "method-recovery-codes");
+    for part in [
+        "<h3 class=\"anvil-method-title\" id=\"recovery-codes-heading\">",
+        "class=\"anvil-method-desc anvil-muted\" id=\"recovery-codes-intro\"",
+        "class=\"anvil-method-status\" id=\"recovery-codes-remaining\"",
+        "class=\"anvil-method-action\"",
+    ] {
+        assert!(row.contains(part), "{part}: {row}");
+    }
+    let css = app.get("/assets/anvil.css").await.text();
+    for rule in [
+        ".anvil-method-title",
+        ".anvil-method-desc",
+        ".anvil-method-status",
+        ".anvil-method-action",
+    ] {
+        assert!(css.contains(rule), "{rule}");
+    }
 }

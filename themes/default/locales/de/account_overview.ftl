@@ -47,3 +47,8 @@ security-passkey_new = Neu
 security-totp_intro = Eine Authenticator-App auf Ihrem Telefon liefert Ihnen bei der Anmeldung einen Einmalcode.
 security-recovery_codes_heading = Wiederherstellungscodes
 security-recovery_codes_intro = Jeder Code meldet Sie einmal an, falls Sie Ihre Authenticator-App verlieren. Bewahren Sie sie sicher auf.
+
+## 09.3-18: the 2-step set-up action, the console-administrator warning, the passkey name hint
+security-two_step_cta = Bestätigung in zwei Schritten einrichten
+security-two_step_warning = Konsolen-Administratoren sollten die Bestätigung in zwei Schritten einschalten.
+security-passkey_name_hint = Hilft Ihnen, Ihre Passkeys zu unterscheiden, z. B. Arbeitslaptop.
