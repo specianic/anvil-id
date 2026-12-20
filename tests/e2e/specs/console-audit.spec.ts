@@ -71,7 +71,7 @@ test('console: audit log with grouped action labels and resolved actors and targ
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('User created');
     await expect(row).toContainText('user_created');
-    const actor = row.getByRole('link', { name: admin.email });
+    const actor = row.getByRole('link', { name: admin.email, exact: true });
     await expect(actor).toBeVisible();
     const consoleUser = await findUserByEmail(token, consoleCreated, slug);
     me = await findUserByEmail(token, admin.email, 'system');

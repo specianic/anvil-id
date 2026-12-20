@@ -1,5 +1,5 @@
 // ORG-05 from the console (05-24): an operator defines a role with permissions, assigns it to a
-// user on the user page, maps the roles claim in Login settings, and the user's ID token carries
+// user on the user page, maps the roles claim in Sign-in & sign-up, and the user's ID token carries
 // the role. Removing the assignment works from the same page. Client-side permission syntax
 // checks refuse bad input before anything is sent. 09.3-08: the role page assigns the role by exact
 // email too, and deletes it in the Danger zone (the role name typed to confirm).
@@ -64,7 +64,7 @@ test('console: define a role, assign it, map the claim and see it in the ID toke
     await page.getByTestId('role-submit').click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/roles/editor`);
     await expect(page.getByRole('heading', { level: 1, name: 'editor' })).toBeVisible();
-    await expect(page.getByText('No user holds this role.')).toBeVisible();
+    await expect(page.getByTestId('role-holders-empty')).toContainText('No user holds this role');
     await expectNoA11yViolations(page);
   });
 
@@ -76,7 +76,7 @@ test('console: define a role, assign it, map the claim and see it in the ID toke
   await test.step('assign the role on the user page', async () => {
     await openTenantPage(page, slug, `users/${user.id}`);
     await page.getByRole('tab', { name: 'Roles' }).click();
-    await expect(page.getByText('No roles assigned.')).toBeVisible();
+    await expect(page.getByTestId('user-roles-empty')).toContainText('No roles assigned');
     await page.getByTestId('assign-role-select').selectOption('editor');
     await page.getByTestId('assign-role').click();
     await expect(page.getByRole('status').filter({ hasText: 'Role editor assigned.' })).toBeVisible();
@@ -98,7 +98,7 @@ test('console: define a role, assign it, map the claim and see it in the ID toke
     await openTenantPage(page, slug, 'roles/editor');
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Roles' })).toBeVisible();
     const holders = page.getByRole('table', { name: 'Users with this role' });
-    await expect(holders.getByRole('link', { name: email })).toBeVisible();
+    await expect(holders.getByRole('link', { name: email, exact: true })).toBeVisible();
 
     const form = page.getByTestId('role-assign-form');
     await form.getByTestId('role-assign-email').fill(randomEmail('croles-nobody'));
@@ -117,14 +117,14 @@ test('console: define a role, assign it, map the claim and see it in the ID toke
     expect(((await res.json()) as { items: { name: string }[] }).items.map((r) => r.name)).toEqual(['editor']);
   });
 
-  await test.step('map roles into the app_roles claim in Login settings', async () => {
+  await test.step('map roles into the app_roles claim in Sign-in & sign-up', async () => {
     await openTenantPage(page, slug, 'settings');
     const rule = page.getByTestId('claim-rule-roles');
     await expect(rule.getByLabel('Put roles into tokens')).toBeChecked();
     await rule.getByLabel('Claim name').fill('app_roles');
-    // 07.1-17: Login settings has one Save for all its sections.
+    // 07.1-17: Sign-in & sign-up has one Save for all its sections.
     await page.getByTestId('save-login-settings').click();
-    await expect(page.getByTestId('login-settings-save-bar').getByRole('status')).toHaveText('Login settings saved.');
+    await expect(page.getByTestId('login-settings-save-bar').getByRole('status')).toHaveText('Sign-in settings saved.');
     await expectNoA11yViolations(page);
   });
 
@@ -167,7 +167,7 @@ test('console: define a role, assign it, map the claim and see it in the ID toke
     const dialog = page.getByRole('alertdialog', { name: 'Remove role?' });
     await dialog.getByRole('button', { name: 'Remove role' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Role editor removed.' })).toBeVisible();
-    await expect(page.getByText('No roles assigned.')).toBeVisible();
+    await expect(page.getByTestId('user-roles-empty')).toContainText('No roles assigned');
   });
 
   await test.step('delete the role in the Danger zone (the name typed to confirm)', async () => {

@@ -176,7 +176,7 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
   });
 
   await test.step('users list shows the created user', async () => {
-    const link = page.getByRole('link', { name: userEmail });
+    const link = page.getByRole('link', { name: userEmail, exact: true });
     await findInPagedTable(page, link);
     await link.click();
     await expect(page.getByRole('heading', { level: 1, name: userEmail })).toBeVisible();
@@ -202,7 +202,7 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('status').filter({ hasText: 'Session revoked.' })).toBeVisible();
     await expect(rows).toHaveCount(0);
-    await expect(page.getByText('No active sessions.')).toBeVisible();
+    await expect(page.getByTestId('user-sessions-empty')).toContainText('No active sessions');
   });
 
   await test.step("the RP's next refresh fails", async () => {
@@ -231,7 +231,7 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
     await expect(row).toContainText('Session revoked');
     await expect(row).toContainText('session_revoked');
     // The actor resolves to the signed-in administrator.
-    await expect(row.getByRole('link', { name: admin.email })).toBeVisible();
+    await expect(row.getByRole('link', { name: admin.email, exact: true })).toBeVisible();
     // Every row matches the filter (each action cell shows the label and the raw action name).
     const actions = await page.locator('tbody tr td:nth-child(2)').allTextContents();
     expect(actions.length).toBeGreaterThan(0);

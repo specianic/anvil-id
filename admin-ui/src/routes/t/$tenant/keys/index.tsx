@@ -10,6 +10,7 @@ import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyField } from "@/components/CopyField";
+import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
@@ -146,7 +147,11 @@ function KeysPage() {
         isPending={query.isPending}
         isFetching={query.isFetching}
         error={query.error}
-        emptyMessage="No signing keys."
+        empty={
+          <EmptyState title="No signing keys" testId="keys-empty">
+            AnvilID creates a signing key for every tenant. Rotate keys to create a new one.
+          </EmptyState>
+        }
         pager={pager}
         nextCursor={null}
       />

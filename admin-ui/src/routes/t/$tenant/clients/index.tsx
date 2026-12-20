@@ -108,7 +108,7 @@ function ClientsPage() {
         isFetching={query.isFetching}
         error={query.error}
         empty={
-          <EmptyState title="No applications yet." action={<CreateApplication tenant={tenant} />} testId="clients-empty">
+          <EmptyState title="No applications yet" action={<CreateApplication tenant={tenant} />} testId="clients-empty">
             An application is a website, mobile app or service that uses this tenant to sign users in or to get
             tokens. Create one to get its client ID and the settings for your code.
           </EmptyState>

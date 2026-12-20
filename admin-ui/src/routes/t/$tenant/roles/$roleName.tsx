@@ -10,6 +10,7 @@ import { type FormEvent, useMemo, useState } from "react";
 import { type UserView, api, unwrap } from "@/api/client";
 import { DangerZone } from "@/components/DangerZone";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import {
@@ -167,14 +168,18 @@ function Holders({ role }: { role: RoleDto }) {
           isPending={query.isPending}
           isFetching={query.isFetching}
           error={query.error}
-          emptyMessage="No user holds this role."
+          empty={
+            <EmptyState title="No user holds this role" testId="role-holders-empty">
+              Assign the role to a user above, or from the user's Roles tab.
+            </EmptyState>
+          }
           pager={pager}
           nextCursor={query.data?.next_cursor}
           rowLink={(u) => ({
             to: "/t/$tenant/users/$userId",
             params: { tenant, userId: u.id },
             // Not the email: link names match by substring, and the email cell is already a link.
-            label: `Open user ${u.id}`,
+            label: `Open ${u.email}`,
           })}
           itemNoun="users"
         />

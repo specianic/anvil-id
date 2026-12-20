@@ -8,6 +8,7 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { useState } from "react";
 import { type TenantView, api, unwrap } from "@/api/client";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -130,7 +131,11 @@ function TenantsPage() {
         isPending={query.isPending}
         isFetching={query.isFetching}
         error={query.error}
-        emptyMessage="No tenants."
+        empty={
+          <EmptyState title="No tenants" testId="tenants-empty">
+            A tenant holds the users, applications and sign-in settings of one product or customer.
+          </EmptyState>
+        }
         itemNoun="tenants"
         rowLink={(t) => ({ to: "/t/$tenant", params: { tenant: t.slug }, label: `Open the overview of ${t.slug}` })}
         pager={pager}

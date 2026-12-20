@@ -7,6 +7,7 @@ import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
 import { ProblemAlert } from "@/components/ProblemAlert";
+import { EmptyState } from "@/components/EmptyState";
 import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { StatusMessage } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -151,7 +152,11 @@ export function DeliveryLog({ tenant, endpointId }: { tenant: string; endpointId
         isPending={query.isPending}
         isFetching={query.isFetching}
         error={query.error}
-        emptyMessage="No deliveries yet."
+        empty={
+          <EmptyState title="No deliveries yet" testId="deliveries-empty">
+            Each event this webhook subscribes to is listed here with its delivery status, newest first.
+          </EmptyState>
+        }
         pager={pager}
         nextCursor={query.data?.next_cursor}
         itemNoun="deliveries"

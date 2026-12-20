@@ -88,7 +88,7 @@ test('console: create, invite, search, edit, verify, block, reset and delete a u
     await page.getByTestId('user-search').fill(email.toUpperCase());
     await page.getByTestId('user-search-submit').click();
     const table = page.getByRole('table', { name: `Users with the email ${email.toUpperCase()}` });
-    await expect(table.getByRole('link', { name: email })).toBeVisible();
+    await expect(table.getByRole('link', { name: email, exact: true })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Name' })).toBeAttached();
     await expect(table.locator('tbody tr')).toHaveCount(1);
     await expectNoA11yViolations(page);
@@ -215,7 +215,7 @@ test('console: create, invite, search, edit, verify, block, reset and delete a u
     const row = page.getByRole('row').filter({ hasText: 'User deleted' });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('user_deleted');
-    await expect(row.getByRole('link', { name: admin.email })).toBeVisible();
+    await expect(row.getByRole('link', { name: admin.email, exact: true })).toBeVisible();
     // The deleted user no longer resolves: its id is shown shortened (full id in the details).
     await expect(row.locator('[data-testid="audit-ref"][data-resolved="false"]')).toContainText(user.id.slice(0, 8));
     await expectNoA11yViolations(page);

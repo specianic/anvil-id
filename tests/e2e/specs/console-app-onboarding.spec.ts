@@ -132,7 +132,7 @@ test('console: guided app creation by type, integration values, safe client dele
     await expect(page.getByRole('heading', { level: 1, name: 'Applications' })).toBeVisible();
     const empty = page.getByTestId('clients-empty');
     await expect(empty).toBeVisible();
-    await expect(empty.getByRole('heading', { name: 'No applications yet.' })).toBeVisible();
+    await expect(empty.getByRole('heading', { name: 'No applications yet', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Create application' })).toHaveCount(1);
     await expect(empty.getByRole('link', { name: 'Create application' })).toHaveAttribute(
       'href',

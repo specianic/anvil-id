@@ -304,7 +304,7 @@ function PasswordProfilesPage() {
         isFetching={query.isFetching}
         error={query.error}
         empty={
-          <EmptyState title="No password hash profiles yet." testId="profiles-empty">
+          <EmptyState title="No password hash profiles yet" testId="profiles-empty">
             Only needed when you import users with Firebase password hashes, so they can keep signing in with their
             current password.
           </EmptyState>

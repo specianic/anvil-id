@@ -4,10 +4,13 @@
 // An initial access token's value is shown once and kept only in this page's state.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { createColumnHelper } from "@tanstack/react-table";
 import { type FormEvent, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
 import { FormActions } from "@/components/FormActions";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
@@ -26,7 +29,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 import { SYSTEM_TENANT, labelFor, tenantQueryKey, useTenant, useTenantView } from "@/lib/tenant";
 
@@ -297,7 +299,44 @@ const EXPIRY_OPTIONS = [
   { value: "31536000", label: "365 days" },
 ] as const;
 
+const tokenCol = createColumnHelper<DataTableFeatures, InitialAccessToken>();
+
+function tokenColumns(revoke: (t: InitialAccessToken) => void) {
+  return tokenCol.columns([
+    tokenCol.accessor("description", { header: "Description", cell: (info) => <span className="break-words">{info.getValue() || "—"}</span> }),
+    tokenCol.accessor("created_at", { header: "Created", cell: (info) => formatDateTime(info.getValue()) }),
+    tokenCol.accessor("expires_at", { header: "Expires", cell: (info) => formatDateTime(info.getValue()) }),
+    tokenCol.accessor("uses_remaining", { header: "Uses left", cell: (info) => info.getValue() ?? "Unlimited" }),
+    tokenCol.display({
+      id: "state",
+      header: "State",
+      cell: (info) => {
+        const state = tokenState(info.row.original);
+        return <StatusBadge tone={state.tone}>{state.label}</StatusBadge>;
+      },
+    }),
+    tokenCol.display({
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      cell: (info) => {
+        const t = info.row.original;
+        return t.revoked_at ? null : (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => revoke(t)}
+            aria-label={`Revoke token ${t.description || formatDateTime(t.created_at)}`}
+          >
+            Revoke
+          </Button>
+        );
+      },
+    }),
+  ]);
+}
+
 function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
+  const pager = useCursorPager();
   const slug = tenant.slug;
   const queryClient = useQueryClient();
   const [description, setDescription] = useState("");
@@ -359,7 +398,6 @@ function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
     create.mutate({ description: description.trim(), expires_in: Number(expiresIn), uses: count });
   };
 
-  const items = query.data?.items ?? [];
   const createErrors = create.error instanceof ApiError ? settingsErrors(create.error) : {};
 
   return (
@@ -420,69 +458,24 @@ function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
           </Button>
         </form>
         <StatusMessage message={status} />
-        {query.isError ? (
-          <ProblemAlert error={query.error} />
-        ) : (
-          <div className="rounded-md border">
-            <Table aria-busy={query.isFetching} aria-label="Initial access tokens">
-              <TableCaption className="sr-only">Initial access tokens</TableCaption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col">Description</TableHead>
-                  <TableHead scope="col">Created</TableHead>
-                  <TableHead scope="col">Expires</TableHead>
-                  <TableHead scope="col">Uses left</TableHead>
-                  <TableHead scope="col">State</TableHead>
-                  <TableHead scope="col">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {query.isPending ? (
-                  <TableRow>
-                    <TableCell colSpan={6}>
-                      <Skeleton className="h-5 w-full" />
-                    </TableCell>
-                  </TableRow>
-                ) : items.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-muted-foreground h-20 text-center">
-                      No initial access tokens.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  items.map((t) => {
-                    const state = tokenState(t);
-                    return (
-                      <TableRow key={t.id} data-testid={`iat-${t.id}`}>
-                        <TableCell className="break-words">{t.description || "—"}</TableCell>
-                        <TableCell>{formatDateTime(t.created_at)}</TableCell>
-                        <TableCell>{formatDateTime(t.expires_at)}</TableCell>
-                        <TableCell>{t.uses_remaining ?? "Unlimited"}</TableCell>
-                        <TableCell>
-                          <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
-                        </TableCell>
-                        <TableCell>
-                          {!t.revoked_at && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setTarget(t)}
-                              aria-label={`Revoke token ${t.description || formatDateTime(t.created_at)}`}
-                            >
-                              Revoke
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        )}
+        <DataTable
+          caption="Initial access tokens"
+          columns={tokenColumns((t) => setTarget(t))}
+          data={query.data?.items}
+          getRowId={(t) => t.id}
+          rowAttributes={(t) => ({ "data-testid": `iat-${t.id}` })}
+          isPending={query.isPending}
+          isFetching={query.isFetching}
+          error={query.error}
+          empty={
+            <EmptyState title="No initial access tokens" testId="iat-empty">
+              Create a token above to let a developer register an app through dynamic client registration.
+            </EmptyState>
+          }
+          pager={pager}
+          nextCursor={null}
+          itemNoun="tokens"
+        />
         <ConfirmDialog
           open={target !== null}
           title="Revoke this token?"

@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
 import { TestEmailForm } from "@/components/EmailPreview";
 import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
@@ -148,7 +149,11 @@ function EmailPage() {
           isPending={query.isPending}
           isFetching={query.isFetching}
           error={query.error}
-          emptyMessage="No email templates."
+          empty={
+            <EmptyState title="No email templates" testId="email-templates-empty">
+              The emails AnvilID sends to users (verification, recovery, invitations) use these templates.
+            </EmptyState>
+          }
           pager={pager}
           nextCursor={null}
           itemNoun="templates"

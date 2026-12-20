@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createColumnHelper } from "@tanstack/react-table";
 import { Ban, CircleCheck, KeyRound, MailCheck, Pencil, ShieldOff } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { ApiError, type UserView, api, unwrap } from "@/api/client";
@@ -8,6 +9,8 @@ import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
 import type { components } from "@/api/schema";
 import { ADMINISTRATOR_ROLE } from "@/components/AddAdministrator";
 import { DangerZone } from "@/components/DangerZone";
+import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { UserForm, type UserFormValues, NEW_USER, NoSmtpWarning, useSmtpAvailable, userName } from "@/components/UserForm";
@@ -27,7 +30,6 @@ import { type FieldErrors, SelectField, StatusMessage } from "@/components/form"
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXPORT_SCOPE_HINT, saveBlob, useCanExportUsers } from "@/lib/export";
 import { formatDateTime } from "@/lib/format";
 
@@ -489,7 +491,94 @@ const CREDENTIAL_KIND_LABELS: Record<CredentialView["kind"], string> = {
   totp: "Authenticator app (TOTP)",
 };
 
+const sessionCol = createColumnHelper<DataTableFeatures, SessionView>();
+
+function sessionColumns(revoke: (session: SessionView) => void) {
+  return sessionCol.columns([
+    sessionCol.accessor("created_at", { header: "Signed in", cell: (info) => formatDateTime(info.getValue()) }),
+    sessionCol.accessor("last_seen_at", { header: "Last seen", cell: (info) => formatDateTime(info.getValue()) }),
+    sessionCol.accessor("ip", { header: "IP address", cell: (info) => info.getValue() ?? "—" }),
+    sessionCol.accessor("user_agent", {
+      header: "User agent",
+      cell: (info) => <span className="line-clamp-2 max-w-xs text-xs break-all">{info.getValue() ?? "—"}</span>,
+    }),
+    sessionCol.accessor("amr", { header: "Methods", cell: (info) => <code className="text-xs">{info.getValue().join(", ")}</code> }),
+    sessionCol.display({
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      cell: (info) => (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => revoke(info.row.original)}
+          aria-label={`Revoke session from ${formatDateTime(info.row.original.created_at)}`}
+        >
+          Revoke
+        </Button>
+      ),
+    }),
+  ]);
+}
+
+const credentialCol = createColumnHelper<DataTableFeatures, CredentialView>();
+
+function credentialColumns(remove: (credential: CredentialView) => void) {
+  return credentialCol.columns([
+    credentialCol.accessor("kind", { header: "Kind", cell: (info) => CREDENTIAL_KIND_LABELS[info.getValue()] }),
+    credentialCol.accessor("label", { header: "Label", cell: (info) => <span className="break-all">{info.getValue()}</span> }),
+    credentialCol.accessor("created_at", { header: "Added", cell: (info) => formatDateTime(info.getValue()) }),
+    credentialCol.accessor("last_used_at", { header: "Last used", cell: (info) => formatDateTime(info.getValue()) }),
+    credentialCol.display({
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      cell: (info) => {
+        const c = info.row.original;
+        return c.kind === "password" ? (
+          <span className="text-muted-foreground text-xs">Changed by the user</span>
+        ) : (
+          <Button variant="outline" size="sm" onClick={() => remove(c)} aria-label={`Remove ${CREDENTIAL_KIND_LABELS[c.kind]} ${c.label}`}>
+            Remove
+          </Button>
+        );
+      },
+    }),
+  ]);
+}
+
+const roleCol = createColumnHelper<DataTableFeatures, RoleDto>();
+
+function roleColumns(tenant: string, remove: (role: RoleDto) => void) {
+  return roleCol.columns([
+    roleCol.accessor("name", {
+      header: "Role",
+      cell: (info) => (
+        <Link
+          to="/t/$tenant/roles/$roleName"
+          params={{ tenant, roleName: info.getValue() }}
+          className="font-mono underline-offset-4 hover:underline"
+        >
+          {info.getValue()}
+        </Link>
+      ),
+    }),
+    roleCol.accessor("permissions", {
+      header: "Permissions",
+      cell: (info) => <code className="text-xs break-all">{info.getValue().join(" ") || "—"}</code>,
+    }),
+    roleCol.display({
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      cell: (info) => (
+        <Button variant="outline" size="sm" onClick={() => remove(info.row.original)} aria-label={`Remove role ${info.row.original.name}`}>
+          Remove
+        </Button>
+      ),
+    }),
+  ]);
+}
+
 function UserSessions({ userId }: { userId: string }) {
+  const pager = useCursorPager();
   const tenant = useTenant();
   const queryClient = useQueryClient();
   const [target, setTarget] = useState<SessionView | "all" | null>(null);
@@ -541,62 +630,24 @@ function UserSessions({ userId }: { userId: string }) {
           Revoke all sessions
         </Button>
       </div>
-      <div className="rounded-md border">
-        <Table aria-busy={query.isFetching}>
-          <TableCaption className="sr-only">Active sessions of this user</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">Signed in</TableHead>
-              <TableHead scope="col">Last seen</TableHead>
-              <TableHead scope="col">IP address</TableHead>
-              <TableHead scope="col">User agent</TableHead>
-              <TableHead scope="col">Methods</TableHead>
-              <TableHead scope="col">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {query.isPending ? (
-              <TableRow>
-                <TableCell colSpan={6}>
-                  <Skeleton className="h-5 w-full" />
-                </TableCell>
-              </TableRow>
-            ) : items.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6} className="text-muted-foreground h-20 text-center">
-                  No active sessions.
-                </TableCell>
-              </TableRow>
-            ) : (
-              items.map((s) => (
-                <TableRow key={s.id} data-session-id={s.id}>
-                  <TableCell>{formatDateTime(s.created_at)}</TableCell>
-                  <TableCell>{formatDateTime(s.last_seen_at)}</TableCell>
-                  <TableCell>{s.ip ?? "—"}</TableCell>
-                  <TableCell>
-                    <span className="line-clamp-2 max-w-xs text-xs break-all">{s.user_agent ?? "—"}</span>
-                  </TableCell>
-                  <TableCell>
-                    <code className="text-xs">{s.amr.join(", ")}</code>
-                  </TableCell>
-                  <TableCell>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setTarget(s)}
-                      aria-label={`Revoke session from ${formatDateTime(s.created_at)}`}
-                    >
-                      Revoke
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      <DataTable
+        caption="Active sessions of this user"
+        columns={sessionColumns((session) => setTarget(session))}
+        data={query.data?.items}
+        getRowId={(session) => session.id}
+        rowAttributes={(session) => ({ "data-session-id": session.id })}
+        isPending={query.isPending}
+        isFetching={query.isFetching}
+        error={null}
+        empty={
+          <EmptyState title="No active sessions" testId="user-sessions-empty">
+            A session starts when this user signs in and ends when they sign out, it expires, or you revoke it.
+          </EmptyState>
+        }
+        pager={pager}
+        nextCursor={null}
+        itemNoun="sessions"
+      />
       <ConfirmDialog
         open={target !== null}
         title={target === "all" ? "Revoke all sessions?" : "Revoke session?"}
@@ -621,6 +672,7 @@ function UserSessions({ userId }: { userId: string }) {
 }
 
 function UserCredentials({ userId }: { userId: string }) {
+  const pager = useCursorPager();
   const tenant = useTenant();
   const queryClient = useQueryClient();
   const [target, setTarget] = useState<CredentialView | null>(null);
@@ -651,65 +703,27 @@ function UserCredentials({ userId }: { userId: string }) {
   });
 
   if (query.isError) return <ProblemAlert error={query.error} />;
-  const items = query.data?.items ?? [];
 
   return (
     <div className="space-y-3">
       <StatusMessage message={status} />
-      <div className="rounded-md border">
-        <Table aria-busy={query.isFetching}>
-          <TableCaption className="sr-only">Credentials of this user</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">Kind</TableHead>
-              <TableHead scope="col">Label</TableHead>
-              <TableHead scope="col">Added</TableHead>
-              <TableHead scope="col">Last used</TableHead>
-              <TableHead scope="col">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {query.isPending ? (
-              <TableRow>
-                <TableCell colSpan={5}>
-                  <Skeleton className="h-5 w-full" />
-                </TableCell>
-              </TableRow>
-            ) : items.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5} className="text-muted-foreground h-20 text-center">
-                  No credentials.
-                </TableCell>
-              </TableRow>
-            ) : (
-              items.map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell>{CREDENTIAL_KIND_LABELS[c.kind]}</TableCell>
-                  <TableCell className="break-all">{c.label}</TableCell>
-                  <TableCell>{formatDateTime(c.created_at)}</TableCell>
-                  <TableCell>{formatDateTime(c.last_used_at)}</TableCell>
-                  <TableCell>
-                    {c.kind === "password" ? (
-                      <span className="text-muted-foreground text-xs">Changed by the user</span>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setTarget(c)}
-                        aria-label={`Remove ${CREDENTIAL_KIND_LABELS[c.kind]} ${c.label}`}
-                      >
-                        Remove
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      <DataTable
+        caption="Credentials of this user"
+        columns={credentialColumns((credential) => setTarget(credential))}
+        data={query.data?.items}
+        getRowId={(credential) => credential.id}
+        isPending={query.isPending}
+        isFetching={query.isFetching}
+        error={null}
+        empty={
+          <EmptyState title="No credentials" testId="user-credentials-empty">
+            Passwords, passkeys and authenticator apps the user signs in with are listed here.
+          </EmptyState>
+        }
+        pager={pager}
+        nextCursor={null}
+        itemNoun="credentials"
+      />
       <ConfirmDialog
         open={target !== null}
         title="Remove credential?"
@@ -734,6 +748,7 @@ function UserCredentials({ userId }: { userId: string }) {
 }
 
 function UserRoles({ userId }: { userId: string }) {
+  const pager = useCursorPager();
   const tenant = useTenant();
   const queryClient = useQueryClient();
   const { user: admin } = useAuth();
@@ -833,57 +848,24 @@ function UserRoles({ userId }: { userId: string }) {
         </p>
       ) : null}
       {all.isError ? <ProblemAlert error={all.error} /> : null}
-      <div className="rounded-md border">
-        <Table aria-busy={held.isFetching}>
-          <TableCaption className="sr-only">Roles of this user</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">Role</TableHead>
-              <TableHead scope="col">Permissions</TableHead>
-              <TableHead scope="col">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {held.isPending ? (
-              <TableRow>
-                <TableCell colSpan={3}>
-                  <Skeleton className="h-5 w-full" />
-                </TableCell>
-              </TableRow>
-            ) : items.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={3} className="text-muted-foreground h-20 text-center">
-                  No roles assigned.
-                </TableCell>
-              </TableRow>
-            ) : (
-              items.map((r) => (
-                <TableRow key={r.id} data-testid={`user-role-${r.name}`}>
-                  <TableCell>
-                    <Link
-                      to="/t/$tenant/roles/$roleName"
-                      params={{ tenant, roleName: r.name }}
-                      className="font-mono underline-offset-4 hover:underline"
-                    >
-                      {r.name}
-                    </Link>
-                  </TableCell>
-                  <TableCell>
-                    <code className="text-xs break-all">{r.permissions.join(" ") || "—"}</code>
-                  </TableCell>
-                  <TableCell>
-                    <Button variant="outline" size="sm" onClick={() => setTarget(r)} aria-label={`Remove role ${r.name}`}>
-                      Remove
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+      <DataTable
+        caption="Roles of this user"
+        columns={roleColumns(tenant, (role) => setTarget(role))}
+        data={held.data?.items}
+        getRowId={(role) => role.id}
+        rowAttributes={(role) => ({ "data-testid": `user-role-${role.name}` })}
+        isPending={held.isPending}
+        isFetching={held.isFetching}
+        error={null}
+        empty={
+          <EmptyState title="No roles assigned" testId="user-roles-empty">
+            Roles grant permissions; tokens carry them as configured under Sign-in &amp; sign-up, Token claims.
+          </EmptyState>
+        }
+        pager={pager}
+        nextCursor={null}
+        itemNoun="roles"
+      />
       <ConfirmDialog
         open={target !== null}
         title={removingOwnAdmin ? "Remove your own administrator role?" : "Remove role?"}

@@ -159,7 +159,7 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     await expect(page.getByRole('heading', { level: 1, name: 'Applications' })).toBeVisible();
     await switcher.selectOption(slug);
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/clients`);
-    await expect(page.getByText('No applications yet.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No applications yet', exact: true })).toBeVisible();
   });
 
   await test.step('a client created in the new tenant exists only there', async () => {

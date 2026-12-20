@@ -170,7 +170,7 @@ test('console: organizations with members, org roles, invitations and client pol
     }
     expect(lookups[2]?.searchParams.get('email')).toBe(memberEmail.toUpperCase());
     const table = page.getByRole('table', { name: 'Members' });
-    await expect(table.getByRole('link', { name: memberEmail })).toBeVisible();
+    await expect(table.getByRole('link', { name: memberEmail, exact: true })).toBeVisible();
     await expectNoA11yViolations(page);
   });
 

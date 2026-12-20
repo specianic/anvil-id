@@ -48,15 +48,12 @@ interface DataTableProps<TData extends RowData> {
   isFetching: boolean;
   error: unknown;
   /**
-   * Shown when the list has no rows at all (usually an EmptyState with the create action); replaces
-   * the table. Pass it only when no filter is active: a filtered list with no hits keeps the table
-   * and shows `emptyMessage`.
+   * Shown when the list has no rows at all: an EmptyState with a title, one sentence and usually the
+   * create action; it replaces the table. Every caller passes it. Pass `undefined` only while a filter
+   * is active: a filtered list with no hits keeps the table and shows `emptyMessage`.
    */
-  empty?: ReactNode;
-  /**
-   * The text of the empty-table row ("No results for this filter."). Kept for filtered lists.
-   * @deprecated as the only empty treatment of an unfiltered list: pass `empty` (an EmptyState).
-   */
+  empty: ReactNode;
+  /** The text of the empty-table row of a filtered list with no hits ("No results for this filter."). */
   emptyMessage?: string;
   pager: CursorPager;
   nextCursor: string | null | undefined;
@@ -95,7 +92,7 @@ export function DataTable<TData extends RowData>({
   isFetching,
   error,
   empty,
-  emptyMessage = "Nothing here yet.",
+  emptyMessage = "No results.",
   pager,
   nextCursor,
   rowLink,
@@ -115,7 +112,7 @@ export function DataTable<TData extends RowData>({
   const rows = table.getRowModel().rows;
   const columnCount = table.getAllLeafColumns().length + (rowLink ? 1 : 0);
   const onlyPage = !pager.hasPrevious && !nextCursor;
-  const showEmpty = empty !== undefined && !isPending && onlyPage && data !== undefined && data.length === 0;
+  const showEmpty = empty !== undefined && empty !== null && !isPending && onlyPage && data !== undefined && data.length === 0;
 
   const onRowClick = (link: RowLink) => (event: MouseEvent<HTMLTableRowElement>) => {
     if (event.defaultPrevented || event.button !== 0) return;

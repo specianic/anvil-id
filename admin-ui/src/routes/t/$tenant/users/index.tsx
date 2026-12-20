@@ -407,8 +407,8 @@ function UsersPage() {
         rowLink={(u) => ({
           to: "/t/$tenant/users/$userId",
           params: { tenant, userId: u.id },
-          // Not the email: the email cell is the named link; this one is the row target.
-          label: `Open user ${u.id}`,
+          // The row target names the user; specs select the email cell's link with `exact: true`.
+          label: `Open ${u.email}`,
         })}
         itemNoun="users"
       />

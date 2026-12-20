@@ -6,22 +6,25 @@
 // same endpoint. The report lists every line's outcome and reason; it never contains a hash.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { createColumnHelper } from "@tanstack/react-table";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { FormActions } from "@/components/FormActions";
+import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { CheckboxField, TextField, controlClass } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type CsvError, EXAMPLE_CSV, csvToNdjson, looksLikeCsv } from "@/lib/csv";
 import { saveBlob } from "@/lib/export";
 import { labelFor, useTenant } from "@/lib/tenant";
 
 type ImportReportView = components["schemas"]["ImportReportView"];
+type ImportRecordView = components["schemas"]["ImportRecordView"];
 type ImportCountsView = components["schemas"]["ImportCountsView"];
 
 /** Server limits (IMPORT_BODY_LIMIT and IMPORT_BATCH_MAX); the server enforces them too. */
@@ -85,14 +88,59 @@ interface Upload {
   sourceLines?: number[];
 }
 
-function outcomeVariant(outcome: string): "default" | "secondary" | "destructive" | "outline" {
-  if (outcome === "rejected") return "destructive";
-  if (outcome === "conflict") return "outline";
-  if (outcome === "created" || outcome === "updated") return "default";
-  return "secondary";
+function outcomeTone(outcome: string): StatusTone {
+  if (outcome === "rejected") return "danger";
+  if (outcome === "conflict") return "warning";
+  if (outcome === "created" || outcome === "updated") return "success";
+  return "neutral";
+}
+
+const recordCol = createColumnHelper<DataTableFeatures, ImportRecordView>();
+
+function recordColumns(tenant: string, dryRun: boolean, sourceLines?: number[]) {
+  return recordCol.columns([
+    recordCol.accessor("line", { header: "Line" }),
+    ...(sourceLines
+      ? [recordCol.display({ id: "source", header: "CSV line", cell: (info) => sourceLines[info.row.original.line - 1] ?? "—" })]
+      : []),
+    recordCol.accessor("outcome", {
+      header: "Outcome",
+      cell: (info) => <StatusBadge tone={outcomeTone(info.getValue())}>{outcomeLabel(info.getValue(), dryRun)}</StatusBadge>,
+    }),
+    recordCol.accessor("reason", {
+      header: "Reason",
+      cell: (info) => {
+        const reason = info.getValue();
+        return reason ? (
+          <>
+            <code className="text-xs">{reason}</code>{" "}
+            <span className="text-muted-foreground text-xs">{REASON_TEXT[reason] ?? ""}</span>
+          </>
+        ) : (
+          "—"
+        );
+      },
+    }),
+    recordCol.accessor("weak", { header: "Weak hash", cell: (info) => (info.getValue() ? "Weak" : "—") }),
+    recordCol.accessor("user_id", {
+      header: "User",
+      cell: (info) => {
+        const userId = info.getValue();
+        if (userId && !dryRun) {
+          return (
+            <Link to="/t/$tenant/users/$userId" params={{ tenant, userId }} className="underline underline-offset-4">
+              <code className="text-xs">{userId}</code>
+            </Link>
+          );
+        }
+        return userId ? <code className="text-xs">{userId}</code> : "—";
+      },
+    }),
+  ]);
 }
 
 function Report({ report, tenant, sourceLines }: { report: ImportReportView; tenant: string; sourceLines?: number[] }) {
+  const pager = useCursorPager();
   return (
     <Card data-testid="import-report" data-dry-run={report.dry_run ? "true" : "false"}>
       <CardHeader>
@@ -117,71 +165,30 @@ function Report({ report, tenant, sourceLines }: { report: ImportReportView; ten
             the user's first sign-in.
           </p>
         )}
-        <Table>
-          <TableCaption>Records by line</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Line</TableHead>
-              {sourceLines && <TableHead>CSV line</TableHead>}
-              <TableHead>Outcome</TableHead>
-              <TableHead>Reason</TableHead>
-              <TableHead>Weak hash</TableHead>
-              <TableHead>User</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {report.records.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={sourceLines ? 6 : 5} className="text-muted-foreground">
-                  The file holds no records.
-                </TableCell>
-              </TableRow>
-            ) : (
-              report.records.map((r) => (
-                <TableRow
-                  key={r.line}
-                  data-testid="import-row"
-                  data-line={r.line}
-                  data-outcome={r.outcome}
-                  data-reason={r.reason ?? ""}
-                  data-weak={r.weak ? "true" : "false"}
-                >
-                  <TableCell>{r.line}</TableCell>
-                  {sourceLines && <TableCell>{sourceLines[r.line - 1] ?? "—"}</TableCell>}
-                  <TableCell>
-                    <Badge variant={outcomeVariant(r.outcome)}>{outcomeLabel(r.outcome, report.dry_run)}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    {r.reason ? (
-                      <>
-                        <code className="text-xs">{r.reason}</code>{" "}
-                        <span className="text-muted-foreground text-xs">{REASON_TEXT[r.reason] ?? ""}</span>
-                      </>
-                    ) : (
-                      "—"
-                    )}
-                  </TableCell>
-                  <TableCell>{r.weak ? "Weak" : "—"}</TableCell>
-                  <TableCell>
-                    {r.user_id && !report.dry_run ? (
-                      <Link
-                        to="/t/$tenant/users/$userId"
-                        params={{ tenant, userId: r.user_id }}
-                        className="underline underline-offset-4"
-                      >
-                        <code className="text-xs">{r.user_id}</code>
-                      </Link>
-                    ) : r.user_id ? (
-                      <code className="text-xs">{r.user_id}</code>
-                    ) : (
-                      "—"
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+        <DataTable
+          caption="Records by line"
+          columns={recordColumns(tenant, report.dry_run, sourceLines)}
+          data={report.records}
+          getRowId={(r) => String(r.line)}
+          rowAttributes={(r) => ({
+            "data-testid": "import-row",
+            "data-line": String(r.line),
+            "data-outcome": r.outcome,
+            "data-reason": r.reason ?? "",
+            "data-weak": r.weak ? "true" : "false",
+          })}
+          isPending={false}
+          isFetching={false}
+          error={null}
+          empty={
+            <EmptyState title="The file holds no records" testId="import-no-records">
+              Each line of the file is one user record.
+            </EmptyState>
+          }
+          pager={pager}
+          nextCursor={null}
+          itemNoun="records"
+        />
       </CardContent>
     </Card>
   );
