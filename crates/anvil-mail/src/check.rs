@@ -42,6 +42,9 @@
 //!    only), so an unguarded optional variable is rejected on save;
 //! 4. the subject is a single line that renders to a non-empty value.
 //!
+//! [`EmailTemplateCheck::render_sample`] runs exactly these steps and returns the render against
+//! the full sample (the admin preview); there is no second renderer.
+//!
 //! The first problem is returned as a [`TemplateIssue`] whose message starts with the part name
 //! followed by `": "` (`subject: …`, `body_text: …`, `body_html: …`); the management API uses
 //! that prefix as the error field. Messages describe the template only: the sample values are
@@ -50,7 +53,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anvil_core::model::EmailKind;
-use anvil_core::ports::{EmailTemplateCheck, TemplateIssue};
+use anvil_core::ports::{EmailTemplateCheck, RenderedSample, TemplateIssue};
 use minijinja::{Environment, ErrorKind};
 
 use crate::render::{clean_subject, environment};
@@ -142,26 +145,56 @@ impl EmailTemplateCheck for TemplateChecker {
         html: &str,
         text: &str,
     ) -> Result<(), TemplateIssue> {
-        if subject.contains(['\r', '\n']) {
-            return Err(issue("subject", None, "the subject must be a single line"));
-        }
-        let name = kind.as_str();
-        let files = [
-            format!("{name}.subject"),
-            format!("{name}.txt"),
-            format!("{name}.html"),
-        ];
-        let env = environment();
-        let samples = sample_variants(kind);
-        for rendered in check_part(&env, kind, &samples, "subject", &files[0], subject)? {
-            if clean_subject(&rendered).is_none() {
-                return Err(issue("subject", None, "the subject renders empty"));
-            }
-        }
-        check_part(&env, kind, &samples, "body_text", &files[1], text)?;
-        check_part(&env, kind, &samples, "body_html", &files[2], html)?;
-        Ok(())
+        check_and_render(kind, subject, html, text).map(|_| ())
     }
+
+    fn render_sample(
+        &self,
+        kind: EmailKind,
+        subject: &str,
+        html: &str,
+        text: &str,
+    ) -> Result<RenderedSample, TemplateIssue> {
+        check_and_render(kind, subject, html, text)
+    }
+}
+
+/// The one check path: validates every part against every sample variant (see the module
+/// docs) and returns the render against the full sample (the first variant), with the subject
+/// cleaned as delivery cleans it. [`TemplateChecker::check`] discards the render;
+/// [`TemplateChecker::render_sample`] returns it.
+fn check_and_render(
+    kind: EmailKind,
+    subject: &str,
+    html: &str,
+    text: &str,
+) -> Result<RenderedSample, TemplateIssue> {
+    if subject.contains(['\r', '\n']) {
+        return Err(issue("subject", None, "the subject must be a single line"));
+    }
+    let name = kind.as_str();
+    let files = [
+        format!("{name}.subject"),
+        format!("{name}.txt"),
+        format!("{name}.html"),
+    ];
+    let env = environment();
+    let samples = sample_variants(kind);
+    let mut subjects = Vec::new();
+    for rendered in check_part(&env, kind, &samples, "subject", &files[0], subject)? {
+        let Some(cleaned) = clean_subject(&rendered) else {
+            return Err(issue("subject", None, "the subject renders empty"));
+        };
+        subjects.push(cleaned);
+    }
+    let texts = check_part(&env, kind, &samples, "body_text", &files[1], text)?;
+    let htmls = check_part(&env, kind, &samples, "body_html", &files[2], html)?;
+    let first = |v: Vec<String>| v.into_iter().next().unwrap_or_default();
+    Ok(RenderedSample {
+        subject: first(subjects),
+        body_html: first(htmls),
+        body_text: first(texts),
+    })
 }
 
 /// Compiles one part, checks its variables and renders it against every sample variant.

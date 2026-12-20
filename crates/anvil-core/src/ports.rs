@@ -2223,6 +2223,14 @@ pub struct TemplateIssue {
     pub message: String,
 }
 
+/// A template rendered with the fixed sample values of its kind (admin preview).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedSample {
+    pub subject: String,
+    pub body_html: String,
+    pub body_text: String,
+}
+
 /// Compiles an email template override (with sample variables) before it is stored.
 pub trait EmailTemplateCheck: Send + Sync {
     fn check(
@@ -2232,6 +2240,17 @@ pub trait EmailTemplateCheck: Send + Sync {
         html: &str,
         text: &str,
     ) -> Result<(), TemplateIssue>;
+
+    /// Runs the same validation as [`check`](Self::check) and returns the template rendered
+    /// with the same fixed sample values (the full sample of the kind). Fails with the issue
+    /// `check` would return.
+    fn render_sample(
+        &self,
+        kind: EmailKind,
+        subject: &str,
+        html: &str,
+        text: &str,
+    ) -> Result<RenderedSample, TemplateIssue>;
 }
 
 /// Connection parameters for an SMTP test send, with the password opened.

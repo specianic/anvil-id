@@ -596,6 +596,23 @@ mod tests {
             }
             Ok(())
         }
+
+        /// The same check, then `{{ email }}` replaced by a fixed sample address.
+        fn render_sample(
+            &self,
+            kind: EmailKind,
+            subject: &str,
+            html: &str,
+            text: &str,
+        ) -> Result<crate::ports::RenderedSample, TemplateIssue> {
+            self.check(kind, subject, html, text)?;
+            let fill = |s: &str| s.replace("{{ email }}", "user@example.com");
+            Ok(crate::ports::RenderedSample {
+                subject: fill(subject),
+                body_html: fill(html),
+                body_text: fill(text),
+            })
+        }
     }
 
     fn input(subject: &str, text: &str) -> TemplateInput {

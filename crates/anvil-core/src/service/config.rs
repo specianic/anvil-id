@@ -3712,6 +3712,23 @@ mod tests {
                 Ok(())
             }
         }
+
+        /// Echoes the template after the same check (test double; the config import never
+        /// previews).
+        fn render_sample(
+            &self,
+            kind: EmailKind,
+            subject: &str,
+            html: &str,
+            text: &str,
+        ) -> Result<crate::ports::RenderedSample, TemplateIssue> {
+            self.check(kind, subject, html, text)?;
+            Ok(crate::ports::RenderedSample {
+                subject: subject.to_owned(),
+                body_html: html.to_owned(),
+                body_text: text.to_owned(),
+            })
+        }
     }
 
     fn https_only(uri: &str, _: App) -> Result<(), CoreError> {
