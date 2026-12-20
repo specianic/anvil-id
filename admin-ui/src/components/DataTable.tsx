@@ -1,9 +1,12 @@
+import { Link, useNavigate } from "@tanstack/react-router";
 import { type ColumnDef, type RowData, tableFeatures, useTable } from "@tanstack/react-table";
-import { useCallback, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { type MouseEvent, type ReactNode, useCallback, useState } from "react";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 
 /**
  * Paging, sorting and filtering happen on the server (cursor pagination), so the table needs only
@@ -26,8 +29,17 @@ export function useCursorPager() {
 
 export type CursorPager = ReturnType<typeof useCursorPager>;
 
+/** Where a whole-row click goes (DataTable `rowLink`). */
+export interface RowLink {
+  /** Route path, e.g. "/t/$tenant/clients/$clientId". */
+  to: string;
+  params?: Record<string, string>;
+  /** Accessible name of the trailing chevron link, e.g. "Open client Web app". */
+  label: string;
+}
+
 interface DataTableProps<TData extends RowData> {
-  /** Accessible name of the table. */
+  /** Accessible name of the table (and of its scroll region). */
   caption: string;
   columns: ColumnDef<DataTableFeatures, TData, any>[];
   data: readonly TData[] | undefined;
@@ -35,9 +47,41 @@ interface DataTableProps<TData extends RowData> {
   isPending: boolean;
   isFetching: boolean;
   error: unknown;
-  emptyMessage: string;
+  /**
+   * Shown when the list has no rows at all (usually an EmptyState with the create action); replaces
+   * the table. Pass it only when no filter is active: a filtered list with no hits keeps the table
+   * and shows `emptyMessage`.
+   */
+  empty?: ReactNode;
+  /**
+   * The text of the empty-table row ("No results for this filter."). Kept for filtered lists.
+   * @deprecated as the only empty treatment of an unfiltered list: pass `empty` (an EmptyState).
+   */
+  emptyMessage?: string;
   pager: CursorPager;
   nextCursor: string | null | undefined;
+  /**
+   * Makes every row open a page: a click on a non-interactive part of the row navigates, and a
+   * trailing chevron link (named `label`) is the keyboard and screen-reader path. Links inside cells
+   * keep working.
+   */
+  rowLink?: (row: TData) => RowLink;
+  /** Plural noun of the "N items" count shown instead of the pager when there is one page. */
+  itemNoun?: string;
+}
+
+/** Clicks on these (or inside them) are the element's own, not a row navigation. */
+const INTERACTIVE = "a, button, input, select, textarea, label, summary, [role=button], [contenteditable=true]";
+
+function countText(count: number, itemNoun = "items"): string {
+  // itemNoun is plural; the singular drops a trailing "s" ("clients" -> "client").
+  const noun = count === 1 ? itemNoun.replace(/s$/, "") : itemNoun;
+  return `${count} ${noun}`;
+}
+
+/** The text label of a column on phone cards: its header when that is a string. */
+function columnLabel(header: unknown): string | undefined {
+  return typeof header === "string" && header.trim() !== "" ? header : undefined;
 }
 
 export function DataTable<TData extends RowData>({
@@ -48,10 +92,14 @@ export function DataTable<TData extends RowData>({
   isPending,
   isFetching,
   error,
-  emptyMessage,
+  empty,
+  emptyMessage = "Nothing here yet.",
   pager,
   nextCursor,
+  rowLink,
+  itemNoun,
 }: DataTableProps<TData>) {
+  const navigate = useNavigate();
   const table = useTable({
     features: dataTableFeatures,
     columns,
@@ -62,14 +110,29 @@ export function DataTable<TData extends RowData>({
   if (error) return <ProblemAlert error={error} />;
 
   const rows = table.getRowModel().rows;
-  const columnCount = table.getAllLeafColumns().length;
+  const columnCount = table.getAllLeafColumns().length + (rowLink ? 1 : 0);
+  const onlyPage = !pager.hasPrevious && !nextCursor;
+  const showEmpty = empty !== undefined && !isPending && onlyPage && data !== undefined && data.length === 0;
+
+  const onRowClick = (link: RowLink) => (event: MouseEvent<HTMLTableRowElement>) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    const target = event.target as Element | null;
+    if (target?.closest(INTERACTIVE)) return;
+    // Selecting text in a row is not a click on it.
+    if (window.getSelection()?.toString()) return;
+    void navigate({ to: link.to as never, params: link.params as never });
+  };
+
+  if (showEmpty) return <>{empty}</>;
 
   return (
     <div className="space-y-3">
-      <div className="rounded-md border">
-        <Table aria-busy={isFetching}>
+      <div className="rounded-md border max-md:border-0">
+        {/* aria-label names the table and makes its scroll container a focusable, named region
+            (ui/table.tsx), so a wide table can be scrolled by keyboard. */}
+        <Table aria-label={caption} aria-busy={isFetching} className="max-md:block">
           <TableCaption className="sr-only">{caption}</TableCaption>
-          <TableHeader>
+          <TableHeader className="max-md:sr-only">
             {table.getHeaderGroups().map((group) => (
               <TableRow key={group.id}>
                 {group.headers.map((header) => (
@@ -77,34 +140,72 @@ export function DataTable<TData extends RowData>({
                     {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                   </TableHead>
                 ))}
+                {rowLink && (
+                  <TableHead scope="col" className="w-8">
+                    <span className="sr-only">Open</span>
+                  </TableHead>
+                )}
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody>
+          <TableBody className="max-md:block max-md:space-y-2">
             {isPending ? (
               [0, 1, 2].map((i) => (
-                <TableRow key={`loading-${i}`}>
-                  <TableCell colSpan={columnCount}>
+                <TableRow key={`loading-${i}`} className="max-md:block">
+                  <TableCell colSpan={columnCount} className="max-md:block">
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
               ))
             ) : rows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={columnCount} className="text-muted-foreground h-20 text-center">
+              <TableRow className="max-md:block">
+                <TableCell colSpan={columnCount} className="text-muted-foreground h-20 text-center max-md:block">
                   {emptyMessage}
                 </TableCell>
               </TableRow>
             ) : (
-              rows.map((row) => (
-                <TableRow key={row.id}>
-                  {row.getAllCells().map((cell) => (
-                    <TableCell key={cell.id}>
-                      <table.FlexRender cell={cell} />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
+              rows.map((row) => {
+                const link = rowLink?.(row.original);
+                return (
+                  <TableRow
+                    key={row.id}
+                    onClick={link ? onRowClick(link) : undefined}
+                    className={cn(
+                      "max-md:relative max-md:block max-md:rounded-md max-md:border max-md:p-2 max-md:last:border!",
+                      link && "hover:bg-muted cursor-pointer max-md:pr-10",
+                    )}
+                  >
+                    {row.getAllCells().map((cell) => {
+                      const label = columnLabel(cell.column.columnDef.header);
+                      return (
+                        <TableCell
+                          key={cell.id}
+                          data-label={label}
+                          className={cn(
+                            "max-md:flex max-md:min-w-0 max-md:gap-2 max-md:px-1 max-md:py-1 max-md:whitespace-normal max-md:break-words",
+                            label &&
+                              "max-md:before:text-muted-foreground max-md:before:w-28 max-md:before:shrink-0 max-md:before:font-medium max-md:before:content-[attr(data-label)]",
+                          )}
+                        >
+                          <table.FlexRender cell={cell} />
+                        </TableCell>
+                      );
+                    })}
+                    {link && (
+                      <TableCell className="w-8 text-right max-md:absolute max-md:top-2 max-md:right-2 max-md:p-0">
+                        <Link
+                          to={link.to as never}
+                          params={link.params as never}
+                          aria-label={link.label}
+                          className="text-muted-foreground hover:text-foreground inline-flex rounded-sm p-1 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                        >
+                          <ChevronRight aria-hidden="true" className="size-4" />
+                        </Link>
+                      </TableCell>
+                    )}
+                  </TableRow>
+                );
+              })
             )}
           </TableBody>
         </Table>
@@ -114,22 +215,31 @@ export function DataTable<TData extends RowData>({
           Loading…
         </p>
       )}
-      <nav aria-label={`${caption} pages`} className="flex items-center justify-end gap-2">
-        <span className="text-muted-foreground mr-auto text-sm" aria-live="polite">
-          Page {pager.page}
-        </span>
-        <Button variant="outline" size="sm" onClick={pager.previous} disabled={!pager.hasPrevious || isFetching}>
-          Previous
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => nextCursor && pager.next(nextCursor)}
-          disabled={!nextCursor || isFetching}
-        >
-          Next
-        </Button>
-      </nav>
+      {onlyPage ? (
+        !isPending &&
+        rows.length > 0 && (
+          <p className="text-muted-foreground text-sm" data-testid="data-table-count">
+            {countText(rows.length, itemNoun)}
+          </p>
+        )
+      ) : (
+        <nav aria-label={`${caption} pages`} className="flex items-center justify-end gap-2">
+          <span className="text-muted-foreground mr-auto text-sm" aria-live="polite">
+            Page {pager.page}
+          </span>
+          <Button variant="outline" size="sm" onClick={pager.previous} disabled={!pager.hasPrevious || isFetching}>
+            Previous
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => nextCursor && pager.next(nextCursor)}
+            disabled={!nextCursor || isFetching}
+          >
+            Next
+          </Button>
+        </nav>
+      )}
     </div>
   );
 }
