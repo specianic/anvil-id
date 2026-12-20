@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: 09.2-08 Task 2 checkpoint (owner push/tag decision)
-last_updated: "2026-12-19T09:21:41.170Z"
-last_activity: 2026-12-19
+stopped_at: Completed 09.3-01-PLAN.md
+last_updated: "2026-12-20T12:25:42.282Z"
+last_activity: "2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)"
 progress:
-  total_phases: 12
+  total_phases: 13
   completed_phases: 7
-  total_plans: 250
-  completed_plans: 242
+  total_plans: 267
+  completed_plans: 244
 ---
 
 # Project State
@@ -270,6 +270,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.2 P04 | 45min | 3 tasks | 11 files |
 | Phase 09.2 P05 | 40min | 2 tasks | 5 files |
 | Phase 09.2 P06 | 75min | 2 tasks | 5 files |
+| Phase 09.3 P01 | 45min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -654,6 +655,8 @@ Recent decisions affecting current work:
 - [Phase 09.2]: 09.2-04: TENANT_PAGES scope all|application|system replaces systemTenant; console admin scope list generated from OpenAPI (check:api diffs it)
 - [Phase 09.2]: 09.2-05: console SAML toggle 'Send the email entered at sign-in to the IdP' last in Subject and attributes; e2e SAML attempts without an authorize request end on the /continue GET response
 - [Phase 09.2]: Login hint real-IdP behaviour (local runs 2026-12-19): Keycloak prefilled, SimpleSAMLphp ignored, Shibboleth IdP refused (Requester/UnknownPrincipal); docs recommend leaving send_login_hint off for Shibboleth
+- [Phase 09.3]: 09.3-01: DataTable reuses ui/table's focusable container as the named scroll region (aria-label=caption); empty replaces the table only on an unfiltered empty single page
+- [Phase 09.3]: 09.3-01: PageHeader is the only document.title mechanism; StatusBadge tones map to new Badge variants over --warning/--info tokens
 
 ### Roadmap Evolution
 
@@ -676,6 +679,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-19T07:25:54.080Z
-Stopped at: 09.2-08 Task 2 checkpoint (owner push/tag decision)
+Last session: 2026-12-20T12:25:42.278Z
+Stopped at: Completed 09.3-01-PLAN.md
 Resume file: None
