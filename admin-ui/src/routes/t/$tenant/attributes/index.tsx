@@ -2,96 +2,115 @@
 // user page (Attributes tab) and, for user-editable simple shapes, by users on the account page.
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { createColumnHelper } from "@tanstack/react-table";
+import { useMemo } from "react";
 import { api, unwrap } from "@/api/client";
-import { attributeShape, shapeLabel } from "@/components/AttributeForm";
-import { ProblemAlert } from "@/components/ProblemAlert";
-import { Badge } from "@/components/ui/badge";
+import { type AttributeDefinition, attributeShape, shapeLabel } from "@/components/AttributeForm";
+import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useTenant } from "@/lib/tenant";
+import { labelFor, useTenant } from "@/lib/tenant";
+
+const col = createColumnHelper<DataTableFeatures, AttributeDefinition>();
+
+function columnsFor(tenant: string) {
+  return col.columns([
+    col.accessor("name", {
+      header: "Name",
+      cell: (info) => (
+        <Link
+          to="/t/$tenant/attributes/$attributeName"
+          params={{ tenant, attributeName: info.getValue() }}
+          className="font-mono font-medium break-all underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          {info.getValue()}
+        </Link>
+      ),
+    }),
+    col.display({ id: "input", header: "Input", cell: (info) => shapeLabel(attributeShape(info.row.original.schema)) }),
+    col.display({
+      id: "flags",
+      header: "Flags",
+      cell: (info) => {
+        const a = info.row.original;
+        return (
+          <span className="flex flex-wrap gap-1">
+            {a.required && <StatusBadge tone="info">Required</StatusBadge>}
+            {a.user_editable && <StatusBadge tone="neutral">User editable</StatusBadge>}
+            {!a.required && !a.user_editable && <span className="text-muted-foreground">—</span>}
+          </span>
+        );
+      },
+    }),
+    col.display({
+      id: "claim",
+      header: "Claim",
+      cell: (info) => {
+        const claim = info.row.original.claim;
+        return claim ? <code className="text-xs">{claim.claim}</code> : <span className="text-muted-foreground">Not in tokens</span>;
+      },
+    }),
+  ]);
+}
+
+function NewAttributeButton({ tenant, testId }: { tenant: string; testId: string }) {
+  return (
+    <Button asChild size="sm">
+      <Link to="/t/$tenant/attributes/new" params={{ tenant }} data-testid={testId}>
+        New attribute
+      </Link>
+    </Button>
+  );
+}
 
 function AttributesPage() {
   const tenant = useTenant();
+  const columns = useMemo(() => columnsFor(tenant), [tenant]);
+  // The definitions list is one page (no cursor); the pager only satisfies DataTable.
+  const pager = useCursorPager();
   const query = useQuery({
     queryKey: ["attributes", tenant],
     queryFn: async ({ signal }) =>
       unwrap(await api.GET("/api/admin/v1/tenants/{slug}/attributes", { params: { path: { slug: tenant } }, signal })),
   });
-  const items = query.data?.items ?? [];
 
   return (
-    <section aria-labelledby="attributes-heading" className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 id="attributes-heading" className="text-xl font-semibold">
-          Attributes
-        </h1>
-        <Button asChild size="sm">
-          <Link to="/t/$tenant/attributes/new" params={{ tenant }} data-testid="new-attribute">
-            New attribute
-          </Link>
-        </Button>
-      </div>
-      <p className="text-muted-foreground text-sm">
-        Custom user attributes, each validated by a JSON Schema. Edit a user's values on the user's page.
-      </p>
-      {query.isError ? (
-        <ProblemAlert error={query.error} />
-      ) : (
-        <div className="rounded-md border">
-          <Table aria-busy={query.isFetching}>
-            <TableCaption className="sr-only">Attributes</TableCaption>
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">Name</TableHead>
-                <TableHead scope="col">Input</TableHead>
-                <TableHead scope="col">Flags</TableHead>
-                <TableHead scope="col">Claim</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {query.isPending ? (
-                <TableRow>
-                  <TableCell colSpan={4}>
-                    <Skeleton className="h-5 w-full" />
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground h-20 text-center">
-                    No attributes defined yet.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((a) => (
-                  <TableRow key={a.name}>
-                    <TableCell>
-                      <Link
-                        to="/t/$tenant/attributes/$attributeName"
-                        params={{ tenant, attributeName: a.name }}
-                        className="font-mono font-medium underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                      >
-                        {a.name}
-                      </Link>
-                    </TableCell>
-                    <TableCell>{shapeLabel(attributeShape(a.schema))}</TableCell>
-                    <TableCell>
-                      <span className="flex flex-wrap gap-1">
-                        {a.required && <Badge variant="secondary">Required</Badge>}
-                        {a.user_editable && <Badge variant="outline">User editable</Badge>}
-                        {!a.required && !a.user_editable && <span className="text-muted-foreground">—</span>}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      {a.claim ? <code className="text-xs">{a.claim.claim}</code> : <span className="text-muted-foreground">Not in tokens</span>}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+    <section className="space-y-4">
+      <PageHeader
+        title={labelFor("/t/$tenant/attributes", tenant) || "Attributes"}
+        tenant={tenant}
+        description="Custom fields on user profiles, such as a department or an employee number. Edit a user's values on the user's page."
+        actions={<NewAttributeButton tenant={tenant} testId="new-attribute" />}
+      />
+      <DataTable
+        caption="Attributes"
+        columns={columns}
+        data={query.data?.items}
+        getRowId={(a) => a.name}
+        isPending={query.isPending}
+        isFetching={query.isFetching}
+        error={query.error}
+        empty={
+          <EmptyState
+            title="No attributes yet"
+            testId="attributes-empty"
+            action={<NewAttributeButton tenant={tenant} testId="new-attribute-empty" />}
+          >
+            Pick a type (text, date, yes/no, a choice, …); users can edit the ones you allow on their account page, and
+            values can go into tokens.
+          </EmptyState>
+        }
+        pager={pager}
+        nextCursor={null}
+        rowLink={(a) => ({
+          to: "/t/$tenant/attributes/$attributeName",
+          params: { tenant, attributeName: a.name },
+          label: `Open attribute ${a.name}`,
+        })}
+        itemNoun="attributes"
+      />
     </section>
   );
 }

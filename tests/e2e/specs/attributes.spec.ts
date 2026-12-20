@@ -6,6 +6,13 @@
 //
 // Each test runs in a tenant of its own, deleted afterwards.
 //
+// 09.3-08: in the console an administrator creates a Choice and a Yes/No attribute through the type
+// picker (no JSON written); the server accepts the generated schemas and the account page renders
+// a select and a checkbox for them. A schema written under "Edit as JSON Schema" that the picker
+// cannot express (a pattern) switches the picker to "Custom (JSON Schema)" and is saved as written.
+// Console test ids: `attribute-type-select`, `attribute-choices`, `attribute-schema-preview`,
+// `attribute-schema-editor` (the <details>), `attribute-schema`, `attribute-submit`.
+//
 // Selectors (themes/default/templates/account_attributes.html): form attributes-form, inputs
 // attr-{name}, field errors attr-{name}-error, submit attributes-form-submit, messages
 // account-msg-N (data-message-key), nav entry account-nav-attributes (on every account page).
@@ -26,6 +33,8 @@ import { adminCall, tenantPath } from '../lib/admin-api';
 import { authorizationCodeFlow, jwtClaims } from '../lib/code-flow';
 import { deleteTenant } from '../lib/email-code';
 import { createTenant, randomSlug, signInAtTenant, tenantIssuer } from '../lib/upstream';
+import { expectNoA11yViolations } from '../fixtures/axe';
+import { openTenantPage, setUpConsoleTenant, type ConsoleTenant } from '../lib/console-v10';
 
 let creds: ManagementCredential;
 
@@ -200,4 +209,119 @@ test('the attributes page works without JavaScript', async ({ browser }) => {
     await context.close();
     await deleteTenant(token, t.slug);
   }
+});
+
+async function newAttributeForm(page: Page, slug: string, name: string): Promise<void> {
+  await openTenantPage(page, slug, 'attributes/new');
+  await expect(page.getByRole('heading', { level: 1, name: 'New attribute' })).toBeVisible();
+  await page.getByTestId('attribute-name').fill(name);
+  await page.getByLabel('Editable by the user').check();
+}
+
+async function createdAttribute(page: Page, slug: string, name: string): Promise<void> {
+  await page.getByTestId('attribute-submit').click();
+  await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/attributes/${name}`);
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+}
+
+test.describe('console attribute type picker', () => {
+  const consoleTenants: ConsoleTenant[] = [];
+  test.afterAll(async () => {
+    for (const t of consoleTenants) await t.cleanup();
+  });
+
+  test('Choice and Yes/No attributes from the picker render as a select and a checkbox on the account page', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const tenant = await setUpConsoleTenant(browser, page, 'cattr');
+    consoleTenants.push(tenant);
+    const { token, slug } = tenant;
+
+    await test.step('the empty list offers to create the first attribute', async () => {
+      await openTenantPage(page, slug, 'attributes');
+      await expect(page.getByTestId('attributes-empty')).toBeVisible();
+      await expectNoA11yViolations(page);
+    });
+
+    await test.step('Choice: the choices become a string enum', async () => {
+      await newAttributeForm(page, slug, 'team');
+      await page.getByTestId('attribute-type-select').selectOption({ label: 'Choice' });
+      await page.getByTestId('attribute-choices').fill('red\nblue\n\nred\ngreen');
+      const preview = page.getByTestId('attribute-schema-preview');
+      await expect(preview).toContainText('"enum"');
+      await expect(preview).toContainText('"green"');
+      // The raw editor stays closed and holds the same generated schema.
+      await expect(page.getByTestId('attribute-schema-editor')).not.toHaveAttribute('open', '');
+      await expectNoA11yViolations(page);
+      await createdAttribute(page, slug, 'team');
+      const saved = await adminCall<{ schema: unknown }>(token, 'GET', tenantPath(slug, '/attributes/team'));
+      expect(saved.schema).toEqual({ type: 'string', enum: ['red', 'blue', 'green'] });
+      // The saved definition opens with its type picked.
+      await expect(page.getByTestId('attribute-type-select')).toHaveValue('choice');
+      await expect(page.getByTestId('attribute-name')).toBeDisabled();
+    });
+
+    await test.step('Yes/No: a boolean', async () => {
+      await newAttributeForm(page, slug, 'newsletter');
+      await page.getByTestId('attribute-type-select').selectOption({ label: 'Yes/No' });
+      await expect(page.getByTestId('attribute-schema-preview')).toContainText('"boolean"');
+      await createdAttribute(page, slug, 'newsletter');
+      const saved = await adminCall<{ schema: unknown }>(token, 'GET', tenantPath(slug, '/attributes/newsletter'));
+      expect(saved.schema).toEqual({ type: 'boolean' });
+    });
+
+    await test.step('the account page renders a select and a checkbox', async () => {
+      const email = randomEmail('cattr-user');
+      const password = randomPassword();
+      await createUser(token, { email, password, email_verified: true }, slug);
+      const context = await browser.newContext();
+      try {
+        const user = await context.newPage();
+        await signInAtTenant(user, slug, email, password);
+        await openAttributes(user, slug);
+        await expect(user.locator('select#attr-team')).toBeVisible();
+        expect(await user.locator('select#attr-team option').allTextContents()).toEqual(
+          expect.arrayContaining(['red', 'blue', 'green']),
+        );
+        await expect(user.locator('input#attr-newsletter[type="checkbox"]')).toBeVisible();
+      } finally {
+        await context.close();
+      }
+    });
+  });
+
+  test('a raw JSON Schema the picker cannot express is saved as written', async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    const tenant = await setUpConsoleTenant(browser, page, 'cattr-raw');
+    consoleTenants.push(tenant);
+    const { token, slug } = tenant;
+
+    await newAttributeForm(page, slug, 'employee_id');
+    await page.getByTestId('attribute-schema-editor').locator('summary').click();
+    const raw = { type: 'string', pattern: '^E[0-9]{4}$', maxLength: 5 };
+    await page.getByTestId('attribute-schema').fill(JSON.stringify(raw));
+    await expect(page.getByTestId('attribute-type-select')).toHaveValue('custom');
+    await expect(page.getByTestId('attribute-schema-preview')).toHaveCount(0);
+    await expectNoA11yViolations(page);
+    // Invalid JSON is caught before anything is sent.
+    await page.getByTestId('attribute-schema').fill('{"type": ');
+    await expect(page.getByTestId('attribute-schema-feedback')).toContainText('Not valid JSON');
+    await page.getByTestId('attribute-schema').fill(JSON.stringify(raw));
+    await createdAttribute(page, slug, 'employee_id');
+    const saved = await adminCall<{ schema: unknown }>(token, 'GET', tenantPath(slug, '/attributes/employee_id'));
+    expect(saved.schema).toEqual(raw);
+    // A custom schema opens in the raw editor.
+    await expect(page.getByTestId('attribute-type-select')).toHaveValue('custom');
+    await expect(page.getByTestId('attribute-schema-editor')).toHaveAttribute('open', '');
+
+    // The Danger zone deletes it after the name is typed.
+    await page.getByTestId('danger-zone').getByRole('button', { name: 'Delete attribute' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Delete this attribute?' });
+    await dialog.getByTestId('danger-zone-confirm-input').fill('employee_id');
+    await dialog.getByRole('button', { name: 'Delete attribute' }).click();
+    await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/attributes`);
+    await adminCall(token, 'GET', tenantPath(slug, '/attributes/employee_id'), undefined, 404);
+  });
 });

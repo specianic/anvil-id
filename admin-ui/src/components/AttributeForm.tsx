@@ -1,7 +1,9 @@
-// Custom attribute definitions (AUTH-14): a JSON Schema editor with live parse feedback and the
-// input shape the schema maps to, plus the per-user value editor of the user page. The simple
-// shapes mirror the account page's (05-19): string enum -> select, string (email/uri/date formats)
-// -> text input, boolean, integer/number. Anything else is edited as JSON. The API validates.
+// Custom attribute definitions (AUTH-14): a type picker (Text, Email, URL, Date, Number, Whole
+// number, Yes/No, Choice; lib/attribute-schema.ts) that generates the JSON Schema with a live
+// preview, the raw schema under "Edit as JSON Schema" (raw edits the picker cannot express switch it
+// to "Custom (JSON Schema)"), plus the per-user value editor of the user page. The simple shapes
+// mirror the account page's (05-19): string enum -> select, string (email/uri/date formats) -> text
+// input, boolean, integer/number. Anything else is edited as JSON. The API validates.
 import { type FormEvent, useMemo, useState } from "react";
 import { ApiError } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -17,7 +19,17 @@ import {
   TextareaField,
   fieldErrors,
 } from "@/components/form";
-import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/CodeBlock";
+import { FormActions } from "@/components/FormActions";
+import {
+  ATTRIBUTE_TYPES,
+  type AttributeType,
+  type TypeOptions,
+  hasLengthOptions,
+  hasRangeOptions,
+  schemaFor,
+  typeOf,
+} from "@/lib/attribute-schema";
 import { useFormState } from "@/lib/formState";
 import { useUnsavedChanges } from "@/lib/unsaved";
 
@@ -118,9 +130,14 @@ export interface AttributeFormValues {
   claimScope: string;
 }
 
+/** Pretty JSON of a schema, as the raw editor shows it. */
+export function schemaText(schema: unknown): string {
+  return JSON.stringify(schema, null, 2);
+}
+
 export const NEW_ATTRIBUTE: AttributeFormValues = {
   name: "",
-  schema: '{\n  "type": "string",\n  "maxLength": 100\n}',
+  schema: schemaText(schemaFor("text", { maxLength: 100 })),
   required: false,
   user_editable: false,
   position: "0",
@@ -157,6 +174,83 @@ function parseSchema(text: string): { value?: unknown; error?: string } {
   }
 }
 
+/** The picker's option inputs as typed (strings, so partial input like "-" survives). */
+interface Drafts {
+  minLength: string;
+  maxLength: string;
+  minimum: string;
+  maximum: string;
+  /** One choice per line. */
+  choices: string;
+}
+
+const EMPTY_DRAFTS: Drafts = { minLength: "", maxLength: "", minimum: "", maximum: "", choices: "" };
+
+type PickerType = AttributeType | "custom";
+
+function draftsFrom(opts: TypeOptions): Drafts {
+  const str = (n: number | undefined) => (n === undefined ? "" : String(n));
+  return {
+    minLength: str(opts.minLength),
+    maxLength: str(opts.maxLength),
+    minimum: str(opts.minimum),
+    maximum: str(opts.maximum),
+    choices: (opts.choices ?? []).join("\n"),
+  };
+}
+
+/** The picker state a schema text maps to. */
+function pickerFrom(text: string): { type: PickerType; drafts: Drafts } {
+  const parsed = parseSchema(text);
+  const found = parsed.value === undefined ? null : typeOf(parsed.value);
+  return found ? { type: found.type, drafts: draftsFrom(found.opts) } : { type: "custom", drafts: EMPTY_DRAFTS };
+}
+
+type DraftIssues = Partial<Record<keyof Drafts, string>>;
+
+/** Drafts -> options, with the input errors of the fields that apply to the type. */
+function optionsFrom(type: AttributeType, drafts: Drafts): { opts: TypeOptions; issues: DraftIssues } {
+  const issues: DraftIssues = {};
+  const read = (key: keyof Drafts, whole: boolean, nonNegative: boolean): number | undefined => {
+    const text = drafts[key].trim();
+    if (text === "") return undefined;
+    const n = Number(text);
+    if (!Number.isFinite(n) || (whole && !Number.isInteger(n)) || (nonNegative && n < 0)) {
+      issues[key] = nonNegative ? "Enter a whole number, 0 or more." : whole ? "Enter a whole number." : "Enter a number.";
+      return undefined;
+    }
+    return n;
+  };
+  const opts: TypeOptions = {};
+  if (hasLengthOptions(type)) {
+    opts.minLength = read("minLength", true, true);
+    opts.maxLength = read("maxLength", true, true);
+    if (opts.minLength !== undefined && opts.maxLength !== undefined && opts.minLength > opts.maxLength)
+      issues.maxLength = "The maximum length is below the minimum length.";
+  }
+  if (hasRangeOptions(type)) {
+    opts.minimum = read("minimum", type === "integer", false);
+    opts.maximum = read("maximum", type === "integer", false);
+    if (opts.minimum !== undefined && opts.maximum !== undefined && opts.minimum > opts.maximum)
+      issues.maximum = "The maximum is below the minimum.";
+  }
+  if (type === "choice") {
+    const choices: string[] = [];
+    for (const line of drafts.choices.split("\n")) {
+      const c = line.trim();
+      if (c !== "" && !choices.includes(c)) choices.push(c);
+    }
+    if (choices.length === 0) issues.choices = "Enter at least one choice.";
+    opts.choices = choices;
+  }
+  return { opts, issues };
+}
+
+const PICKER_OPTIONS: readonly { value: PickerType; label: string }[] = [
+  ...ATTRIBUTE_TYPES.map((t) => ({ value: t.value as PickerType, label: t.label })),
+  { value: "custom", label: "Custom (JSON Schema)" },
+];
+
 interface AttributeFormProps {
   mode: "create" | "edit";
   initial: AttributeFormValues;
@@ -164,9 +258,20 @@ interface AttributeFormProps {
   pending: boolean;
   error: unknown;
   onSubmit: (name: string, body: AttributeBody) => void;
+  cancel?: { to: string; params?: Record<string, string> };
+  /** Save feedback shown next to the submit button. */
+  status?: string | null;
 }
 
-export function AttributeForm({ mode, initial, submitLabel, pending, error, onSubmit }: AttributeFormProps) {
+/** Option drafts that carry over to another type (lengths between string types, bounds between numbers). */
+function sharedDrafts(drafts: Drafts, to: PickerType): Partial<Drafts> {
+  if (to === "custom") return {};
+  if (hasLengthOptions(to)) return { minLength: drafts.minLength, maxLength: drafts.maxLength };
+  if (hasRangeOptions(to)) return { minimum: drafts.minimum, maximum: drafts.maximum };
+  return {};
+}
+
+export function AttributeForm({ mode, initial, submitLabel, pending, error, onSubmit, cancel, status }: AttributeFormProps) {
   const form = useFormState<AttributeFormValues>(initial);
   const { values, setValues } = form;
   const blocker = useUnsavedChanges(form.isDirty && !pending);
@@ -175,6 +280,32 @@ export function AttributeForm({ mode, initial, submitLabel, pending, error, onSu
     setValues((v) => ({ ...v, [key]: value }));
   const parsed = useMemo(() => parseSchema(values.schema), [values.schema]);
   const shape = parsed.value === undefined ? undefined : attributeShape(parsed.value);
+  // The picker: derived from the schema text on load and after raw edits; picker edits regenerate it.
+  const [picker, setPicker] = useState(() => pickerFrom(initial.schema));
+  const [rawOpen, setRawOpen] = useState(() => pickerFrom(initial.schema).type === "custom");
+  const draftIssues = picker.type === "custom" ? {} : optionsFrom(picker.type, picker.drafts).issues;
+
+  const pick = (type: PickerType, drafts: Drafts) => {
+    setPicker({ type, drafts });
+    if (type === "custom") {
+      // Keep the current schema and open the editor for it.
+      setRawOpen(true);
+      return;
+    }
+    set("schema", schemaText(schemaFor(type, optionsFrom(type, drafts).opts)));
+  };
+  const setDraft = (key: keyof Drafts, value: string) => pick(picker.type, { ...picker.drafts, [key]: value });
+  const editRaw = (text: string) => {
+    set("schema", text);
+    const next = pickerFrom(text);
+    // A raw edit that still means what the typed drafts generate keeps them (e.g. "10" vs "1e1").
+    setPicker((current) => {
+      if (next.type === "custom" || current.type !== next.type) return next;
+      const mine = schemaFor(current.type, optionsFrom(current.type, current.drafts).opts);
+      const theirs = schemaFor(next.type, optionsFrom(next.type, next.drafts).opts);
+      return schemaText(mine) === schemaText(theirs) ? current : next;
+    });
+  };
 
   const server = fieldErrors(error);
   const errorsFor = (field: string): FieldMessage[] | undefined => {
@@ -201,7 +332,8 @@ export function AttributeForm({ mode, initial, submitLabel, pending, error, onSu
       if (values.claimTokens.length === 0) issues.claim = [{ message: "Choose at least one token." }];
     }
     setLocal(issues);
-    if (Object.keys(issues).length > 0) return;
+    // Option errors are shown next to the type options.
+    if (Object.keys(issues).length > 0 || (picker.type !== "custom" && Object.keys(draftIssues).length > 0)) return;
     form.markSubmitted();
     onSubmit(values.name, {
       schema: toApiJson(parsed.value),
@@ -226,28 +358,129 @@ export function AttributeForm({ mode, initial, submitLabel, pending, error, onSu
           value={values.name}
           disabled={mode === "edit"}
           onChange={(e) => set("name", e.target.value)}
-          hint="The key of the value (and the default claim name). Standard claims such as email or name are refused."
+          hint={
+            mode === "edit"
+              ? "The name cannot be changed: users' stored values and token claims refer to it. To use another name, create a new attribute."
+              : "The key of the value (and the default claim name); it cannot be changed later. Standard claims such as email or name are refused."
+          }
           errors={errorsFor("name")}
           autoComplete="off"
           data-testid="attribute-name"
         />
-        <TextareaField
-          label="JSON Schema"
-          name="schema"
-          rows={8}
-          value={values.schema}
-          onChange={(e) => set("schema", e.target.value)}
-          hint="Draft 2020-12, at most 16 KiB; only local #/$defs references. The server checks it when you save."
-          errors={errorsFor("schema")}
-          spellCheck={false}
-          data-testid="attribute-schema"
-        />
+        <fieldset className="space-y-3 rounded-md border p-4" data-testid="attribute-type">
+          <legend className="px-1 text-sm font-medium">Type</legend>
+          <SelectField
+            label="Value type"
+            value={picker.type}
+            onChange={(e) => {
+              const type = e.target.value as PickerType;
+              pick(type, type === picker.type ? picker.drafts : { ...EMPTY_DRAFTS, ...sharedDrafts(picker.drafts, type) });
+            }}
+            options={PICKER_OPTIONS}
+            hint={
+              picker.type === "custom"
+                ? "This schema is edited as JSON below; pick a type to replace it with a generated one."
+                : ATTRIBUTE_TYPES.find((t) => t.value === picker.type)?.description
+            }
+            data-testid="attribute-type-select"
+          />
+          {picker.type !== "custom" && hasLengthOptions(picker.type) && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField
+                label="Minimum length"
+                optional
+                inputMode="numeric"
+                value={picker.drafts.minLength}
+                onChange={(e) => setDraft("minLength", e.target.value)}
+                errors={draftIssues.minLength ? [{ message: draftIssues.minLength }] : undefined}
+                data-testid="attribute-min-length"
+              />
+              <TextField
+                label="Maximum length"
+                optional
+                inputMode="numeric"
+                value={picker.drafts.maxLength}
+                onChange={(e) => setDraft("maxLength", e.target.value)}
+                errors={draftIssues.maxLength ? [{ message: draftIssues.maxLength }] : undefined}
+                data-testid="attribute-max-length"
+              />
+            </div>
+          )}
+          {picker.type !== "custom" && hasRangeOptions(picker.type) && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField
+                label="Minimum"
+                optional
+                inputMode="decimal"
+                value={picker.drafts.minimum}
+                onChange={(e) => setDraft("minimum", e.target.value)}
+                errors={draftIssues.minimum ? [{ message: draftIssues.minimum }] : undefined}
+                data-testid="attribute-minimum"
+              />
+              <TextField
+                label="Maximum"
+                optional
+                inputMode="decimal"
+                value={picker.drafts.maximum}
+                onChange={(e) => setDraft("maximum", e.target.value)}
+                errors={draftIssues.maximum ? [{ message: draftIssues.maximum }] : undefined}
+                data-testid="attribute-maximum"
+              />
+            </div>
+          )}
+          {picker.type === "choice" && (
+            <TextareaField
+              label="Choices"
+              rows={4}
+              value={picker.drafts.choices}
+              onChange={(e) => setDraft("choices", e.target.value)}
+              hint="One per line. Users pick one of them from a list."
+              errors={draftIssues.choices ? [{ message: draftIssues.choices }] : undefined}
+              spellCheck={false}
+              className="font-sans"
+              data-testid="attribute-choices"
+            />
+          )}
+          {picker.type !== "custom" && parsed.value !== undefined && (
+            <CodeBlock label="Generated JSON Schema" code={values.schema} testId="attribute-schema-preview" />
+          )}
+          {!rawOpen && errorsFor("schema") && (
+            <ul className="text-destructive space-y-0.5 text-sm" data-field-error>
+              {errorsFor("schema")?.map((m) => (
+                <li key={m.message}>Schema: {m.message}</li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
+        <details
+          open={rawOpen}
+          onToggle={(e) => setRawOpen(e.currentTarget.open)}
+          className="space-y-3 rounded-md border p-4"
+          data-testid="attribute-schema-editor"
+        >
+          <summary className="cursor-pointer text-sm font-medium">
+            Edit as JSON Schema
+          </summary>
+          <div className="mt-3 space-y-2">
+            <TextareaField
+              label="JSON Schema"
+              name="schema"
+              rows={8}
+              value={values.schema}
+              onChange={(e) => editRaw(e.target.value)}
+              hint="Draft 2020-12, at most 16 KiB; only local #/$defs references. The server checks it when you save. A schema the type picker cannot express makes the type Custom."
+              errors={errorsFor("schema")}
+              spellCheck={false}
+              data-testid="attribute-schema"
+            />
+          </div>
+        </details>
         <p className="text-sm" role="status" data-testid="attribute-schema-feedback">
           {parsed.error ? (
             <span className="text-destructive">{parsed.error}</span>
           ) : (
             <span className="text-muted-foreground">
-              Parsed. Input on the user page: <strong>{shapeLabel(shape ?? null)}</strong>
+              Input on the user and account pages: <strong>{shapeLabel(shape ?? null)}</strong>
             </span>
           )}
         </p>
@@ -314,9 +547,7 @@ export function AttributeForm({ mode, initial, submitLabel, pending, error, onSu
             </>
           )}
         </fieldset>
-        <Button type="submit" disabled={pending} data-testid="attribute-submit">
-          {pending ? "Saving…" : submitLabel}
-        </Button>
+        <FormActions submitLabel={submitLabel} pending={pending} cancel={cancel} status={status === undefined ? undefined : { message: status }} testId="attribute-submit" />
       </form>
     </>
   );
