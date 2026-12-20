@@ -135,6 +135,13 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Below md the sticky 56px phone bar would cover an element scrolled into view under it
+     (focus not obscured, WCAG 2.4.11). */
+  html {
+    @media (width < 48rem) {
+      scroll-padding-top: 3.5rem;
+    }
+  }
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }

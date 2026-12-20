@@ -81,7 +81,8 @@ export function CodeBlock({ label, code, testId, copyLabel = "Copy" }: CodeBlock
         tabIndex={0}
         className="bg-muted overflow-x-auto rounded-md border focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        <pre ref={pre} className="overflow-x-auto p-3 text-xs whitespace-pre">
+        {/* The region above scrolls; the <pre> must not be a second (unfocusable) scroll container. */}
+        <pre ref={pre} className="w-max min-w-full p-3 text-xs whitespace-pre">
           <code>{code}</code>
         </pre>
       </div>

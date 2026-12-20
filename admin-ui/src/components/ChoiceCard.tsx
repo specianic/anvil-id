@@ -19,6 +19,12 @@ export interface Choice<T extends string> {
   description?: ReactNode;
   /** Decorative icon shown before the title (rendered aria-hidden). */
   icon?: ReactNode;
+  /** Shown after the title (e.g. an "Experimental" badge). */
+  badge?: ReactNode;
+  /** The choice cannot be picked; pass `describedBy` with the id of the note that says why. */
+  disabled?: boolean;
+  /** Extra id(s) for the radio's aria-describedby. */
+  describedBy?: string;
   testId?: string;
 }
 
@@ -48,13 +54,16 @@ export function ChoiceCardGroup<T extends string>({
         {choices.map((choice) => {
           const checked = choice.value === value;
           const descriptionId = choice.description ? `${id}-${choice.value}-description` : undefined;
+          const describedBy = [descriptionId, choice.describedBy].filter(Boolean).join(" ") || undefined;
           return (
             <label
               key={choice.value}
               data-testid={choice.testId}
               className={cn(
-                "relative flex cursor-pointer gap-3 rounded-md border p-3 text-sm focus-within:ring-[3px] focus-within:ring-ring/50",
-                checked ? "border-primary bg-muted" : "border-border hover:bg-muted/50",
+                "relative flex gap-3 rounded-md border p-3 text-sm focus-within:ring-[3px] focus-within:ring-ring/50",
+                choice.disabled ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+                checked ? "border-primary bg-muted" : "border-border",
+                !checked && !choice.disabled && "hover:bg-muted/50",
               )}
             >
               <input
@@ -62,9 +71,10 @@ export function ChoiceCardGroup<T extends string>({
                 name={name}
                 value={choice.value}
                 checked={checked}
+                disabled={choice.disabled}
                 onChange={() => onChange(choice.value)}
                 className="sr-only"
-                aria-describedby={descriptionId}
+                aria-describedby={describedBy}
               />
               <span className="min-w-0 flex-1 space-y-1 pr-5">
                 <span className="flex items-center gap-2 font-medium">
@@ -74,6 +84,7 @@ export function ChoiceCardGroup<T extends string>({
                     </span>
                   )}
                   {choice.title}
+                  {choice.badge}
                 </span>
                 {choice.description && (
                   <span id={descriptionId} className="text-muted-foreground block text-xs">

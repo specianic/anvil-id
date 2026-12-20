@@ -220,6 +220,7 @@ function CreateApiClient() {
               disabled={noScopes || !canWrite}
               cancel={{ to: "/t/$tenant/api-clients", params: { tenant: SYSTEM_TENANT } }}
               testId="api-client-submit"
+              describedBy={!canWrite || noScopes ? hintId : undefined}
             />
             {!canWrite || noScopes ? (
               <p id={hintId} className="text-muted-foreground text-xs" data-testid="api-client-submit-hint">

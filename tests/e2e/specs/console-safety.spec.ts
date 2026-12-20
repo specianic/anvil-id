@@ -60,7 +60,7 @@ test('console safety: unsaved-changes guard, typed tenant deletion, true SMTP st
     await expect(mfa).toHaveValue('optional');
     await mfa.selectOption('off');
     await page.getByTestId('save-login-settings').click();
-    await expect(page.getByTestId('login-settings-save-bar').getByRole('status')).toHaveText('Login settings saved.');
+    await expect(page.getByTestId('login-settings-save-bar').getByRole('status')).toHaveText('Sign-in settings saved.');
     expect((await tenantSettings(token, slug)).mfa_policy).toBe('off');
 
     await mfa.selectOption('required');

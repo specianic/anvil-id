@@ -32,7 +32,6 @@ import {
   lines,
   tokens,
 } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useFormState } from "@/lib/formState";
 import { slugify, useSlugFromName } from "@/lib/slug";
@@ -1132,7 +1131,7 @@ export function SecretRotation({
   return (
     <div className="space-y-4">
       <p className="text-sm" data-testid="connection-secret-status">
-        {configured ? <Badge variant="secondary">Configured</Badge> : <Badge variant="outline">Not set</Badge>}{" "}
+        {configured ? <StatusBadge tone="success">Configured</StatusBadge> : <StatusBadge tone="neutral">Not set</StatusBadge>}{" "}
         <span className="text-muted-foreground">
           The {apple ? "key" : "secret"} is stored encrypted and never shown. Enter a new one to replace it.
         </span>

@@ -158,8 +158,11 @@ test('console: admin API clients are created, rotated and deleted in Admin API a
     await page.getByTestId('api-client-preset-custom').check();
     await expect(page.getByTestId('api-client-scope-list')).toContainText('admin:users:export');
     await expect(page.getByTestId('api-client-submit')).toBeDisabled();
+    // 09.3-16: the disabled button is described by the hint that says why.
+    await expect(page.getByTestId('api-client-submit')).toHaveAccessibleDescription('Choose at least one scope.');
     await expectNoA11yViolations(page);
     await page.getByTestId('api-client-preset-read').check();
+    await expect(page.getByTestId('api-client-submit')).not.toHaveAttribute('aria-describedby');
     await expect(page.getByTestId('api-client-scope-list')).toHaveCount(0);
     await page.getByTestId('api-client-name').fill(name);
     await page.getByTestId('api-client-submit').click();

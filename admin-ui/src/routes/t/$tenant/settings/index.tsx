@@ -310,7 +310,7 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
     onMutate: () => setStatus(null),
     onSuccess: async (updated) => {
       queryClient.setQueryData(tenantQueryKey(slug), updated);
-      setStatus("Login settings saved.");
+      setStatus("Sign-in settings saved.");
       await queryClient.invalidateQueries({ queryKey: ["tenant"] });
     },
     onError: (error) => {

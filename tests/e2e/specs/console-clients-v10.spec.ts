@@ -198,7 +198,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
 
     await form.getByRole('button', { name: 'Remove https://*.example.test' }).click();
     await page.getByTestId('save-login-settings').click();
-    await expect(page.getByTestId('login-settings-save-bar').getByRole('status')).toHaveText('Login settings saved.');
+    await expect(page.getByTestId('login-settings-save-bar').getByRole('status')).toHaveText('Sign-in settings saved.');
     const saved = await readTenant();
     expect(saved.settings.par.require_pushed_authorization_requests).toBe(true);
     expect(saved.settings.headless.allowed_origins).toEqual([origin]);
@@ -213,7 +213,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     await form.getByRole('button', { name: `Remove ${origin}` }).click();
     await form.getByTestId('tenant-require-par').uncheck();
     await page.getByTestId('save-login-settings').click();
-    await expect(page.getByTestId('login-settings-save-bar').getByRole('status')).toHaveText('Login settings saved.');
+    await expect(page.getByTestId('login-settings-save-bar').getByRole('status')).toHaveText('Sign-in settings saved.');
     const saved = await readTenant();
     expect(saved.settings.par.require_pushed_authorization_requests).toBe(false);
     expect(saved.settings.headless.allowed_origins).toEqual([]);

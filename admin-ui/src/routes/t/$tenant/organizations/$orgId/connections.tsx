@@ -37,6 +37,7 @@ import {
   samlUpdateBody,
   samlValuesFromConnection,
 } from "@/components/SamlConnectionForm";
+import { type Choice, ChoiceCardGroup } from "@/components/ChoiceCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { StatusMessage } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
@@ -70,45 +71,33 @@ function KindPicker({
   samlEnabled: boolean;
 }) {
   const noteId = useId();
+  const choices: Choice<OrgKind | "">[] = ORG_KINDS.map((kind) => ({
+    value: kind,
+    title: ORG_KIND_LABELS[kind],
+    description: KIND_DESCRIPTIONS[kind],
+    badge: kind === "saml" ? <ExperimentalBadge /> : undefined,
+    disabled: kind === "saml" && !samlEnabled,
+    describedBy: kind === "saml" && !samlEnabled ? noteId : undefined,
+    testId: `org-connection-kind-${kind}`,
+  }));
   return (
-    <fieldset className="space-y-2" data-testid="org-connection-kind-picker">
-      <legend className="mb-2 text-base font-semibold">Protocol</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {ORG_KINDS.map((kind) => {
-          const disabled = kind === "saml" && !samlEnabled;
-          return (
-            <label
-              key={kind}
-              className={`has-[:checked]:border-primary has-[:focus-visible]:ring-ring/50 flex gap-3 rounded-md border p-3 text-sm has-[:focus-visible]:ring-[3px] ${disabled ? "cursor-not-allowed opacity-70" : "cursor-pointer"}`}
-            >
-              <input
-                type="radio"
-                name="org-connection-kind"
-                value={kind}
-                checked={value === kind}
-                disabled={disabled}
-                onChange={() => onChange(kind)}
-                aria-describedby={disabled ? noteId : undefined}
-                className="mt-0.5 size-4 focus-visible:outline-none"
-                data-testid={`org-connection-kind-${kind}`}
-              />
-              <span className="space-y-1">
-                <span className="flex items-center gap-2 font-medium">
-                  {ORG_KIND_LABELS[kind]}
-                  {kind === "saml" && <ExperimentalBadge />}
-                </span>
-                <span className="text-muted-foreground block">{KIND_DESCRIPTIONS[kind]}</span>
-              </span>
-            </label>
-          );
-        })}
-      </div>
+    <div className="space-y-2">
+      <ChoiceCardGroup<OrgKind | "">
+        legend="Protocol"
+        name="org-connection-kind"
+        choices={choices}
+        value={value ?? ""}
+        onChange={(next) => {
+          if (next !== "") onChange(next);
+        }}
+        testId="org-connection-kind-picker"
+      />
       {!samlEnabled && (
         <p id={noteId} className="text-muted-foreground text-sm" data-testid="saml-unavailable">
           {SAML_DISABLED_NOTE}
         </p>
       )}
-    </fieldset>
+    </div>
   );
 }
 

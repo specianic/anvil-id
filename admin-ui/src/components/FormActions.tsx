@@ -23,9 +23,11 @@ interface FormActionsProps {
   status?: { message: string | null; tone?: "success" | "error" };
   /** data-testid of the submit button. */
   testId?: string;
+  /** id of a hint that explains the submit button (e.g. why it is disabled): its aria-describedby. */
+  describedBy?: string;
 }
 
-export function FormActions({ submitLabel, pending, disabled, cancel, status, testId }: FormActionsProps) {
+export function FormActions({ submitLabel, pending, disabled, cancel, status, testId, describedBy }: FormActionsProps) {
   return (
     <div className="space-y-3">
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
@@ -47,6 +49,7 @@ export function FormActions({ submitLabel, pending, disabled, cancel, status, te
           type="submit"
           disabled={disabled || pending}
           aria-busy={pending || undefined}
+          aria-describedby={describedBy}
           data-testid={testId}
           className="sm:order-1"
         >

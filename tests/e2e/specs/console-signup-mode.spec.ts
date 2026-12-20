@@ -89,7 +89,7 @@ test('console: change the sign-up mode of an existing tenant', async ({ page, br
     await section.getByRole('radio', { name: 'Disabled' }).check();
     await expect(page.getByTestId('login-settings-dirty')).toBeVisible();
     await save.click();
-    await expect(saved).toHaveText('Login settings saved.');
+    await expect(saved).toHaveText('Sign-in settings saved.');
     await expect(page.getByTestId('login-settings-dirty')).toHaveCount(0);
     expect((await tenantSettings(token, slug)).registration).toBe('disabled');
     expect(await signUpOffered(browser, slug)).toEqual({ link: false, form: false });
@@ -101,7 +101,7 @@ test('console: change the sign-up mode of an existing tenant', async ({ page, br
   await test.step('Invite only is stored as invite_only', async () => {
     await section.getByRole('radio', { name: 'Invite only' }).check();
     await save.click();
-    await expect(saved).toHaveText('Login settings saved.');
+    await expect(saved).toHaveText('Sign-in settings saved.');
     expect((await tenantSettings(token, slug)).registration).toBe('invite_only');
     expect((await signUpOffered(browser, slug)).link).toBe(false);
   });
@@ -109,7 +109,7 @@ test('console: change the sign-up mode of an existing tenant', async ({ page, br
   await test.step('Open restores the link and the registration form', async () => {
     await section.getByRole('radio', { name: 'Open' }).check();
     await save.click();
-    await expect(saved).toHaveText('Login settings saved.');
+    await expect(saved).toHaveText('Sign-in settings saved.');
     expect((await tenantSettings(token, slug)).registration).toBe('open');
     expect(await signUpOffered(browser, slug)).toEqual({ link: true, form: true });
   });
