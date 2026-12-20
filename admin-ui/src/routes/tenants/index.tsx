@@ -23,7 +23,12 @@ const linkClass =
 
 function IssuerCell({ tenant }: { tenant: TenantView }) {
   return (
-    <code className="block text-xs break-all" data-testid={`tenant-issuer-${tenant.slug}`}>
+    // One line at desktop width, cut with an ellipsis; the full issuer is the title (and wraps on a card).
+    <code
+      className="block text-xs max-md:break-all md:truncate"
+      title={tenant.issuer}
+      data-testid={`tenant-issuer-${tenant.slug}`}
+    >
       {tenant.issuer}
     </code>
   );
@@ -40,8 +45,8 @@ function DiscoveryCell({ slug, url }: { slug: string; url: string }) {
     }
   };
   return (
-    <div className="flex items-center gap-2">
-      <code className="text-xs break-all" data-testid={`tenant-discovery-${slug}`}>
+    <div className="flex min-w-0 items-center gap-2">
+      <code className="min-w-0 text-xs max-md:break-all md:truncate" title={url} data-testid={`tenant-discovery-${slug}`}>
         {url}
       </code>
       <Button
@@ -49,6 +54,7 @@ function DiscoveryCell({ slug, url }: { slug: string; url: string }) {
         variant="outline"
         size="sm"
         onClick={() => void copy()}
+        className="shrink-0"
         aria-label={`Copy discovery URL of ${slug}`}
         data-testid={`copy-discovery-${slug}`}
       >
@@ -64,6 +70,7 @@ function DiscoveryCell({ slug, url }: { slug: string; url: string }) {
 const columns = col.columns([
   col.accessor("slug", {
     header: "Slug",
+    meta: { mobile: "title" },
     cell: (info) => (
       <Link to="/t/$tenant" params={{ tenant: info.getValue() }} className={linkClass}>
         {info.getValue()}
@@ -72,6 +79,7 @@ const columns = col.columns([
   }),
   col.accessor("display_name", {
     header: "Display name",
+    meta: { mobile: "subtitle" },
     cell: (info) => (
       <span className="flex flex-wrap items-center gap-2">
         {info.getValue()}
@@ -83,7 +91,7 @@ const columns = col.columns([
       </span>
     ),
   }),
-  col.display({ id: "issuer", header: "Issuer", cell: (info) => <IssuerCell tenant={info.row.original} /> }),
+  col.display({ id: "issuer", header: "Issuer", meta: { truncate: true }, cell: (info) => <IssuerCell tenant={info.row.original} /> }),
   col.accessor("host", {
     header: "Host",
     cell: (info) => (info.getValue() ? <code className="text-xs">{info.getValue()}</code> : "—"),
@@ -91,9 +99,10 @@ const columns = col.columns([
   col.display({
     id: "discovery",
     header: "Discovery URL",
+    meta: { truncate: true },
     cell: (info) => <DiscoveryCell slug={info.row.original.slug} url={info.row.original.discovery_url} />,
   }),
-  col.accessor("created_at", { header: "Created", cell: (info) => formatDateTime(info.getValue()) }),
+  col.accessor("created_at", { header: "Created", meta: { mobile: "hidden" }, cell: (info) => formatDateTime(info.getValue()) }),
 ]);
 
 function TenantsPage() {

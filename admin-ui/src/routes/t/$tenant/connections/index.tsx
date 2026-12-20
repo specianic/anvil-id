@@ -27,6 +27,7 @@ function columnsFor(tenant: string, orgNames: OrgNames) {
   return col.columns([
   col.accessor("display_name", {
     header: "Name",
+    meta: { mobile: "title" },
     cell: (info) => {
       const org = info.row.original.organization;
       // An organization's connection is changed only under that organization.
@@ -66,15 +67,18 @@ function columnsFor(tenant: string, orgNames: OrgNames) {
   }),
   col.accessor("kind", {
     header: "Provider",
+    meta: { mobile: "badge" },
     cell: (info) => <Badge variant="secondary">{KIND_LABELS[info.getValue()]}</Badge>,
   }),
   col.accessor("enabled", {
     header: "Status",
+    meta: { mobile: "badge" },
     // Text and icon, never colour alone; "Incomplete" = no secret yet (cannot be enabled).
     cell: (info) => <ConnectionStatusBadges connection={info.row.original} />,
   }),
   col.accessor("secret_configured", {
     header: "Secret",
+    meta: { mobile: "badge" },
     cell: (info) =>
       info.row.original.kind === "saml" ? (
         <span className="text-muted-foreground">None (SAML)</span>

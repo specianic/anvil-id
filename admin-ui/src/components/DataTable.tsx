@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ColumnDef, type RowData, tableFeatures, useTable } from "@tanstack/react-table";
+import type { CellData, TableFeatures } from "@tanstack/table-core";
 import { ChevronRight } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useState } from "react";
 import { ProblemAlert } from "@/components/ProblemAlert";
@@ -14,6 +15,37 @@ import { cn } from "@/lib/utils";
  */
 export const dataTableFeatures = tableFeatures({});
 export type DataTableFeatures = typeof dataTableFeatures;
+
+/**
+ * What a column is on a phone card (below md, where rows are cards):
+ * - `title`: the card's first line (font-medium, no label)
+ * - `subtitle`: a muted line under the title (no label)
+ * - `badge`: shown inline with the other badges on one line under the title block
+ * - `field`: a label/value pair (the default)
+ * - `hidden`: not on the card (the desktop table still shows it)
+ * Without any title column, the first column is the title. Cells whose value is empty (null,
+ * undefined, "") are not rendered on cards, so no card shows or starts with "—".
+ */
+export type MobileRole = "title" | "subtitle" | "badge" | "hidden" | "field";
+
+// The column roles live in TanStack's own column meta (module augmentation): one mechanism, set
+// per column as `meta: { mobile: "title", truncate: true }`.
+declare module "@tanstack/table-core" {
+  interface ColumnMeta<in out TFeatures extends TableFeatures, in out TData extends RowData, TValue extends CellData = CellData> {
+    /** The column's role on a phone card (default `field`; see MobileRole). */
+    mobile?: MobileRole;
+    /**
+     * Long values (URLs, ids): at desktop width the column takes the table's spare width and its
+     * content is cut to one line with an ellipsis (the `max-width: 0` table-cell technique), so
+     * the table never scrolls sideways. A string value is wrapped and gets the full text as its
+     * title; a custom cell (accessor not a string, e.g. the tenant list's issuer) cuts its own
+     * element (`truncate`) and sets its own title.
+     */
+    truncate?: boolean;
+    /** An action column (buttons): as wide as its content and never shrinks or wraps. */
+    fit?: boolean;
+  }
+}
 
 /**
  * Cursor stack for "Previous"/"Next" over the API's `after` cursors. `after` is the cursor of the
@@ -69,6 +101,35 @@ interface DataTableProps<TData extends RowData> {
   rowAttributes?: (row: TData) => Record<`data-${string}`, string>;
 }
 
+/** The condition DataTable uses to replace the table with `empty`; routes use it to hide header create actions and search. */
+export function listIsEmpty({
+  data,
+  isPending,
+  pager,
+  nextCursor,
+}: {
+  data: readonly unknown[] | undefined;
+  isPending: boolean;
+  pager: Pick<CursorPager, "hasPrevious">;
+  nextCursor: string | null | undefined;
+}): boolean {
+  return !isPending && !pager.hasPrevious && !nextCursor && data !== undefined && data.length === 0;
+}
+
+/** Card layout classes per mobile role (below md the row is a wrapping flex box; order sorts it). */
+const MOBILE_CELL: Record<MobileRole, string> = {
+  title: "max-md:order-1 max-md:w-full max-md:py-0.5 max-md:font-medium",
+  subtitle: "max-md:order-2 max-md:w-full max-md:py-0.5 max-md:text-muted-foreground",
+  badge: "max-md:order-3 max-md:w-auto max-md:py-0.5",
+  field: "max-md:order-4 max-md:w-full",
+  hidden: "max-md:hidden",
+};
+
+/** A cell value that is empty on a card (not rendered there). */
+function isEmptyValue(value: unknown): boolean {
+  return value === null || value === undefined || (typeof value === "string" && value.trim() === "");
+}
+
 /** Clicks on these (or inside them) are the element's own, not a row navigation. */
 const INTERACTIVE = "a, button, input, select, textarea, label, summary, [role=button], [contenteditable=true]";
 
@@ -112,7 +173,12 @@ export function DataTable<TData extends RowData>({
   const rows = table.getRowModel().rows;
   const columnCount = table.getAllLeafColumns().length + (rowLink ? 1 : 0);
   const onlyPage = !pager.hasPrevious && !nextCursor;
-  const showEmpty = empty !== undefined && empty !== null && !isPending && onlyPage && data !== undefined && data.length === 0;
+  const showEmpty = empty !== undefined && empty !== null && listIsEmpty({ data, isPending, pager, nextCursor });
+  const leafColumns = table.getAllLeafColumns();
+  // Without an explicit title column, the first column is the card's title.
+  const hasTitle = leafColumns.some((c) => c.columnDef.meta?.mobile === "title");
+  const roleOf = (columnId: string, index: number): MobileRole =>
+    leafColumns.find((c) => c.id === columnId)?.columnDef.meta?.mobile ?? (!hasTitle && index === 0 ? "title" : "field");
 
   const onRowClick = (link: RowLink) => (event: MouseEvent<HTMLTableRowElement>) => {
     if (event.defaultPrevented || event.button !== 0) return;
@@ -136,12 +202,19 @@ export function DataTable<TData extends RowData>({
             {table.getHeaderGroups().map((group) => (
               <TableRow key={group.id}>
                 {group.headers.map((header) => (
-                  <TableHead key={header.id} scope="col">
+                  <TableHead
+                    key={header.id}
+                    scope="col"
+                    className={cn(
+                      header.column.columnDef.meta?.fit && "w-px whitespace-nowrap",
+                      header.column.columnDef.meta?.truncate && "md:w-full",
+                    )}
+                  >
                     {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                   </TableHead>
                 ))}
                 {rowLink && (
-                  <TableHead scope="col" className="w-8">
+                  <TableHead scope="col" className="w-10 min-w-10">
                     <span className="sr-only">Open</span>
                   </TableHead>
                 )}
@@ -172,28 +245,45 @@ export function DataTable<TData extends RowData>({
                     {...rowAttributes?.(row.original)}
                     onClick={link ? onRowClick(link) : undefined}
                     className={cn(
-                      "max-md:relative max-md:block max-md:rounded-md max-md:border max-md:p-2 max-md:last:border!",
+                      "max-md:relative max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-2 max-md:rounded-md max-md:border max-md:p-2 max-md:last:border!",
                       link && "hover:bg-muted cursor-pointer max-md:pr-10",
                     )}
                   >
-                    {row.getAllCells().map((cell) => {
-                      const label = columnLabel(cell.column.columnDef.header);
+                    {row.getAllCells().map((cell, index) => {
+                      const meta = cell.column.columnDef.meta;
+                      const role = roleOf(cell.column.id, index);
+                      const value = cell.getValue();
+                      const label = role === "field" ? columnLabel(cell.column.columnDef.header) : undefined;
+                      const content = <table.FlexRender cell={cell} />;
                       return (
                         <TableCell
                           key={cell.id}
                           data-label={label}
+                          data-mobile={role}
                           className={cn(
-                            "max-md:flex max-md:min-w-0 max-md:gap-2 max-md:px-1 max-md:py-1 max-md:whitespace-normal max-md:break-words",
+                            "max-md:min-w-0 max-md:px-1 max-md:py-1 max-md:whitespace-normal max-md:break-words",
+                            MOBILE_CELL[role],
+                            role === "field" && "max-md:flex max-md:gap-2",
                             label &&
                               "max-md:before:text-muted-foreground max-md:before:w-28 max-md:before:shrink-0 max-md:before:font-medium max-md:before:content-[attr(data-label)]",
+                            // Display columns (no accessor) have no value to judge.
+                            cell.column.accessorFn !== undefined && isEmptyValue(value) && "max-md:hidden",
+                            meta?.fit && "w-px whitespace-nowrap",
+                            meta?.truncate && "md:w-full md:max-w-0",
                           )}
                         >
-                          <table.FlexRender cell={cell} />
+                          {meta?.truncate && typeof value === "string" ? (
+                            <div className="md:truncate" title={value}>
+                              {content}
+                            </div>
+                          ) : (
+                            content
+                          )}
                         </TableCell>
                       );
                     })}
                     {link && (
-                      <TableCell className="w-8 text-right max-md:absolute max-md:top-2 max-md:right-2 max-md:p-0">
+                      <TableCell className="w-10 min-w-10 text-right max-md:absolute max-md:top-2 max-md:right-2 max-md:p-0">
                         <Link
                           to={link.to as never}
                           params={link.params as never}

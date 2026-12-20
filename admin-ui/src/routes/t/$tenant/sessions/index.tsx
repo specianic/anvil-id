@@ -80,6 +80,7 @@ function SessionsPage() {
       col.columns([
         col.accessor("user_id", {
           header: "User",
+          meta: { mobile: "title", truncate: true },
           cell: (info) => (
             <Link
               to="/t/$tenant/users/$userId"
@@ -91,17 +92,19 @@ function SessionsPage() {
             </Link>
           ),
         }),
-        col.display({ id: "status", header: "Status", cell: (info) => <SessionStatus session={info.row.original} /> }),
+        col.display({ id: "status", header: "Status", meta: { mobile: "badge" }, cell: (info) => <SessionStatus session={info.row.original} /> }),
         col.accessor("ip", { header: "IP address", cell: (info) => info.getValue() ?? "—" }),
         col.accessor("user_agent", {
           header: "User agent",
-          cell: (info) => <span className="line-clamp-2 max-w-xs break-all text-xs">{info.getValue() ?? "—"}</span>,
+          meta: { truncate: true },
+          cell: (info) => <span className="text-xs max-md:break-all">{info.getValue() ?? "—"}</span>,
         }),
-        col.accessor("created_at", { header: "Created", cell: (info) => formatDateTime(info.getValue()) }),
+        col.accessor("created_at", { header: "Created", meta: { mobile: "hidden" }, cell: (info) => formatDateTime(info.getValue()) }),
         col.accessor("last_seen_at", { header: "Last seen", cell: (info) => formatDateTime(info.getValue()) }),
         col.display({
           id: "actions",
           header: () => <span className="sr-only">Actions</span>,
+          meta: { fit: true },
           cell: (info) => (
             <Button
               variant="outline"

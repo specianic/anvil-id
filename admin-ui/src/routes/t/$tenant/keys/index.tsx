@@ -53,11 +53,12 @@ const col = createColumnHelper<DataTableFeatures, KeyView>();
 const COLUMNS = col.columns([
   col.accessor("kid", {
     header: "Key ID",
-    cell: (info) => <code className="text-xs break-all">{info.getValue()}</code>,
+    meta: { mobile: "title", truncate: true },
+    cell: (info) => <code className="text-xs max-md:break-all">{info.getValue()}</code>,
   }),
-  col.accessor("alg", { header: "Algorithm" }),
-  col.accessor("state", { header: "State", cell: (info) => <StateBadge state={info.getValue()} /> }),
-  col.accessor("created_at", { header: "Created", cell: (info) => formatDateTime(info.getValue()) }),
+  col.accessor("alg", { header: "Algorithm", meta: { mobile: "subtitle" } }),
+  col.accessor("state", { header: "State", meta: { mobile: "badge" }, cell: (info) => <StateBadge state={info.getValue()} /> }),
+  col.accessor("created_at", { header: "Created", meta: { mobile: "hidden" }, cell: (info) => formatDateTime(info.getValue()) }),
   col.accessor("activated_at", { header: "Activated", cell: (info) => formatDateTime(info.getValue()) }),
   col.accessor("retired_at", { header: "Retired", cell: (info) => formatDateTime(info.getValue()) }),
   col.accessor("expires_at", { header: "Leaves JWKS", cell: (info) => formatDateTime(info.getValue()) }),

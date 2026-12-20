@@ -1,5 +1,6 @@
 // The tenant's applications (OAuth clients): what kind of app each one is (derived from its settings,
-// lib/app-kind.ts), who created it and how it authenticates. A click anywhere on a row opens the
+// lib/app-kind.ts) and how it authenticates; a client not created by an administrator (dynamic
+// registration, metadata document) carries a badge saying so. A click anywhere on a row opens the
 // application; the trailing chevron link is the keyboard path. An empty tenant shows what an
 // application is and the "Create application" action instead of an empty table.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -23,9 +24,22 @@ const col = createColumnHelper<DataTableFeatures, ClientView>();
 const COLUMNS = col.columns([
   col.accessor("name", {
     header: "Application",
+    meta: { mobile: "title" },
     cell: (info) => (
       <span className="block min-w-0">
-        <span className="block font-medium break-words">{info.getValue()}</span>
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-medium break-words">{info.getValue()}</span>
+          {/* Almost every client is created by an administrator; only the other sources are marked. */}
+          {info.row.original.registration_source !== "static" && (
+            <Badge
+              variant="default"
+              title={CREATED_BY_HINTS[info.row.original.registration_source]}
+              data-testid={`client-source-${info.row.original.client_id}`}
+            >
+              {CREATED_BY_LABELS[info.row.original.registration_source]}
+            </Badge>
+          )}
+        </span>
         <span className="text-muted-foreground block font-mono text-xs break-all">{info.row.original.client_id}</span>
       </span>
     ),
@@ -35,18 +49,6 @@ const COLUMNS = col.columns([
     header: "Type",
     cell: (info) => (
       <span data-testid={`client-kind-${info.row.original.client_id}`}>{APP_KIND_LABELS[appKind(info.row.original)]}</span>
-    ),
-  }),
-  col.accessor("registration_source", {
-    header: "Created by",
-    cell: (info) => (
-      <Badge
-        variant={info.getValue() === "static" ? "outline" : "default"}
-        title={CREATED_BY_HINTS[info.getValue()]}
-        data-testid={`client-source-${info.row.original.client_id}`}
-      >
-        {CREATED_BY_LABELS[info.getValue()]}
-      </Badge>
     ),
   }),
   col.accessor("auth_method", {

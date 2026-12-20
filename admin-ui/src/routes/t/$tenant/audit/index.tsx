@@ -379,9 +379,10 @@ function AuditTable({ search }: { search: AuditSearch }) {
   const columns = useMemo(
     () =>
       col.columns([
-        col.accessor("at", { header: "Time", cell: (info) => formatDateTime(info.getValue()) }),
+        col.accessor("at", { header: "Time", meta: { mobile: "subtitle" }, cell: (info) => formatDateTime(info.getValue()) }),
         col.accessor("action", {
           header: "Action",
+          meta: { mobile: "title" },
           cell: (info) => (
             <span className="flex flex-col">
               <span>{AUDIT_ACTIONS[info.getValue()].label}</span>
@@ -391,6 +392,7 @@ function AuditTable({ search }: { search: AuditSearch }) {
         }),
         col.accessor("outcome", {
           header: "Outcome",
+          meta: { mobile: "badge" },
           cell: (info) => (
             <StatusBadge tone={info.getValue() === "failure" ? "danger" : "success"}>
               {OUTCOME_LABELS[info.getValue()]}
@@ -421,6 +423,7 @@ function AuditTable({ search }: { search: AuditSearch }) {
         col.display({
           id: "details",
           header: () => <span className="sr-only">Details</span>,
+          meta: { fit: true },
           cell: (info) => (
             <Button
               variant="outline"

@@ -20,6 +20,7 @@ function columnsFor(tenant: string) {
   return col.columns([
     col.accessor("name", {
       header: "Name",
+      meta: { mobile: "title" },
       cell: (info) => (
         <Link
           to="/t/$tenant/webhooks/$webhookId"
@@ -32,7 +33,8 @@ function columnsFor(tenant: string) {
     }),
     col.accessor("url", {
       header: "URL",
-      cell: (info) => <code className="text-xs break-all">{info.getValue()}</code>,
+      meta: { mobile: "subtitle", truncate: true },
+      cell: (info) => <code className="text-xs max-md:break-all">{info.getValue()}</code>,
     }),
     col.accessor("events", {
       header: "Events",
@@ -40,6 +42,7 @@ function columnsFor(tenant: string) {
     }),
     col.accessor("enabled", {
       header: "Status",
+      meta: { mobile: "badge" },
       cell: (info) => <WebhookStatusBadge endpoint={info.row.original} />,
     }),
   ]);

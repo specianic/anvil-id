@@ -19,6 +19,11 @@
 //     non-auto accent-color and every visible select has appearance: none (form.tsx Checkbox, Radio,
 //     Select). Visually hidden controls (1x1 px, the ChoiceCard radios whose card is the control)
 //     show no native look and are not measured.
+//   - console stops at desktop width (>= 1280 px), `clipped` (09.3-19, N10): no table in <main>
+//     scrolls sideways (its [data-slot=table-container] is not wider inside than outside); a cell
+//     whose content overflows it, or an element cut with an ellipsis inside a cell, carries the full
+//     text in a title (on itself, on the cell or on the cell's single child); the interactive
+//     element of a row's last cell (chevron, button) lies inside the table container.
 // After a walk, `titleClashes` lists console titles shared by different route patterns.
 //
 // Failures are collected (not thrown) so one run reports every failing stop; the spec asserts the
@@ -70,6 +75,67 @@ export async function unstyledControls(page: Page): Promise<string[]> {
     for (const el of Array.from(document.querySelectorAll<HTMLSelectElement>('main select'))) {
       if (!shown(el)) continue;
       if (getComputedStyle(el).appearance !== 'none') out.push(`native select ${name(el)} (use form.tsx Select / selectClass)`);
+    }
+    return out;
+  });
+}
+
+/**
+ * `clipped` (desktop): clipped table content in <main>, one entry per offending table or column,
+ * naming the table (aria-label) and the column header.
+ */
+export async function clippedTables(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    const shown = (el: Element): boolean => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+    };
+    const headerOf = (table: HTMLTableElement, cell: HTMLTableCellElement): string => {
+      const th = table.querySelectorAll('thead th')[cell.cellIndex];
+      return th?.textContent?.trim() || `column ${cell.cellIndex + 1}`;
+    };
+    const titled = (el: Element | null | undefined): boolean => !!el?.getAttribute('title')?.trim();
+    for (const container of Array.from(document.querySelectorAll<HTMLElement>('main [data-slot=table-container]'))) {
+      if (!shown(container)) continue;
+      const table = container.querySelector<HTMLTableElement>('table');
+      if (!table) continue;
+      const name = container.getAttribute('aria-label') ?? table.getAttribute('aria-label') ?? '(unnamed table)';
+      if (container.scrollWidth > container.clientWidth + 1) {
+        out.push(`table "${name}" scrolls sideways (${container.scrollWidth} px of content in ${container.clientWidth} px)`);
+      }
+      const box = container.getBoundingClientRect();
+      const reported = new Set<string>();
+      for (const row of Array.from(table.querySelectorAll<HTMLTableRowElement>('tbody tr'))) {
+        const cells = Array.from(row.cells);
+        for (const cell of cells) {
+          const header = headerOf(table, cell);
+          if (reported.has(header)) continue;
+          const single = cell.children.length === 1 ? cell.children[0] : null;
+          if (cell.scrollWidth > cell.clientWidth + 1 && !titled(cell) && !titled(single)) {
+            reported.add(header);
+            out.push(`table "${name}", column "${header}": a cell overflows without a title`);
+            continue;
+          }
+          for (const el of Array.from(cell.querySelectorAll<HTMLElement>('*'))) {
+            const cs = getComputedStyle(el);
+            if (cs.textOverflow !== 'ellipsis' || el.scrollWidth <= el.clientWidth + 1) continue;
+            if (titled(el) || titled(cell) || titled(single) || titled(el.closest('[title]'))) continue;
+            reported.add(header);
+            out.push(`table "${name}", column "${header}": text cut with an ellipsis has no title`);
+            break;
+          }
+        }
+        const last = cells.at(-1);
+        const action = last?.querySelector('a, button');
+        if (action && shown(action)) {
+          const r = action.getBoundingClientRect();
+          if ((r.left < box.left - 1 || r.right > box.right + 1) && !reported.has('#action')) {
+            reported.add('#action');
+            out.push(`table "${name}", column "${headerOf(table, last as HTMLTableCellElement)}": the row action lies outside the table`);
+          }
+        }
+      }
     }
     return out;
   });
@@ -163,6 +229,7 @@ export function gate(page: Page, opts: { width: number; overflow: boolean; axe: 
         failures.push(`${where}: a page below a top-level page has no breadcrumb`);
       }
       for (const c of await unstyledControls(p)) failures.push(`${where}: controls: ${c}`);
+      if (opts.width >= 1280) for (const c of await clippedTables(p)) failures.push(`${where}: clipped: ${c}`);
     }
     if (stop.account) await check(where, () => expectWayBack(p));
     if (opts.overflow) await check(where, () => expectNoHorizontalOverflow(p, opts.width));

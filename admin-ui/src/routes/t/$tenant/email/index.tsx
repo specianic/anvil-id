@@ -31,6 +31,7 @@ function columnsFor(tenant: string) {
   return col.columns([
     col.accessor("kind", {
       header: "Template",
+      meta: { mobile: "title" },
       cell: (info) => (
         <Link to="/t/$tenant/email/$kind" params={{ tenant, kind: info.getValue() }} className={linkClass}>
           {EMAIL_KIND_LABELS[info.getValue()]}
@@ -39,6 +40,7 @@ function columnsFor(tenant: string) {
     }),
     col.accessor("customized", {
       header: "Status",
+      meta: { mobile: "badge" },
       cell: (info) =>
         info.getValue() ? (
           <StatusBadge tone="info">Customized</StatusBadge>
@@ -146,6 +148,11 @@ function EmailPage() {
           data={query.data?.items}
           getRowId={(t) => t.kind}
           rowAttributes={(t) => ({ "data-kind": t.kind })}
+          rowLink={(t) => ({
+            to: "/t/$tenant/email/$kind",
+            params: { tenant, kind: t.kind },
+            label: `Open ${EMAIL_KIND_LABELS[t.kind]}`,
+          })}
           isPending={query.isPending}
           isFetching={query.isFetching}
           error={query.error}

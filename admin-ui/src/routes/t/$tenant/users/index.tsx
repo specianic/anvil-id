@@ -34,10 +34,12 @@ function columnsFor(tenant: string) {
     col.accessor((u) => userName(u) ?? "", {
       id: "name",
       header: "Name",
+      meta: { mobile: "subtitle" },
       cell: (info) => info.getValue() || <span className="text-muted-foreground">—</span>,
     }),
     col.accessor("email", {
       header: "Email",
+      meta: { mobile: "title", truncate: true },
       cell: (info) => (
         <Link
           to="/t/$tenant/users/$userId"
@@ -50,10 +52,12 @@ function columnsFor(tenant: string) {
     }),
     col.accessor("email_verified", {
       header: "Verified",
+      meta: { mobile: "hidden" },
       cell: (info) => (info.getValue() ? "Yes" : "No"),
     }),
     col.accessor("status", {
       header: "Status",
+      meta: { mobile: "badge" },
       cell: (info) =>
         info.getValue() === "blocked" ? (
           <StatusBadge tone="danger">Blocked</StatusBadge>
@@ -61,7 +65,7 @@ function columnsFor(tenant: string) {
           <StatusBadge tone="success">Active</StatusBadge>
         ),
     }),
-    col.accessor("created_at", { header: "Created", cell: (info) => formatDateTime(info.getValue()) }),
+    col.accessor("created_at", { header: "Created", meta: { mobile: "hidden" }, cell: (info) => formatDateTime(info.getValue()) }),
     col.accessor("last_login_at", { header: "Last login", cell: (info) => formatDateTime(info.getValue()) }),
   ]);
 }

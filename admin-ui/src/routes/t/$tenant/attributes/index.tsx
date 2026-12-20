@@ -19,6 +19,7 @@ function columnsFor(tenant: string) {
   return col.columns([
     col.accessor("name", {
       header: "Name",
+      meta: { mobile: "title" },
       cell: (info) => (
         <Link
           to="/t/$tenant/attributes/$attributeName"

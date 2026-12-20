@@ -60,6 +60,7 @@ function columnsFor(canWrite: boolean, hintId: string, onAction: (a: Action) => 
   return col.columns([
     col.accessor("name", {
       header: "Name",
+      meta: { mobile: "title" },
       cell: (info) => (
         <div className="space-y-1">
           <Link
@@ -99,11 +100,13 @@ function columnsFor(canWrite: boolean, hintId: string, onAction: (a: Action) => 
     }),
     col.accessor("created_at", {
       header: "Created",
+      meta: { mobile: "hidden" },
       cell: (info) => formatDateTime(info.getValue()),
     }),
     col.display({
       id: "actions",
       header: "Actions",
+      meta: { fit: true },
       cell: (info) => {
         const client = info.row.original;
         if (client.managed_by === "environment") {

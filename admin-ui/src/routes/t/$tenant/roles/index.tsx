@@ -23,6 +23,7 @@ function columnsFor(tenant: string) {
   return col.columns([
     col.accessor("name", {
       header: "Name",
+      meta: { mobile: "title" },
       cell: (info) => (
         <Link
           to="/t/$tenant/roles/$roleName"
@@ -35,15 +36,19 @@ function columnsFor(tenant: string) {
     }),
     col.accessor("description", {
       header: "Description",
+      meta: { mobile: "subtitle" },
       cell: (info) => <span className="break-words">{info.getValue() || "—"}</span>,
     }),
     col.accessor("permissions", {
       header: "Permissions",
+      meta: { truncate: true },
       cell: (info) =>
         info.getValue().length === 0 ? (
           <span className="text-muted-foreground">None</span>
         ) : (
-          <code className="text-xs break-all">{info.getValue().join(" ")}</code>
+          <code className="block text-xs max-md:break-all md:truncate" title={info.getValue().join(" ")}>
+            {info.getValue().join(" ")}
+          </code>
         ),
     }),
   ]);

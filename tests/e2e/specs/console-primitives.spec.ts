@@ -145,3 +145,42 @@ test('N14: header actions stay on the h1 row at desktop width', async ({ page })
     await expectActionOnTitleRow(page);
   });
 });
+
+test('N11: phone cards follow the column roles', async ({ page }) => {
+  await signIn(page, 390, 844);
+
+  await test.step('a user card starts with the email and is at most 120 px high', async () => {
+    await page.goto(consoleUrl(`t/${slug}/users`));
+    const card = page.locator('main table tbody tr').first();
+    await expect(card.getByRole('link', { name: userEmail, exact: true })).toBeVisible();
+    const first = card.locator('td:visible').first();
+    await expect(first).toHaveAttribute('data-mobile', 'title');
+    await expect(first).toHaveText(userEmail);
+    const box = await card.boundingBox();
+    expect(box?.height ?? 999).toBeLessThanOrEqual(120);
+  });
+
+  await test.step('no administrator card starts with "—"', async () => {
+    await page.goto(consoleUrl('t/system/users'));
+    await expect(page.getByRole('heading', { level: 1, name: 'Administrators' })).toBeVisible();
+    const cards = page.locator('main table tbody tr');
+    await expect(cards.first()).toBeVisible();
+    const texts = await cards.evaluateAll((rows) => rows.map((r) => (r as HTMLElement).innerText.trim()));
+    expect(texts.length).toBeGreaterThan(0);
+    for (const text of texts) expect(text.startsWith('—'), text).toBe(false);
+  });
+});
+
+test('N10: the tenants table does not scroll sideways at 1440 px', async ({ page }) => {
+  await signIn(page, 1440);
+  await page.goto(consoleUrl('tenants'));
+  const container = page.getByRole('region', { name: 'Tenants' });
+  await expect(container.locator('tbody tr').first()).toBeVisible();
+  const { scroll, client } = await container.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(scroll).toBeLessThanOrEqual(client + 1);
+  // The long values are cut with their full text in a title.
+  await expect(container.locator('[data-testid^="tenant-discovery-"]').first()).toHaveAttribute(
+    'title',
+    /\/\.well-known\/openid-configuration$/,
+  );
+});

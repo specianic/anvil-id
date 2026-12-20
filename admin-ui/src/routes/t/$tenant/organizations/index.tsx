@@ -20,6 +20,7 @@ function columnsFor(tenant: string) {
   return col.columns([
     col.accessor("display_name", {
       header: "Name",
+      meta: { mobile: "title" },
       cell: (info) => (
         <Link
           to="/t/$tenant/organizations/$orgId"
@@ -31,9 +32,9 @@ function columnsFor(tenant: string) {
         </Link>
       ),
     }),
-    col.accessor("slug", { header: "URL name", cell: (info) => <code className="text-xs">{info.getValue()}</code> }),
+    col.accessor("slug", { header: "URL name", meta: { mobile: "subtitle" }, cell: (info) => <code className="text-xs">{info.getValue()}</code> }),
     col.accessor("mfa_policy", { header: "MFA", cell: (info) => orgMfaLabel(info.getValue()) }),
-    col.accessor("created_at", { header: "Created", cell: (info) => formatDateTime(info.getValue()) }),
+    col.accessor("created_at", { header: "Created", meta: { mobile: "hidden" }, cell: (info) => formatDateTime(info.getValue()) }),
   ]);
 }
 
