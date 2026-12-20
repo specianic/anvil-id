@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::engine::{
     Effect, EmailKind, Failure, FlowEnv, FlowState, SessionAuth, error, field, form as build_form,
-    password_field, secret, validate_credentials,
+    new_password_field, secret, validate_credentials,
 };
 use super::form::{FieldKind, FormDescription, FormMessage};
 use crate::model::RegistrationMode;
@@ -127,26 +127,20 @@ pub(super) fn on_failure(
     }
 }
 
+/// The registration form, in the order people expect (1.3): name, email, password. The password
+/// field states the minimum length of `env.policy`. Clients of the headless API find fields by
+/// `name`, never by position (docs/HEADLESS.md).
 pub(super) fn form(
     state: &RegistrationState,
     messages: Vec<FormMessage>,
     email_msgs: Vec<FormMessage>,
     password_msgs: Vec<FormMessage>,
-    _env: &FlowEnv,
+    env: &FlowEnv,
 ) -> FormDescription {
     build_form(
         "registration",
         "registration",
         vec![
-            field(
-                "email",
-                FieldKind::Email,
-                "field.email",
-                state.email.clone(),
-                true,
-                Some("email"),
-                email_msgs,
-            ),
             field(
                 "name",
                 FieldKind::Text,
@@ -156,7 +150,16 @@ pub(super) fn form(
                 Some("name"),
                 Vec::new(),
             ),
-            password_field("new-password", password_msgs),
+            field(
+                "email",
+                FieldKind::Email,
+                "field.email",
+                state.email.clone(),
+                true,
+                Some("email"),
+                email_msgs,
+            ),
+            new_password_field(&env.policy, password_msgs),
         ],
         messages,
     )
@@ -199,10 +202,16 @@ mod tests {
             };
             let (_, effects) = submit(&env, "a@example.com", PW);
             let f = rendered(&effects);
-            assert_eq!(all_keys(f), vec!["registration.disabled"]);
+            assert_eq!(
+                all_keys(f),
+                vec!["registration.disabled", "password.min_length"]
+            );
             assert_form_invariants(f, &[PW]);
             let (_, initial_form) = initial(&env);
-            assert_eq!(all_keys(&initial_form), vec!["registration.disabled"]);
+            assert_eq!(
+                all_keys(&initial_form),
+                vec!["registration.disabled", "password.min_length"]
+            );
         }
     }
 
@@ -211,8 +220,10 @@ mod tests {
         let (_, effects) = submit(&FlowEnv::default(), "a@example.com", "1234567");
         let f = rendered(&effects);
         let pw = f.fields.iter().find(|x| x.name == "password").unwrap();
-        assert_eq!(pw.messages.len(), 1);
+        // The error, then the minimum-length hint.
+        assert_eq!(pw.messages.len(), 2);
         assert_eq!(pw.messages[0].key, "password.too_short");
+        assert_eq!(pw.messages[1].key, "password.min_length");
         let email = f.fields.iter().find(|x| x.name == "email").unwrap();
         assert_eq!(email.value.as_deref(), Some("a@example.com"));
         assert!(email.messages.is_empty());
@@ -287,7 +298,32 @@ mod tests {
         assert_eq!(pw.messages[0].key, "password.breached");
         assert_eq!(
             all_keys(&on_failure(&s, Failure::Overloaded, &env)),
-            vec!["service.overloaded"]
+            vec!["service.overloaded", "password.min_length"]
         );
+    }
+
+    /// 1.3: name, email, password; the password field states the policy's minimum length (an
+    /// info message with `min`, never a hard-coded number).
+    #[test]
+    fn form_asks_name_email_password_and_states_the_minimum_length() {
+        let env = FlowEnv {
+            policy: crate::policy::PasswordPolicy {
+                min_len: 12,
+                ..crate::policy::PasswordPolicy::default()
+            },
+            ..FlowEnv::default()
+        };
+        let (_, f) = initial(&env);
+        let names: Vec<&str> = f.fields.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(names, vec!["name", "email", "password"]);
+        let pw = f.fields.iter().find(|x| x.name == "password").unwrap();
+        assert_eq!(pw.messages.len(), 1);
+        let hint = &pw.messages[0];
+        assert_eq!(hint.key, "password.min_length");
+        assert_eq!(hint.level, crate::flow::form::MessageLevel::Info);
+        assert_eq!(hint.args.get("min").map(String::as_str), Some("12"));
+        let (_, f) = initial(&FlowEnv::default());
+        let pw = f.fields.iter().find(|x| x.name == "password").unwrap();
+        assert_eq!(pw.messages[0].args["min"], "8");
     }
 }

@@ -20,6 +20,7 @@ expression: "render_form(\"recovery_reset.html\", \"Choose a new password\", &f)
 <input type="hidden" name="csrf_token" value="csrf-sample-token">
 
 
+
 <input type="hidden" id="token" name="token" value="tok-456">
 
 
@@ -30,7 +31,6 @@ expression: "render_form(\"recovery_reset.html\", \"Choose a new password\", &f)
 <input id="password" name="password" type="password" required>
 
 </div>
-
 
 
 <button type="submit" id="recovery-reset-submit">Set new password</button>

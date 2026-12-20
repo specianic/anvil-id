@@ -18,29 +18,31 @@ expression: html
 <h1 id="page-heading">Sign in</h1>
 
 
+
 <form id="login" method="post" action="&#x2f;t&#x2f;acme&#x2f;ui&#x2f;login?flow=f1" novalidate>
 <input type="hidden" name="csrf_token" value="csrf-sample-token">
+
+<div class="anvil-form-messages anvil-form-error">
+
+<p class="anvil-message anvil-message-error" id="login-msg-1" data-message-key="login.invalid_credentials" role="alert">The email or password is incorrect.</p>
+
+</div>
+
 
 
 <div class="anvil-field">
 <label for="identifier">Email</label>
-<input id="identifier" name="identifier" type="email" value="ada@example.test" required autofocus>
+<input id="identifier" name="identifier" type="email" value="ada@example.test" required>
 
 </div>
 
 
 <div class="anvil-field">
 <label for="password">Password</label>
-<input id="password" name="password" type="password" required>
+<input id="password" name="password" type="password" required autofocus>
 
 </div>
 
-
-<div class="anvil-form-messages">
-
-<p class="anvil-message anvil-message-error" id="login-msg-1" data-message-key="login.invalid_credentials" role="alert">The email or password is incorrect.</p>
-
-</div>
 
 <button type="submit" id="login-submit">Sign in</button>
 

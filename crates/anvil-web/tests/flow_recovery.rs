@@ -60,6 +60,13 @@ async fn recovery_resets_the_password_revokes_sessions_and_is_single_use() {
     let page = app.get(&link).await;
     assert_eq!(page.status, 200);
     assert!(page.html().contains("id=\"recovery-reset-submit\""));
+    // 1.3: the new-password field states the policy's minimum length.
+    assert!(
+        page.html()
+            .contains("data-message-key=\"password.min_length\">Use at least 8 characters.</p>"),
+        "{}",
+        page.html()
+    );
 
     // Reset.
     let resp = submit_form(&app, &link, &[("password", NEW)]).await;

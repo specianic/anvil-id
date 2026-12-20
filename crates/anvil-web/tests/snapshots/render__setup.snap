@@ -22,6 +22,7 @@ expression: "render_form(\"setup.html\", \"Set up AnvilID\", &f)"
 <input type="hidden" name="csrf_token" value="csrf-sample-token">
 
 
+
 <input type="hidden" id="token" name="token" value="setup-tok">
 
 
@@ -41,7 +42,6 @@ expression: "render_form(\"setup.html\", \"Set up AnvilID\", &f)"
 <input id="password" name="password" type="password" required>
 
 </div>
-
 
 
 <button type="submit" id="setup-submit">Create administrator</button>

@@ -6,6 +6,7 @@ expression: form_fragment(&html)
 <input type="hidden" name="csrf_token" value="CSRF">
 
 
+
 <div class="anvil-field">
 <label for="identifier">Email</label>
 <input id="identifier" name="identifier" type="email" required autocomplete="username" autofocus>

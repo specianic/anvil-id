@@ -21,8 +21,8 @@ expression: html
 <input type="hidden" name="csrf_token" value="csrf-sample-token">
 
 
-<input type="hidden" id="token" name="token" value="tok-123">
 
+<input type="hidden" id="token" name="token" value="tok-123">
 
 
 <button type="submit" id="verification-submit">Confirm email</button>

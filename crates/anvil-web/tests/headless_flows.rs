@@ -185,6 +185,19 @@ async fn registration_open_signs_in_and_closed_is_refused() {
     let (flow, v) = start(&app, "registration", &json!({})).await;
     assert_eq!(v["form"]["id"], "registration");
     assert_eq!(v["form"]["methods"], json!([]), "no sign-in methods");
+    // 1.3: name, email, password (clients find fields by name, never by position), and the
+    // password field states the policy's minimum length as an info message with `min`.
+    let names: Vec<&str> = v["form"]["fields"]
+        .as_array()
+        .expect("fields")
+        .iter()
+        .filter_map(|f| f["name"].as_str())
+        .collect();
+    assert_eq!(names, vec!["name", "email", "password"], "{v}");
+    let hint = &field(&v, "password")["messages"][0];
+    assert_eq!(hint["key"], "password.min_length", "{v}");
+    assert_eq!(hint["level"], "info", "{v}");
+    assert_eq!(hint["args"]["min"], "8", "{v}");
     let resp = flow
         .submit(
             &app,

@@ -22,6 +22,7 @@ expression: html
 
 
 
+
 <div class="anvil-field">
 <label for="email">Email</label>
 <input id="email" name="email" type="email" value="ada@example.test" required>
@@ -47,7 +48,6 @@ expression: html
 <p class="anvil-message anvil-message-error" id="password-msg-1" data-message-key="password.too_short" role="alert">must be at least 8 characters</p>
 
 </div>
-
 
 
 <button type="submit" id="registration-submit">Create account</button>

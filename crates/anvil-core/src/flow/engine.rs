@@ -117,7 +117,7 @@ impl FlowState {
             }
             FlowKind::Registration => registration::initial(env),
             FlowKind::Verification => verification::initial(token),
-            FlowKind::Recovery => recovery::initial(token),
+            FlowKind::Recovery => recovery::initial(token, env),
             FlowKind::Setup => {
                 let s = SetupState::default();
                 let f = setup::form(&s, Vec::new(), Vec::new(), Vec::new());
@@ -617,7 +617,7 @@ pub fn on_failure(
             let f = verification::on_failure(failure);
             (FlowState::Verification(s), f)
         }
-        FlowState::Recovery(s) => recovery::on_failure(s, pending, failure),
+        FlowState::Recovery(s) => recovery::on_failure(s, pending, failure, env),
         FlowState::Setup(s) => {
             let f = setup::on_failure(&s, failure);
             (FlowState::Setup(s), f)
@@ -635,7 +635,7 @@ pub fn current_form(
         FlowState::Login(s) => login::current_form(s, messages),
         FlowState::Registration(s) => registration::form(s, messages, Vec::new(), Vec::new(), env),
         FlowState::Verification(_) => verification::form(None, messages),
-        FlowState::Recovery(s) => recovery::current_form(s, messages),
+        FlowState::Recovery(s) => recovery::current_form(s, messages, env),
         FlowState::Setup(s) => setup::form(s, messages, Vec::new(), Vec::new()),
     }
 }
@@ -686,6 +686,23 @@ pub(super) fn password_field(autocomplete: &str, messages: Vec<FormMessage>) -> 
         Some(autocomplete),
         messages,
     )
+}
+
+/// Message key of the minimum-length hint under a new-password field (argument `min`).
+pub const PASSWORD_MIN_LENGTH_KEY: &str = "password.min_length";
+
+/// A new-password field (registration, recovery reset) stating the policy's minimum length: its
+/// error messages first, then the info hint [`PASSWORD_MIN_LENGTH_KEY`] with `min` =
+/// [`PasswordPolicy::min_len`].
+pub(super) fn new_password_field(
+    policy: &PasswordPolicy,
+    mut messages: Vec<FormMessage>,
+) -> FormField {
+    let mut hint = message(MessageLevel::Info, PASSWORD_MIN_LENGTH_KEY);
+    hint.args
+        .insert("min".to_owned(), policy.min_len.to_string());
+    messages.push(hint);
+    password_field("new-password", messages)
 }
 
 pub(super) fn form(

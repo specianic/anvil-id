@@ -131,6 +131,26 @@ async fn open_registration_creates_the_user_signs_in_and_sends_a_verification_li
     );
 }
 
+/// 1.3: the page asks name, email, password in that order and states the minimum password
+/// length (from the policy) under the password field, linked by `aria-describedby`.
+#[tokio::test]
+async fn registration_page_asks_name_email_password_and_states_the_minimum_length() {
+    let app = TestApp::new().await;
+    let html = app.get("/ui/registration").await.html();
+    let name = html.find("id=\"name\"").expect("name");
+    let email = html.find("id=\"email\"").expect("email");
+    let password = html.find("id=\"password\"").expect("password");
+    assert!(name < email && email < password, "{html}");
+    assert!(
+        html.contains("<p class=\"anvil-message anvil-message-info\" id=\"password-msg-1\" data-message-key=\"password.min_length\">Use at least 8 characters.</p>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("aria-describedby=\"password-msg-1\""),
+        "{html}"
+    );
+}
+
 #[tokio::test]
 async fn disabled_registration_shows_the_disabled_page() {
     let app = TestApp::new().await;

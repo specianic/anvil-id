@@ -10,8 +10,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::engine::{
-    Effect, Failure, FlowState, error, field, form as build_form, password_error, password_field,
-    secret,
+    Effect, Failure, FlowEnv, FlowState, error, field, form as build_form, new_password_field,
+    password_error, secret,
 };
 use super::form::{FieldKind, FormDescription, FormMessage};
 use super::verification::MAX_TOKEN_LEN;
@@ -26,14 +26,14 @@ pub struct RecoveryState {
     pub email: Option<String>,
 }
 
-pub(super) fn initial(token: Option<String>) -> (FlowState, FormDescription) {
+pub(super) fn initial(token: Option<String>, env: &FlowEnv) -> (FlowState, FormDescription) {
     match token {
         Some(token) => {
             let s = RecoveryState {
                 reset: true,
                 email: None,
             };
-            let f = reset_form(Some(token), Vec::new(), Vec::new());
+            let f = reset_form(Some(token), Vec::new(), Vec::new(), env);
             (FlowState::Recovery(s), f)
         }
         None => {
@@ -67,7 +67,7 @@ pub(super) fn reset(
     mut state: RecoveryState,
     token: String,
     password: String,
-    env: &super::engine::FlowEnv,
+    env: &FlowEnv,
 ) -> (FlowState, Vec<Effect>) {
     let token = token.trim().to_owned();
     if token.is_empty() || token.len() > MAX_TOKEN_LEN {
@@ -78,7 +78,7 @@ pub(super) fn reset(
     }
     if let Some(key) = password_error(&env.policy, &password) {
         // The token stays unconsumed: it goes back into the hidden field.
-        let f = reset_form(Some(token), Vec::new(), vec![error(key)]);
+        let f = reset_form(Some(token), Vec::new(), vec![error(key)], env);
         return (FlowState::Recovery(state), vec![Effect::Render(f)]);
     }
     let effects = vec![
@@ -98,6 +98,7 @@ pub(super) fn on_failure(
     mut state: RecoveryState,
     pending: &[Effect],
     failure: Failure,
+    env: &FlowEnv,
 ) -> (FlowState, FormDescription) {
     let f = match failure {
         // A dead token: offer to request a new link. The request form is now the current step
@@ -121,9 +122,9 @@ pub(super) fn on_failure(
                     _ => None,
                 });
                 if failure == Failure::Breached {
-                    reset_form(token, Vec::new(), vec![error(key)])
+                    reset_form(token, Vec::new(), vec![error(key)], env)
                 } else {
-                    reset_form(token, vec![error(key)], Vec::new())
+                    reset_form(token, vec![error(key)], Vec::new(), env)
                 }
             } else {
                 request_form(&state, vec![error(key)], Vec::new())
@@ -133,14 +134,18 @@ pub(super) fn on_failure(
         | Failure::EmailNotVerified
         | Failure::EmailTaken
         | Failure::SecondFactorInvalid
-        | Failure::PasskeyInvalid => current_form(&state, vec![error("flow.invalid_input")]),
+        | Failure::PasskeyInvalid => current_form(&state, vec![error("flow.invalid_input")], env),
     };
     (FlowState::Recovery(state), f)
 }
 
-pub(super) fn current_form(state: &RecoveryState, messages: Vec<FormMessage>) -> FormDescription {
+pub(super) fn current_form(
+    state: &RecoveryState,
+    messages: Vec<FormMessage>,
+    env: &FlowEnv,
+) -> FormDescription {
     if state.reset {
-        reset_form(None, messages, Vec::new())
+        reset_form(None, messages, Vec::new(), env)
     } else {
         request_form(state, messages, Vec::new())
     }
@@ -167,10 +172,12 @@ fn request_form(
     )
 }
 
+/// The new-password form; the password field states the minimum length of `env.policy`.
 fn reset_form(
     token: Option<String>,
     messages: Vec<FormMessage>,
     password_msgs: Vec<FormMessage>,
+    env: &FlowEnv,
 ) -> FormDescription {
     build_form(
         "recovery-reset",
@@ -185,7 +192,7 @@ fn reset_form(
                 None,
                 Vec::new(),
             ),
-            password_field("new-password", password_msgs),
+            new_password_field(&env.policy, password_msgs),
         ],
         messages,
     )
@@ -237,7 +244,7 @@ mod tests {
 
     #[test]
     fn link_starts_reset_step_with_hidden_token_not_in_state() {
-        let (state, f) = initial(Some("tok123".into()));
+        let (state, f) = initial(Some("tok123".into()), &FlowEnv::default());
         assert!(!serde_json::to_string(&state).unwrap().contains("tok123"));
         assert_eq!(f.id, "recovery-reset");
         let t = f.fields.iter().find(|x| x.name == "token").unwrap();
@@ -250,7 +257,7 @@ mod tests {
 
     #[test]
     fn policy_violation_does_not_consume_token() {
-        let (state, _) = initial(Some("tok123".into()));
+        let (state, _) = initial(Some("tok123".into()), &FlowEnv::default());
         let (_, effects) = engine_transition(
             state,
             FlowInput::ResetPassword {
@@ -267,7 +274,10 @@ mod tests {
         match &effects[..] {
             [Effect::Render(f)] => {
                 assert_eq!(f.id, "recovery-reset");
-                assert_eq!(all_keys(f), vec!["password.too_short"]);
+                assert_eq!(
+                    all_keys(f),
+                    vec!["password.too_short", "password.min_length"]
+                );
                 let t = f.fields.iter().find(|x| x.name == "token").unwrap();
                 assert_eq!(t.value.as_deref(), Some("tok123"));
                 assert_form_invariants(f, &["short"]);
@@ -278,7 +288,7 @@ mod tests {
 
     #[test]
     fn valid_reset_plans_breach_then_complete() {
-        let (state, _) = initial(Some("tok123".into()));
+        let (state, _) = initial(Some("tok123".into()), &FlowEnv::default());
         let (_, effects) = reset(
             match state {
                 FlowState::Recovery(s) => s,
@@ -296,7 +306,7 @@ mod tests {
     #[test]
     fn breach_failure_keeps_token_invalid_token_offers_new_request() {
         let env = FlowEnv::default();
-        let (state, _) = initial(Some("tok123".into()));
+        let (state, _) = initial(Some("tok123".into()), &FlowEnv::default());
         let pending = [
             Effect::CheckBreach {
                 password: secret(PW.into()),
@@ -311,7 +321,10 @@ mod tests {
         let t = f.fields.iter().find(|x| x.name == "token").unwrap();
         assert_eq!(t.value.as_deref(), Some("tok123"));
         assert_eq!(f.id, "recovery-reset");
-        assert_eq!(all_keys(&f), vec!["password.breached"]);
+        assert_eq!(
+            all_keys(&f),
+            vec!["password.breached", "password.min_length"]
+        );
         assert_form_invariants(&f, &[PW]);
         let (next, f) = engine_on_failure(state, &pending[1..], Failure::InvalidToken, &env);
         assert_eq!(f.id, "recovery");
@@ -320,6 +333,28 @@ mod tests {
         let FlowState::Recovery(next) = next else {
             panic!("recovery state")
         };
-        assert_eq!(current_form(&next, Vec::new()).id, "recovery");
+        assert_eq!(
+            current_form(&next, Vec::new(), &FlowEnv::default()).id,
+            "recovery"
+        );
+    }
+
+    /// The reset form states the policy's minimum length; the request form has no password.
+    #[test]
+    fn reset_form_states_the_minimum_length() {
+        let env = FlowEnv {
+            policy: crate::policy::PasswordPolicy {
+                min_len: 10,
+                ..crate::policy::PasswordPolicy::default()
+            },
+            ..FlowEnv::default()
+        };
+        let (_, f) = initial(Some("tok123".into()), &env);
+        let pw = f.fields.iter().find(|x| x.name == "password").unwrap();
+        assert_eq!(pw.messages.len(), 1);
+        assert_eq!(pw.messages[0].key, "password.min_length");
+        assert_eq!(pw.messages[0].args["min"], "10");
+        let (_, f) = initial(None, &env);
+        assert!(f.fields.iter().all(|x| x.messages.is_empty()));
     }
 }
