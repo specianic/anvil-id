@@ -14,7 +14,9 @@
 use anvil_core::error::CoreError;
 use anvil_core::model::{ApplicationType, SecretInput, TenantConfigDocument};
 use anvil_core::oauth::redirect::validate_redirect_uri;
-use anvil_core::ports::{AttributeSchemaCheck, EmailTemplateCheck, SchemaIssue, TemplateIssue};
+use anvil_core::ports::{
+    AttributeSchemaCheck, EmailTemplateCheck, RenderedSample, SchemaIssue, TemplateIssue,
+};
 use anvil_core::service::config::{Validators, normalize_document, plan, validate_document};
 use anvil_core::service::webhook::{UrlRefusal, WebhookUrlCheck};
 use libfuzzer_sys::fuzz_target;
@@ -57,6 +59,21 @@ impl EmailTemplateCheck for AnyTemplate {
         _: &str,
     ) -> Result<(), TemplateIssue> {
         Ok(())
+    }
+
+    // Config validation only calls `check`; the stand-in echoes the input unrendered.
+    fn render_sample(
+        &self,
+        _: anvil_core::model::EmailKind,
+        subject: &str,
+        html: &str,
+        text: &str,
+    ) -> Result<RenderedSample, TemplateIssue> {
+        Ok(RenderedSample {
+            subject: subject.to_owned(),
+            body_html: html.to_owned(),
+            body_text: text.to_owned(),
+        })
     }
 }
 
