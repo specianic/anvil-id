@@ -648,6 +648,13 @@ async fn attributes_nav_on_every_account_page() {
             link.contains("href=\"/ui/account/attributes\""),
             "{path}: {link}"
         );
+        // The tenant has no connections: /linked has no nav entry and marks nothing current
+        // (09.3-18); every other page marks its own entry.
+        if current == "linked" {
+            assert!(!html.contains("id=\"account-nav-linked\""), "{path}");
+            assert_eq!(current_marks(&html), 0, "{path}");
+            continue;
+        }
         assert_eq!(current_marks(&html), 1, "{path}");
         let own = tag(&html, &format!("account-nav-{current}"));
         assert!(own.contains("aria-current=\"page\""), "{path}: {own}");
@@ -668,11 +675,8 @@ async fn attributes_nav_hidden_without_editable_attributes() {
     for (path, _, status) in ACCOUNT_PAGES {
         let html = page_html(&app, path, status).await;
         assert!(!html.contains("account-nav-attributes"), "{path}");
-        assert_eq!(
-            html.contains("id=\"account-nav-linked\""),
-            path.ends_with("/linked"),
-            "{path}"
-        );
+        // No connections either: Linked accounts has no nav entry, not even on /linked (09.3-18).
+        assert!(!html.contains("id=\"account-nav-linked\""), "{path}");
     }
     // Only a non-editable attribute: still on none of them.
     define(

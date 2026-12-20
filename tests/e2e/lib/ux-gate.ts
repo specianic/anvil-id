@@ -11,7 +11,9 @@
 //     (Stop.expectError: a failed sign-in, an unknown page, a missing user). Errors are collected
 //     before axe runs: axe injecting itself into a sandboxed preview frame (the branding preview)
 //     makes Chromium log a blocked-script message that is axe's, not the page's.
-//   - account pages: a way back (lib/layout.ts expectWayBack)
+//   - account pages: a way back (lib/layout.ts expectWayBack); at phone width (below 800 px, the
+//     `overflow` option) also the current account nav item visible (09.3-18, N2: lib/layout.ts
+//     expectCurrentNavItemVisible), with JavaScript on and off
 //   - console routes (/console/...): the document title is "<Page> · <Tenant> · AnvilID" or
 //     "<Page> · AnvilID", and a page deeper than one level below its tenant (or the console root)
 //     shows a breadcrumb
@@ -34,7 +36,7 @@
 
 import type { Page } from '@playwright/test';
 import { expectNoA11yViolations } from '../fixtures/axe';
-import { expectNoHorizontalOverflow, expectWayBack } from './layout';
+import { expectCurrentNavItemVisible, expectNoHorizontalOverflow, expectWayBack } from './layout';
 import type { Stop, Visit } from './ux-tour';
 
 export const CONSOLE_TITLE = /^.+ · .+ · AnvilID$|^.+ · AnvilID$/;
@@ -170,6 +172,24 @@ export async function emptyStateViolations(page: Page): Promise<string[]> {
   });
 }
 
+/** Account sections whose nav entry exists only when the tenant has something to show (09.3-18). */
+const CONDITIONAL_ACCOUNT_SECTIONS = new Set(['linked', 'attributes']);
+
+/**
+ * The phone account nav (09.3-18, N2): the current item is visible without scrolling. Linked
+ * accounts and Attributes have no nav entry when the tenant has no connections or no
+ * user-editable attributes; such a page must then mark no item current.
+ */
+async function expectAccountNav(page: Page, url: URL): Promise<void> {
+  const section = url.pathname.replace(/\/+$/, '').split('/').at(-1) ?? '';
+  if (CONDITIONAL_ACCOUNT_SECTIONS.has(section) && (await page.locator(`#account-nav-${section}`).count()) === 0) {
+    const current = await page.locator('#account-nav [aria-current="page"]').count();
+    if (current !== 0) throw new Error(`#account-nav marks ${current} item(s) current on /${section}, which has no nav entry`);
+    return;
+  }
+  await expectCurrentNavItemVisible(page);
+}
+
 /** The route pattern of a console path: the tenant slug and item ids replaced, no trailing slash. */
 export function routePattern(pathname: string): string {
   const segs = pathname.replace(/\/+$/, '').split('/');
@@ -262,6 +282,7 @@ export function gate(page: Page, opts: { width: number; overflow: boolean; axe: 
       for (const c of await emptyStateViolations(p)) failures.push(`${where}: empty: ${c}`);
     }
     if (stop.account) await check(where, () => expectWayBack(p));
+    if (stop.account && opts.overflow) await check(where, () => expectAccountNav(p, url));
     if (opts.overflow) await check(where, () => expectNoHorizontalOverflow(p, opts.width));
     if (opts.axe) await check(where, () => expectNoA11yViolations(p));
     // What axe's injection logged is not the page's (see the header).

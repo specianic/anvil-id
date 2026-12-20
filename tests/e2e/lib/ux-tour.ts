@@ -43,6 +43,25 @@ export interface Stop {
 
 export type Visit = (page: Page, stop: Stop) => Promise<void>;
 
+/** Waits before the next try of a call the admin API refused with HTTP 429 (1, 2, 4, 8 and 16 s). */
+const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
+
+/**
+ * Runs one seed call, retried with backoff only when the admin API answers HTTP 429. The seed runs
+ * after other console specs in the same server, which may have spent the admin API's rate-limit
+ * burst; the limit itself stays as configured. Any other failure is thrown at once.
+ */
+async function paced<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt >= BACKOFF_MS.length || !/\bHTTP 429\b/.test((err as Error).message)) throw err;
+      await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt]));
+    }
+  }
+}
+
 /**
  * Seeds the tour: a console admin, a populated tenant and an empty tenant. With `strict` every
  * refused API call fails the seed (naming the step); without it a refused call is logged and the
@@ -51,7 +70,7 @@ export type Visit = (page: Page, stop: Stop) => Promise<void>;
 export async function seedTour(browser: Browser, opts: { strict: boolean }): Promise<TourState> {
   async function seed<T>(label: string, fn: () => Promise<T>): Promise<T | undefined> {
     try {
-      return await fn();
+      return await paced(fn);
     } catch (err) {
       const message = (err as Error).message;
       if (opts.strict) throw new Error(`seed ${label} failed: ${message}`);
@@ -63,12 +82,12 @@ export async function seedTour(browser: Browser, opts: { strict: boolean }): Pro
   const admin = { email: randomEmail('tour-admin'), password: randomPassword() };
   const member = { email: randomEmail('tour-user'), password: randomPassword() };
   const s = await uxState(browser);
-  const tok = await token(s);
-  await createConsoleAdmin(tok, admin);
+  const tok = await paced(() => token(s));
+  await paced(() => createConsoleAdmin(tok, admin));
   const tenant = randomSlug('acme');
   const emptyTenant = randomSlug('empty');
-  await createTenant(tok, tenant);
-  await createTenant(tok, emptyTenant);
+  await paced(() => createTenant(tok, tenant));
+  await paced(() => createTenant(tok, emptyTenant));
   await seed('display name', () => adminCall(tok, 'PATCH', tenantPath(tenant), { display_name: 'Acme Corporation' }, [200, 204]));
 
   const people = [

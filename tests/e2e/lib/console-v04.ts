@@ -12,7 +12,8 @@
 //   one `save-login-settings` button (07.1-17)
 // - webhooks: `new-webhook`, `webhook-form`, `webhook-name`, `webhook-url`, `webhook-submit`,
 //   `open-webhook`, `webhook-status`, `send-webhook-test`, `toggle-webhook`, `rotate-webhook-secret`,
-//   `delete-webhook`, `delivery-log` (rows: `tr[data-event][data-status]`), `refresh-deliveries`
+//   `delivery-log` (rows: `tr[data-event][data-status]`), `refresh-deliveries`; delete is the shared
+//   Danger zone (`danger-zone`, its "Delete endpoint" button, `danger-zone-confirm-input`, 09.3-20)
 // - registration: `registration-settings-link`, `registration-form`, `registration-read-only`,
 //   `dcr-policy`, `cimd-policy`, `save-registration`, `iat-form`, `iat-description`, `iat-uses`,
 //   `create-iat`; clients list: `client-source-{client_id}` (only on clients not created by an admin)
