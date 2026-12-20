@@ -1,6 +1,6 @@
 // Custom attribute definitions (AUTH-14): a type picker (Text, Email, URL, Date, Number, Whole
-// number, Yes/No, Choice; lib/attribute-schema.ts) that generates the JSON Schema with a live
-// preview, the raw schema under "Edit as JSON Schema" (raw edits the picker cannot express switch it
+// number, Yes/No, Choice; lib/attribute-schema.ts) and a Label (the schema's `title`, the field label
+// on the account page) that generate the JSON Schema with a live preview, the raw schema under "Edit as JSON Schema" (raw edits the picker cannot express switch it
 // to "Custom (JSON Schema)"), plus the per-user value editor of the user page. The simple shapes
 // mirror the account page's (05-19): string enum -> select, string (email/uri/date formats) -> text
 // input, boolean, integer/number. Anything else is edited as JSON. The API validates.
@@ -206,6 +206,19 @@ function pickerFrom(text: string): { type: PickerType; drafts: Drafts } {
   return found ? { type: found.type, drafts: draftsFrom(found.opts) } : { type: "custom", drafts: EMPTY_DRAFTS };
 }
 
+/** The label of a schema text: its string `title`, else empty. */
+function labelFrom(text: string): string {
+  const parsed = parseSchema(text);
+  return isObject(parsed.value) && typeof parsed.value.title === "string" ? parsed.value.title : "";
+}
+
+/** A raw schema with its `title` set to the label (removed when the label is empty). */
+function withTitle(schema: Record<string, unknown>, label: string): Record<string, unknown> {
+  const { title: _old, ...rest } = schema;
+  const title = label.trim();
+  return title ? { ...(typeof rest.type === "string" ? { type: rest.type } : {}), title, ...rest } : rest;
+}
+
 type DraftIssues = Partial<Record<keyof Drafts, string>>;
 
 /** Drafts -> options, with the input errors of the fields that apply to the type. */
@@ -283,6 +296,8 @@ export function AttributeForm({ mode, initial, submitLabel, pending, error, onSu
   // The picker: derived from the schema text on load and after raw edits; picker edits regenerate it.
   const [picker, setPicker] = useState(() => pickerFrom(initial.schema));
   const [rawOpen, setRawOpen] = useState(() => pickerFrom(initial.schema).type === "custom");
+  // The Label input as typed; the schema's `title` is the trimmed label.
+  const [label, setLabel] = useState(() => labelFrom(initial.schema));
   const draftIssues = picker.type === "custom" ? {} : optionsFrom(picker.type, picker.drafts).issues;
 
   const pick = (type: PickerType, drafts: Drafts) => {
@@ -292,11 +307,21 @@ export function AttributeForm({ mode, initial, submitLabel, pending, error, onSu
       setRawOpen(true);
       return;
     }
-    set("schema", schemaText(schemaFor(type, optionsFrom(type, drafts).opts)));
+    set("schema", schemaText(schemaFor(type, optionsFrom(type, drafts).opts, label)));
+  };
+  const changeLabel = (text: string) => {
+    setLabel(text);
+    if (picker.type !== "custom") {
+      set("schema", schemaText(schemaFor(picker.type, optionsFrom(picker.type, picker.drafts).opts, text)));
+    } else if (isObject(parsed.value)) {
+      set("schema", schemaText(withTitle(parsed.value, text)));
+    }
   };
   const setDraft = (key: keyof Drafts, value: string) => pick(picker.type, { ...picker.drafts, [key]: value });
   const editRaw = (text: string) => {
     set("schema", text);
+    const title = labelFrom(text);
+    setLabel((current) => (current.trim() === title ? current : title));
     const next = pickerFrom(text);
     // A raw edit that still means what the typed drafts generate keeps them (e.g. "10" vs "1e1").
     setPicker((current) => {
@@ -366,6 +391,20 @@ export function AttributeForm({ mode, initial, submitLabel, pending, error, onSu
           errors={errorsFor("name")}
           autoComplete="off"
           data-testid="attribute-name"
+        />
+        <TextField
+          label="Label"
+          optional
+          value={label}
+          onChange={(e) => changeLabel(e.target.value)}
+          disabled={!isObject(parsed.value)}
+          hint={
+            isObject(parsed.value)
+              ? "Shown to users on their account page; defaults to the attribute name. Stored as the schema's title."
+              : "Fix the JSON Schema below to change the label."
+          }
+          autoComplete="off"
+          data-testid="attribute-label"
         />
         <fieldset className="space-y-3 rounded-md border p-4" data-testid="attribute-type">
           <legend className="px-1 text-sm font-medium">Type</legend>

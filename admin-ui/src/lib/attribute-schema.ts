@@ -13,9 +13,14 @@
 // | boolean       | boolean                                         |
 // | choice        | string + enum (the choices)                     |
 //
-// `typeOf` is the inverse: it maps a schema back to a type only when `schemaFor` regenerates that
-// exact schema, so switching between the picker and "Edit as JSON Schema" never drops a keyword.
-// Anything else (patterns, titles, nested types, ...) is null: "Custom (JSON Schema)".
+// Every type may carry a `title`: the attribute's label. The account page shows it as the field
+// label (account_attributes.rs), so it is the "Label" field of the picker, not a custom keyword.
+// `schemaFor(type, opts, label)` adds `title` when the label is not empty.
+//
+// `typeOf` is the inverse: it takes a non-empty string `title` as the label, then maps the rest of
+// the schema back to a type only when `schemaFor` regenerates that exact schema, so switching
+// between the picker and "Edit as JSON Schema" never drops a keyword. Anything else (patterns,
+// descriptions, nested types, a non-string title, ...) is null: "Custom (JSON Schema)".
 
 export type AttributeType = "text" | "email" | "url" | "date" | "number" | "integer" | "boolean" | "choice";
 
@@ -52,8 +57,17 @@ function defined<T>(value: T | undefined): value is T {
   return value !== undefined;
 }
 
-/** The JSON Schema of a picked type. Options that do not apply to the type are ignored. */
-export function schemaFor(type: AttributeType, opts: TypeOptions): Record<string, unknown> {
+/**
+ * The JSON Schema of a picked type, with `title` set to the label when the label is not empty
+ * (surrounding whitespace trimmed). Options that do not apply to the type are ignored.
+ */
+export function schemaFor(type: AttributeType, opts: TypeOptions, label?: string): Record<string, unknown> {
+  const title = label?.trim();
+  const schema = typeSchema(type, opts);
+  return title ? { type: schema.type, title, ...schema } : schema;
+}
+
+function typeSchema(type: AttributeType, opts: TypeOptions): Record<string, unknown> {
   switch (type) {
     case "boolean":
       return { type: "boolean" };
@@ -146,9 +160,15 @@ function candidate(schema: Record<string, unknown>): { type: AttributeType; opts
  * The picker type of a schema, or null when the picker cannot express it exactly (then it is
  * edited only under "Edit as JSON Schema").
  */
-export function typeOf(schema: unknown): { type: AttributeType; opts: TypeOptions } | null {
+export function typeOf(schema: unknown): { type: AttributeType; opts: TypeOptions; label: string } | null {
   if (!isObject(schema)) return null;
-  const found = candidate(schema);
+  // A non-empty string title is the label; anything else under `title` stays in the comparison
+  // (and makes the schema Custom), so it is never dropped.
+  const { title, ...rest } = schema;
+  const labelled = typeof title === "string" && title.trim() !== "" && title === title.trim();
+  const body = labelled ? rest : schema;
+  const found = candidate(body);
   if (!found) return null;
-  return sameJson(schemaFor(found.type, found.opts), schema) ? found : null;
+  if (!sameJson(typeSchema(found.type, found.opts), body)) return null;
+  return { ...found, label: labelled ? title : "" };
 }

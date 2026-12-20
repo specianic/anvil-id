@@ -204,7 +204,7 @@ function TemplateEditor({ kind, template }: { kind: EmailKind; template: EmailTe
               onFocus={() => setActiveField("body_html")}
               onChange={(e) => setBodyHtml(e.target.value)}
               errors={errors.body_html}
-              hint="minijinja syntax; values are HTML-escaped."
+              hint="Use {{ name }} to insert a value; values are HTML-escaped. The template syntax is MiniJinja (Jinja2)."
             />
             <TextareaField
               ref={fieldRefs.body_text}

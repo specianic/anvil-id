@@ -72,7 +72,8 @@ test('console email: delivery status, template preview, variables, 422 and a tes
   });
 
   await test.step('a template page previews the sample values and inserts variables', async () => {
-    await page.locator('tr[data-kind="invitation"]').getByRole('link', { name: 'Invitation' }).click();
+    // exact: the row also has its chevron link "Open Invitation" (plan 19's row chevrons).
+    await page.locator('tr[data-kind="invitation"]').getByRole('link', { name: 'Invitation', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Invitation' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Email' })).toBeVisible();
     // The template is the default: nothing to reset.
@@ -84,6 +85,54 @@ test('console email: delivery status, template preview, variables, 422 and a tes
     const html = page.frameLocator('[data-testid="email-preview-html"]');
     await expect(html.locator('body')).toContainText('Example Organisation');
     await expectNoA11yViolations(page);
+
+    // N6 (2026-12-20 re-review): the HTML version is rendered at the email width (600 px) and scaled
+    // to fit its column. At 1440 and 390 px it lies within main, is filled with the sample values and
+    // is not cut by its container.
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const frame = page.getByTestId('email-preview-html');
+      await frame.scrollIntoViewIfNeeded();
+      await expect(frame).toBeVisible();
+      await expect(html.locator('body')).toContainText('Example Organisation');
+      await expect(html.locator('body')).toContainText('user@example.com');
+      const fit = await page.evaluate(() => {
+        const iframe = document.querySelector<HTMLIFrameElement>('[data-testid="email-preview-html"]');
+        const main = document.querySelector('main');
+        const box = iframe?.parentElement;
+        if (!iframe || !main || !box) return null;
+        const f = iframe.getBoundingClientRect();
+        const m = main.getBoundingClientRect();
+        const b = box.getBoundingClientRect();
+        return {
+          frame: { left: f.left, right: f.right, top: f.top, bottom: f.bottom, width: f.width, height: f.height },
+          main: { left: m.left, right: m.right },
+          box: { top: b.top, bottom: b.bottom, width: b.width },
+          docWidth: iframe.contentDocument?.documentElement.scrollWidth ?? null,
+          frameClientWidth: iframe.clientWidth,
+        };
+      });
+      expect(fit, 'preview frame measured').not.toBeNull();
+      if (!fit) continue;
+      expect(fit.frame.width, `preview has a width at ${viewport.width} px`).toBeGreaterThan(100);
+      expect(fit.frame.height, `preview has a height at ${viewport.width} px`).toBeGreaterThan(100);
+      expect(fit.frame.left, `preview starts inside main at ${viewport.width} px`).toBeGreaterThanOrEqual(fit.main.left - 0.5);
+      expect(fit.frame.right, `preview ends inside main at ${viewport.width} px`).toBeLessThanOrEqual(fit.main.right + 0.5);
+      // Not cut: the (scaled) frame is no taller than its container.
+      expect(fit.frame.bottom, `preview not cut at ${viewport.width} px`).toBeLessThanOrEqual(fit.box.bottom + 0.5);
+      // Not cut sideways: the email (a 560 px table in the default templates) fits the frame's
+      // layout width, so nothing of it is hidden behind a horizontal scroll.
+      const inner = await html.locator('html').evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+      expect(inner.scrollWidth, `email content fits the preview width at ${viewport.width} px`).toBeLessThanOrEqual(
+        inner.clientWidth,
+      );
+      // Scaled, not shrunk: the frame keeps the email layout width and is scaled to the column.
+      expect(fit.frame.width, `preview scaled to the column at ${viewport.width} px`).toBeLessThanOrEqual(fit.box.width + 0.5);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
 
     // A chip inserts its variable at the cursor of the field last focused.
     const text = page.getByLabel('Text body');

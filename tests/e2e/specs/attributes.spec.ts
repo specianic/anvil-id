@@ -10,7 +10,10 @@
 // picker (no JSON written); the server accepts the generated schemas and the account page renders
 // a select and a checkbox for them. A schema written under "Edit as JSON Schema" that the picker
 // cannot express (a pattern) switches the picker to "Custom (JSON Schema)" and is saved as written.
-// Console test ids: `attribute-type-select`, `attribute-choices`, `attribute-schema-preview`,
+// N7 (2026-12-20 re-review): a schema's string `title` is the attribute's Label (the account page's
+// field label), not a custom keyword: a titled enum opens as Choice with its Label, and saving
+// through the picker keeps the title. Other unknown keywords still make the schema Custom.
+// Console test ids: `attribute-label`, `attribute-type-select`, `attribute-choices`, `attribute-schema-preview`,
 // `attribute-schema-editor` (the <details>), `attribute-schema`, `attribute-submit`.
 //
 // Selectors (themes/default/templates/account_attributes.html): form attributes-form, inputs
@@ -290,6 +293,53 @@ test.describe('console attribute type picker', () => {
         await context.close();
       }
     });
+  });
+
+  test('a titled Choice attribute opens as Choice with its Label, and the Label is saved as the title', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const tenant = await setUpConsoleTenant(browser, page, 'cattr-title');
+    consoleTenants.push(tenant);
+    const { token, slug } = tenant;
+    // The same definition the UX tour seeds (lib/ux-tour.ts).
+    await adminCall(token, 'PUT', tenantPath(slug, '/attributes/department'), {
+      schema: { type: 'string', title: 'Department', enum: ['Engineering', 'Sales', 'Support'] },
+      required: false,
+      user_editable: true,
+      claim: null,
+      position: 0,
+    });
+
+    await openTenantPage(page, slug, 'attributes/department');
+    await expect(page.getByRole('heading', { level: 1, name: 'department' })).toBeVisible();
+    await expect(page.getByTestId('attribute-type-select')).toHaveValue('choice');
+    await expect(page.getByTestId('attribute-type-select').locator('option:checked')).toHaveText('Choice');
+    await expect(page.getByTestId('attribute-label')).toHaveValue('Department');
+    await expect(page.getByTestId('attribute-choices')).toHaveValue('Engineering\nSales\nSupport');
+    // The raw editor is closed (not Custom) and its schema keeps the title.
+    await expect(page.getByTestId('attribute-schema-editor')).not.toHaveAttribute('open', '');
+    await expect(page.getByTestId('attribute-schema-preview')).toContainText('"title": "Department"');
+    await expectNoA11yViolations(page);
+
+    await page.getByTestId('attribute-label').fill('Team department');
+    await expect(page.getByTestId('attribute-schema-preview')).toContainText('"title": "Team department"');
+    await page.getByTestId('attribute-submit').click();
+    await expect(page.getByText('Attribute saved.')).toBeVisible();
+    const saved = await adminCall<{ schema: unknown }>(token, 'GET', tenantPath(slug, '/attributes/department'));
+    expect(saved.schema).toEqual({ type: 'string', title: 'Team department', enum: ['Engineering', 'Sales', 'Support'] });
+
+    // An empty Label removes the title.
+    await page.getByTestId('attribute-label').fill('');
+    await expect(page.getByTestId('attribute-schema-preview')).not.toContainText('"title"');
+
+    // A title next to another keyword the picker cannot express is still Custom, and the title is kept.
+    await page.getByTestId('attribute-schema-editor').locator('summary').click();
+    const raw = { type: 'string', title: 'Department', pattern: '^[A-Z]' };
+    await page.getByTestId('attribute-schema').fill(JSON.stringify(raw));
+    await expect(page.getByTestId('attribute-type-select')).toHaveValue('custom');
+    await expect(page.getByTestId('attribute-label')).toHaveValue('Department');
   });
 
   test('a raw JSON Schema the picker cannot express is saved as written', async ({ page, browser }) => {
