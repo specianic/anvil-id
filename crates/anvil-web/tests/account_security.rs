@@ -1631,3 +1631,102 @@ async fn admin_list_and_remove_audit_with_an_admin_actor() {
     assert_eq!(events[0].target, Some(pk.id.to_string()));
     assert!(password != pk.id);
 }
+
+/// The section of `html` from the element with `id` to the end of its `</div>` (method rows).
+fn method_row<'a>(html: &'a str, id: &str) -> &'a str {
+    let start = html
+        .find(&format!("<div class=\"anvil-method-row\" id=\"{id}\">"))
+        .unwrap_or_else(|| panic!("method row {id}: {html}"));
+    let end = html[start..].find("</div>").expect("row end") + start;
+    &html[start..end]
+}
+
+/// 09.3: the page is a list of method rows (title, description, status, action) under a 2-step
+/// verification status line; passkeys are explained in one sentence; the passkey name field
+/// belongs to the JavaScript-only Add form and is hidden with it (no orphan field without JS).
+#[tokio::test]
+async fn security_page_shows_method_rows_and_the_two_step_status() {
+    let app = signed_in().await;
+    let html = open_page(&app).await;
+    assert!(
+        html.contains("<p class=\"anvil-status-line\" id=\"two-step-status\" data-state=\"off\">2-step verification: <span class=\"anvil-status-off\">Off</span></p>"),
+        "{html}"
+    );
+    let passkeys = method_row(&html, "method-passkeys");
+    assert!(
+        passkeys.contains("<h2 id=\"passkeys-heading\">Passkeys</h2>"),
+        "{passkeys}"
+    );
+    assert!(passkeys.contains("id=\"passkeys-intro\""), "{passkeys}");
+    assert!(passkeys.contains("instead of a password"), "{passkeys}");
+    assert!(passkeys.contains("anvil-status-off"), "{passkeys}");
+    let totp = method_row(&html, "method-totp");
+    assert!(totp.contains("id=\"totp-status\""), "{totp}");
+    assert!(
+        totp.contains("<span class=\"anvil-status-off\">Not set up</span>"),
+        "{totp}"
+    );
+    assert!(totp.contains("<form id=\"totp-begin\""), "{totp}");
+    assert!(
+        !html.contains("id=\"method-recovery-codes\""),
+        "no codes without TOTP"
+    );
+    // The name field sits in the Add form, marked for the CSS that hides it with its button.
+    let form = &html[html.find("<form id=\"passkey-register\"").expect("form")..];
+    let form = &form[..form.find("</form>").expect("form end")];
+    assert!(
+        form.contains("<div class=\"anvil-field anvil-passkey-name\">"),
+        "{form}"
+    );
+    assert!(form.contains("data-webauthn-trigger hidden"), "{form}");
+    let css = app.get("/assets/anvil.css").await.text();
+    assert!(
+        css.contains(
+            "form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-name"
+        ),
+        "the name field is hidden while the Add button is"
+    );
+
+    // With a passkey and the authenticator app: on, each row with its status and action.
+    let tenant = default_tenant(&app);
+    let user = user_id(&app, EMAIL).await;
+    app.storage()
+        .users()
+        .create_passkey(tenant.id, user, &fake_passkey(b"rows-cred", "Phone"))
+        .await
+        .expect("store passkey");
+    enrol_totp(&app).await;
+    let html = open_page(&app).await;
+    assert!(
+        html.contains("id=\"two-step-status\" data-state=\"on\">2-step verification: <span class=\"anvil-status-ok\">On</span>"),
+        "{html}"
+    );
+    let passkeys = method_row(&html, "method-passkeys");
+    assert!(
+        passkeys.contains("<span class=\"anvil-status-ok\">1 passkey</span>"),
+        "{passkeys}"
+    );
+    let totp = method_row(&html, "method-totp");
+    assert!(
+        totp.contains("<span class=\"anvil-status-ok\">On</span>"),
+        "{totp}"
+    );
+    assert!(totp.contains("class=\"anvil-button-danger\""), "{totp}");
+    let codes = method_row(&html, "method-recovery-codes");
+    assert!(
+        codes.contains("<h3 id=\"recovery-codes-heading\">Recovery codes</h3>"),
+        "{codes}"
+    );
+    assert!(
+        codes.contains("<strong id=\"recovery-codes-count\">10</strong>"),
+        "{codes}"
+    );
+    assert!(
+        codes.contains("<form id=\"recovery-codes-regenerate\""),
+        "{codes}"
+    );
+    assert!(
+        !html.contains("id=\"passkey-added-name\""),
+        "only right after adding"
+    );
+}

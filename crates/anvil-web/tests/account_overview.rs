@@ -233,3 +233,122 @@ async fn signed_in_page_links_the_overview() {
         Some("https://op.test/ui/account/")
     );
 }
+
+/// Every account page (one per account route).
+const ACCOUNT_PAGES: [&str; 9] = [
+    "/ui/account/",
+    "/ui/account/profile",
+    "/ui/account/email",
+    "/ui/account/password",
+    "/ui/account/security",
+    "/ui/account/sessions",
+    "/ui/account/apps",
+    "/ui/account/linked",
+    "/ui/account/attributes",
+];
+
+/// UI-13: in the system tenant (the installation's administrators) every account page header
+/// leads back to the console; an application tenant's account pages never show it, and their way
+/// back is the overview entry first in the navigation.
+#[tokio::test]
+async fn system_tenant_account_pages_lead_back_to_the_console() {
+    let app = app().await;
+    signed_in_tenant(&app, anvil_core::model::SYSTEM_TENANT_SLUG).await;
+    for page in ACCOUNT_PAGES {
+        let path = format!("/t/system{page}");
+        let resp = app.get(&path).await;
+        assert_eq!(resp.status, 200, "{path}: {}", resp.text());
+        let html = resp.html();
+        assert_eq!(
+            href(&html, "link-console").as_deref(),
+            Some("https://op.test/console/"),
+            "{path}"
+        );
+        assert!(html.contains(">Back to console</a>"), "{path}");
+        // Inside the header, after the identity.
+        let header = html.find("id=\"account-header\"").expect("header");
+        let nav = html.find("id=\"account-nav\"").expect("nav");
+        let console = html.find("id=\"link-console\"").expect("console");
+        assert!(header < console && console < nav, "{path}");
+    }
+
+    signed_in_tenant(&app, "acme").await;
+    for page in ACCOUNT_PAGES {
+        let path = format!("/t/acme{page}");
+        let resp = app.get(&path).await;
+        assert_eq!(resp.status, 200, "{path}: {}", resp.text());
+        let html = resp.html();
+        assert!(!html.contains("id=\"link-console\""), "{path}: {html}");
+        assert!(!html.contains("/console/"), "{path}");
+        assert_eq!(
+            href(&html, "account-nav-overview").as_deref(),
+            Some("/t/acme/ui/account/"),
+            "{path}: the way back"
+        );
+    }
+}
+
+/// Linked accounts is offered only when the tenant has an upstream connection (it is still
+/// reachable, and marked, when opened directly).
+#[tokio::test]
+async fn linked_accounts_entry_only_with_upstream_connections() {
+    use anvil_core::model::{ConnectionConfig, ConnectionId, NewConnection, OidcConfig};
+
+    let app = app().await;
+    signed_in_at(&app, "").await;
+    for page in ACCOUNT_PAGES {
+        let html = app.get(page).await.html();
+        if page == "/ui/account/linked" {
+            assert!(
+                tag(&html, "account-nav-linked").contains("aria-current=\"page\""),
+                "{page}"
+            );
+        } else {
+            assert!(
+                !html.contains("id=\"account-nav-linked\""),
+                "{page}: {html}"
+            );
+        }
+    }
+    let html = app.get("/ui/account/").await.html();
+    assert!(!html.contains("id=\"overview-link-linked\""), "{html}");
+
+    let tenant = ui_helpers::default_tenant(&app);
+    app.storage()
+        .connections()
+        .create(
+            tenant.id,
+            &NewConnection {
+                id: ConnectionId::new_v7(),
+                org_id: None,
+                slug: "corp".into(),
+                display_name: "Corporate".into(),
+                enabled: true,
+                config: ConnectionConfig::Oidc(OidcConfig {
+                    issuer: "https://idp.example.test".into(),
+                    client_id: "anvil".into(),
+                    scopes: vec!["openid".into()],
+                    use_pkce: true,
+                    fetch_userinfo: false,
+                }),
+                secret_enc: None,
+                trust_email_verified: false,
+                created_at: app.clock().now(),
+            },
+        )
+        .await
+        .expect("connection");
+    for page in ACCOUNT_PAGES {
+        let html = app.get(page).await.html();
+        assert_eq!(
+            href(&html, "account-nav-linked").as_deref(),
+            Some("/ui/account/linked"),
+            "{page}"
+        );
+    }
+    let html = app.get("/ui/account/").await.html();
+    assert_eq!(
+        href(&html, "overview-link-linked").as_deref(),
+        Some("/ui/account/linked")
+    );
+}

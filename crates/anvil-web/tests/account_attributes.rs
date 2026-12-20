@@ -258,7 +258,7 @@ async fn nav_entry_only_with_user_editable_attributes() {
     assert!(link.contains("aria-current=\"page\""), "{link}");
     // The other seven entries are unchanged.
     for id in [
-        "profile", "email", "password", "security", "sessions", "apps", "linked",
+        "overview", "profile", "email", "password", "security", "sessions", "apps",
     ] {
         assert!(html.contains(&format!("id=\"account-nav-{id}\"")), "{id}");
     }
@@ -668,7 +668,11 @@ async fn attributes_nav_hidden_without_editable_attributes() {
     for (path, _, status) in ACCOUNT_PAGES {
         let html = page_html(&app, path, status).await;
         assert!(!html.contains("account-nav-attributes"), "{path}");
-        assert!(html.contains("id=\"account-nav-linked\""), "{path}");
+        assert_eq!(
+            html.contains("id=\"account-nav-linked\""),
+            path.ends_with("/linked"),
+            "{path}"
+        );
     }
     // Only a non-editable attribute: still on none of them.
     define(

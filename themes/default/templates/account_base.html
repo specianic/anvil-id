@@ -10,8 +10,12 @@
                     AccountHeader): email (#account-identity), sign_out_url (the end-session
                     endpoint the #form-sign-out POST goes to; it asks for the CSRF-protected
                     confirmation), back_to_app ({href, name} of a static client only:
-                    #link-back-to-app) and nav_query ("?client_id=…" carried by the account
-                    navigation links, or "")
+                    #link-back-to-app), nav_query ("?client_id=…" carried by the account
+                    navigation links, or ""), console (the installation console URL, system
+                    tenant only: #link-console "Back to console") and linked_nav (the tenant
+                    has upstream connections: shows #account-nav-linked)
+    Way back (1.3): #link-back-to-app when set, #link-console in the system tenant, and always
+    the Overview entry (#account-nav-overview) first in the navigation.
     Child templates fill {% block account %}.
     Layout (1.3): fills base.html's body_attrs (class anvil-layout-account) and frame blocks with
     a header bar (tenant, signed-in user, Sign out), the grouped navigation and the content
@@ -41,6 +45,9 @@
 <p>{{ t("nav.signed_in_as") }} <strong id="account-identity">{{ header.email }}</strong></p>
 {% if header.back_to_app -%}
 <a id="link-back-to-app" href="{{ header.back_to_app.href }}">{{ t("errors_friendly.back_to_app", app=header.back_to_app.name) }}</a>
+{% endif -%}
+{% if header.console -%}
+<a id="link-console" href="{{ header.console }}">{{ t("account_header.console") }}</a>
 {% endif -%}
 <form id="form-sign-out" method="post" action="{{ header.sign_out_url }}">
 <button type="submit" id="sign-out-submit" class="anvil-button-secondary">{{ t("nav.sign_out") }}</button>
@@ -74,8 +81,8 @@
 <p class="anvil-account-nav-heading" id="account-nav-heading-apps">{{ t("account_layout.group_apps") }}</p>
 <ul aria-labelledby="account-nav-heading-apps">
 <li><a id="account-nav-apps" href="{{ base }}/ui/account/apps{{ q }}"{% if current == "apps" %} aria-current="page"{% endif %}>{{ t("account_nav.apps") }}</a></li>
-<li><a id="account-nav-linked" href="{{ base }}/ui/account/linked{{ q }}"{% if current == "linked" %} aria-current="page"{% endif %}>{{ t("account_nav.linked") }}</a></li>
-{% if account_attributes_nav | default(false) %}<li><a id="account-nav-attributes" href="{{ base }}/ui/account/attributes{{ q }}"{% if current == "attributes" %} aria-current="page"{% endif %}>{{ t("account_nav.attributes") }}</a></li>{% endif %}
+{% if (header and header.linked_nav) or current == "linked" %}<li><a id="account-nav-linked" href="{{ base }}/ui/account/linked{{ q }}"{% if current == "linked" %} aria-current="page"{% endif %}>{{ t("account_nav.linked") }}</a></li>
+{% endif %}{% if account_attributes_nav | default(false) %}<li><a id="account-nav-attributes" href="{{ base }}/ui/account/attributes{{ q }}"{% if current == "attributes" %} aria-current="page"{% endif %}>{{ t("account_nav.attributes") }}</a></li>{% endif %}
 </ul>
 </div>
 </nav>

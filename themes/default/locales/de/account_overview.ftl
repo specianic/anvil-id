@@ -36,3 +36,14 @@ account_overview-sessions_count = { $count ->
     }
 account_overview-manage_sessions = Sehen, wo Sie angemeldet sind
 account_overview-sections_heading = Alle Einstellungen
+
+## Security page (account_security.html): status line, method rows
+security-two_step_label = Bestätigung in zwei Schritten:
+security-status_on = An
+security-status_not_set_up = Nicht eingerichtet
+security-passkeys_intro = Mit einem Passkey melden Sie sich per Fingerabdruck, Gesicht oder Displaysperre statt mit einem Passwort an, und er funktioniert nur auf dieser Website.
+security-passkey_added_name = Hinzugefügt:
+security-passkey_new = Neu
+security-totp_intro = Eine Authenticator-App auf Ihrem Telefon liefert Ihnen bei der Anmeldung einen Einmalcode.
+security-recovery_codes_heading = Wiederherstellungscodes
+security-recovery_codes_intro = Jeder Code meldet Sie einmal an, falls Sie Ihre Authenticator-App verlieren. Bewahren Sie sie sicher auf.

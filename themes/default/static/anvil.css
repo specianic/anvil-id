@@ -1295,6 +1295,40 @@ main.anvil-account-main {
   margin: 0;
 }
 
+/* The overview card's link sits at the bottom of the card; the email may be long. */
+.anvil-overview-card > p:last-child {
+  margin-top: auto;
+}
+
+.anvil-overview-card bdi {
+  overflow-wrap: anywhere;
+}
+
+/* Overview: the list of every account section. */
+.anvil-links-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--anvil-space-2) var(--anvil-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Security page: the 2-step verification status line above the method rows. */
+.anvil-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--anvil-space-2);
+  font-weight: 600;
+}
+
+/* The passkey name field shows only once webauthn.js revealed the Add button: without
+   JavaScript (or WebAuthn) there is no field without its button. */
+form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-name {
+  display: none;
+}
+
 /* Brand: initials when the tenant has no logo. */
 .anvil-monogram {
   display: inline-flex;

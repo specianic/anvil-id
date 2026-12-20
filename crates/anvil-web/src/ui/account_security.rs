@@ -165,7 +165,10 @@ pub(crate) struct HeaderApp {
 }
 
 /// The header of every account page (U-H4): who is signed in, the sign-out form and, when the
-/// page was opened for a static client with a stored home, "Back to &lt;app&gt;".
+/// page was opened for a static client with a stored home, "Back to &lt;app&gt;"; in the system
+/// tenant also "Back to console" (09.3). The way back of every account page is therefore
+/// back-to-app when it resolves, else the console (system tenant), else the overview entry of the
+/// account navigation.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct AccountHeader {
     /// The signed-in user's email (`#account-identity`).
@@ -179,6 +182,11 @@ pub(crate) struct AccountHeader {
     /// `?client_id=…` for the links between account pages: set only when the client resolved
     /// to a home, so an unknown or third-party value is never echoed.
     nav_query: String,
+    /// Installation console URL (`#link-console`), system tenant only, from
+    /// [`NavContext::console`] (handlers never format it).
+    console: Option<String>,
+    /// Whether the tenant has upstream connections (shows `#account-nav-linked`).
+    linked_nav: bool,
 }
 
 impl AccountHeader {
@@ -201,7 +209,8 @@ impl AccountHeader {
 
 /// Builds the [`AccountHeader`] of `session`'s user. `client_id` is looked up through
 /// [`NavContext::for_client`] (static clients only); an unknown client is no link, never an
-/// error. A storage failure loading the user is the tenant's error page.
+/// error. A storage failure loading the user or the tenant's connections is the tenant's error
+/// page.
 pub(crate) async fn account_header(
     state: &AppState,
     tenant: &ResolvedTenant,
@@ -239,11 +248,19 @@ pub(crate) async fn account_header(
         },
         None => (None, String::new()),
     };
+    let linked_nav = !state
+        .admin_connections()
+        .list(tenant.tenant.id)
+        .await
+        .map_err(|e| Box::new(core_error_page_in(state, Some(tenant), loc, &e)))?
+        .is_empty();
     Ok(AccountHeader {
         email,
         sign_out_url: NavContext::none().url(tenant, loc, UiPage::SignOut),
         back_to_app,
         nav_query,
+        console: NavContext::console(state, tenant),
+        linked_nav,
     })
 }
 
@@ -314,6 +331,8 @@ struct CredentialRow {
     last_used: Option<String>,
     last_used_iso: Option<String>,
     delete_url: String,
+    /// The passkey this answer just registered.
+    added: bool,
 }
 
 fn row(tenant: &ResolvedTenant, flow: FlowId, c: &CredentialSummary) -> CredentialRow {
@@ -331,6 +350,7 @@ fn row(tenant: &ResolvedTenant, flow: FlowId, c: &CredentialSummary) -> Credenti
             &format!("/ui/account/security/credentials/{}/delete", c.id),
             flow,
         ),
+        added: false,
     }
 }
 
@@ -383,6 +403,38 @@ async fn render_overview(
     status: StatusCode,
     jar: CookieJar,
 ) -> Response {
+    let binding = Binding { flow, csrf };
+    render_overview_with(
+        state, tenant, loc, session, header, binding, messages, status, jar, None,
+    )
+    .await
+}
+
+/// The flow binding a page is rendered with.
+#[derive(Clone, Copy)]
+struct Binding<'a> {
+    flow: FlowId,
+    csrf: &'a str,
+}
+
+/// [`render_overview`], naming the passkey `added` was just registered (its stored label).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "page renderer threads the request's binding"
+)]
+async fn render_overview_with(
+    state: &AppState,
+    tenant: &ResolvedTenant,
+    loc: &Locale,
+    session: &BrowserSession,
+    header: &AccountHeader,
+    binding: Binding<'_>,
+    messages: Vec<PageMessage>,
+    status: StatusCode,
+    jar: CookieJar,
+    added: Option<CredentialId>,
+) -> Response {
+    let Binding { flow, csrf } = binding;
     let overview = match state
         .ui_account_service()
         .overview(tenant.tenant.id, session)
@@ -394,8 +446,12 @@ async fn render_overview(
     let passkeys: Vec<CredentialRow> = overview
         .passkeys
         .iter()
-        .map(|c| row(tenant, flow, c))
+        .map(|c| CredentialRow {
+            added: Some(c.id) == added,
+            ..row(tenant, flow, c)
+        })
         .collect();
+    let added_passkey = passkeys.iter().find(|p| p.added).map(|p| p.label.clone());
     let totp = overview.totp.as_ref().map(|c| row(tenant, flow, c));
     let attributes_nav = match attributes_nav_or_page(state, tenant, loc).await {
         Ok(f) => f,
@@ -419,6 +475,7 @@ async fn render_overview(
         passkey_options_url => flow_url(tenant, "/ui/account/security/passkey/options", flow),
         totp_url => flow_url(tenant, "/ui/account/security/totp", flow),
         recovery_codes_url => flow_url(tenant, "/ui/account/security/recovery-codes", flow),
+        added_passkey => added_passkey,
     };
     render(
         state,
@@ -767,18 +824,21 @@ async fn passkey_finish(
         )
         .await;
     match result {
-        Ok(_) => {
-            render_overview(
+        Ok(id) => {
+            render_overview_with(
                 &state,
                 &tenant,
                 &sub.locale,
                 &sub.session,
                 &sub.header,
-                sub.flow_id,
-                &sub.csrf,
+                Binding {
+                    flow: sub.flow_id,
+                    csrf: &sub.csrf,
+                },
                 vec![PageMessage::info("account.passkey_registered")],
                 StatusCode::OK,
                 CookieJar::new(),
+                Some(id),
             )
             .await
         }

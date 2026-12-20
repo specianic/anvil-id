@@ -102,12 +102,25 @@ mod tests {
         assert_eq!(html.matches("aria-current").count(), 1, "{html}");
         assert!(html.contains(r#"href="/t/acme/ui/account/security""#));
         assert!(html.contains(r#"href="/t/acme/ui/account/apps""#));
+        assert!(html.contains(r#"id="account-nav-overview" href="/t/acme/ui/account/""#));
+        // No header, so no upstream connections known: Linked accounts is not offered.
+        assert!(!html.contains("account-nav-linked"), "{html}");
         // 1.3 layout: opt-in body class, grouped navigation, heading inside the content column.
-        assert!(html.contains(r#"<body class="anvil-layout-account">"#), "{html}");
-        assert_eq!(html.matches(r#"class="anvil-account-nav-group""#).count(), 3);
+        assert!(
+            html.contains(r#"<body class="anvil-layout-account">"#),
+            "{html}"
+        );
+        assert_eq!(
+            html.matches(r#"class="anvil-account-nav-group""#).count(),
+            3
+        );
         let nav = html.find(r#"id="account-nav""#).expect("nav");
-        let main = html.find(r#"<main id="main" class="anvil-account-main""#).expect("main");
-        let h1 = html.find(r#"<h1 id="page-heading">Sessions</h1>"#).expect("h1");
+        let main = html
+            .find(r#"<main id="main" class="anvil-account-main""#)
+            .expect("main");
+        let h1 = html
+            .find(r#"<h1 id="page-heading">Sessions</h1>"#)
+            .expect("h1");
         let content = html.find(r#"id="account-content""#).expect("content");
         assert!(nav < main && main < h1 && h1 < content, "{html}");
         assert_eq!(html.matches("<main").count(), 1, "{html}");
@@ -119,6 +132,8 @@ mod tests {
             sign_out_url => "/t/acme/logout",
             back_to_app => minijinja::context! { href => "https://app.test/", name => "App" },
             nav_query => "",
+            console => "https://id.test/console/",
+            linked_nav => true,
         }
     }
 
@@ -146,9 +161,14 @@ mod tests {
             r#"<form id="form-sign-out" method="post""#,
             r#"<button type="submit" id="sign-out-submit" class="anvil-button-secondary">"#,
             r#"<p class="anvil-tenant">Acme</p>"#,
+            r#"<a id="link-console" href="https://id.test/console/">Back to console</a>"#,
+            r#"id="account-nav-linked""#,
+            r#"id="account-nav-overview""#,
         ] {
             assert_eq!(html.matches(id).count(), 1, "{id}: {html}");
         }
+        // Overview first in the navigation.
+        assert!(html.find("account-nav-overview") < html.find("account-nav-profile"));
         // Header (sign out) comes before the navigation, so the focus order is unchanged.
         assert!(html.find("sign-out-submit") < html.find("account-nav-profile"));
     }
@@ -181,7 +201,9 @@ mod tests {
             .expect("renders")
             .0;
         assert!(!html.contains("anvil-layout-account"), "{html}");
-        let main = html.find(r#"<main id="main" class="operator">"#).expect("operator main");
+        let main = html
+            .find(r#"<main id="main" class="operator">"#)
+            .expect("operator main");
         for id in [
             "id=\"account-header\"",
             "id=\"account-nav\"",

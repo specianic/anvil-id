@@ -36,3 +36,14 @@ account_overview-sessions_count = { $count ->
     }
 account_overview-manage_sessions = See where you are signed in
 account_overview-sections_heading = All settings
+
+## Security page (account_security.html): status line, method rows
+security-two_step_label = 2-step verification:
+security-status_on = On
+security-status_not_set_up = Not set up
+security-passkeys_intro = A passkey signs you in with your fingerprint, face or screen lock instead of a password, and it only works on this site.
+security-passkey_added_name = Added:
+security-passkey_new = New
+security-totp_intro = An authenticator app on your phone gives you a one-time code at sign-in.
+security-recovery_codes_heading = Recovery codes
+security-recovery_codes_intro = Each code signs you in once if you lose your authenticator app. Keep them somewhere safe.
