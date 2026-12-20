@@ -65,7 +65,7 @@ function MainNav({ tenant, id, className }: { tenant: string; id: string; classN
                   {group}
                 </h2>
               )}
-              <ul aria-labelledby={headingId} className="space-y-0.5">
+              <ul className="space-y-0.5">
                 {pages.map((item) => (
                   <li key={item.to}>
                     <Link
