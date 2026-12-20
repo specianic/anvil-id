@@ -11,8 +11,8 @@
 // Console test ids (admin-ui, plan 07-20):
 // - client form: fieldset `client-v10-fields`, `client-require-par`, `client-kind`,
 //   `client-headless-native` (the consent select is labelled "Consent"); since 07.1-16 these sit in
-//   the collapsed Advanced section (`client-advanced-toggle`), opened before asserting
-// - client form, Advanced -> Tokens (plan 09.1-05): `client-id-token-scope-claims`
+//   the collapsed "Advanced settings" section (`client-advanced-toggle`), opened before asserting
+// - client form, Advanced settings -> Tokens (plan 09.1-05; section renamed in 09.3-07): `client-id-token-scope-claims`
 // - login settings: `par-headless-form`, `tenant-require-par`, `headless-origins`,
 //   `headless-origin` rows (`data-origin`, button "Remove {origin}"), `headless-origin-input`,
 //   `headless-origin-add`, `save-login-settings`, `password-profiles-link`
@@ -84,7 +84,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
   const readClient = () =>
     adminCall<ClientFields>(token, 'GET', tenantPath(slug, `/clients/${encodeURIComponent(clientId)}`));
   const editForm = () => page.getByRole('form', { name: 'Edit application' });
-  /** Opens the collapsed Advanced section of the edit form (closed again after a reload). */
+  /** Opens the collapsed "Advanced settings" section of the edit form (closed again after a reload). */
   const openAdvanced = async () => {
     const toggle = editForm().getByTestId('client-advanced-toggle');
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
@@ -95,6 +95,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     await openTenantPage(page, slug, `clients/${encodeURIComponent(clientId)}`);
     const form = editForm();
     await expect(form.getByTestId('client-v10-fields')).toHaveCount(0);
+    await expect(form.getByTestId('client-advanced-toggle')).toHaveText('Advanced settings');
     await openAdvanced();
     await expect(form.getByTestId('client-v10-fields')).toBeVisible();
     await expect(form.getByTestId('client-require-par')).not.toBeChecked();

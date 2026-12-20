@@ -1,5 +1,6 @@
-// One client: its integration values (issuer, discovery URL, client id, redirect URIs) with copy
-// buttons, the edit form (one Save), secret rotation and, in a danger zone, deletion. The server
+// One client: its integration values (issuer, discovery URL, client id, redirect URIs, one `.env`
+// block) with copy buttons, the Quickstart for its kind of app, the edit form (one Save), secret
+// rotation and, in a danger zone, deletion. The server
 // marks two system-tenant clients with `managed_by`: the built-in console client cannot be deleted
 // (409), so the page offers no Delete for it; the environment admin client (ANVILID_ADMIN_CLIENT_ID)
 // refuses every change (409), so the page shows it read-only.
@@ -13,7 +14,6 @@ import {
   AUTH_METHOD_LABELS,
   CLIENT_TYPE_LABELS,
   CREATED_BY_HINTS,
-  CREATED_BY_LABELS,
   ClientForm,
   type ClientFormValues,
   updateBody,
@@ -22,13 +22,15 @@ import {
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DangerZone } from "@/components/DangerZone";
 import { IntegrationCard } from "@/components/IntegrationCard";
+import { NextSteps } from "@/components/NextSteps";
+import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
-import { StatusMessage } from "@/components/form";
+import { StatusBadge } from "@/components/StatusBadge";
 import { OneTimeSecret } from "@/components/WebhookForm";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { APP_KIND_LABELS, appKind } from "@/lib/app-kind";
 import { formatDateTime } from "@/lib/format";
 
 /** Shown instead of the settings, rotation and deletion of the environment admin client. */
@@ -44,17 +46,30 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** Facts the form cannot change: type, authentication, origin and dates. */
+/** Who created a client, as a phrase for the page header (the list keeps the short CREATED_BY_LABELS). */
+const CREATED_BY_TEXT: Record<ClientView["registration_source"], string> = {
+  static: "An administrator",
+  dynamic: "The app itself (dynamic registration)",
+  cimd: "Its metadata document",
+};
+
+/** The client authenticates with a client secret (one is generated and can be rotated). */
+function usesSecret(client: ClientView): boolean {
+  return client.auth_method === "client_secret_basic" || client.auth_method === "client_secret_post";
+}
+
+/** Facts the form cannot change: kind, type, authentication, origin and dates. */
 function ClientFacts({ client }: { client: ClientView }) {
   return (
-    <dl className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5" data-testid="client-facts">
+    <dl className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6" data-testid="client-facts">
+      <Meta label="Type">{APP_KIND_LABELS[appKind(client)]}</Meta>
       <Meta label="Client type">{CLIENT_TYPE_LABELS[client.client_type]}</Meta>
       <Meta label="Authentication">
         {AUTH_METHOD_LABELS[client.auth_method]}{" "}
         <code className="text-muted-foreground font-mono text-xs">{client.auth_method}</code>
       </Meta>
       <Meta label="Created by">
-        <span title={CREATED_BY_HINTS[client.registration_source]}>{CREATED_BY_LABELS[client.registration_source]}</span>
+        <span title={CREATED_BY_HINTS[client.registration_source]}>{CREATED_BY_TEXT[client.registration_source]}</span>
       </Meta>
       <Meta label="Created">{formatDateTime(client.created_at)}</Meta>
       <Meta label="Updated">{formatDateTime(client.updated_at)}</Meta>
@@ -62,18 +77,23 @@ function ClientFacts({ client }: { client: ClientView }) {
   );
 }
 
-function Integration({ client }: { client: ClientView }) {
+/** The Integration card and, for applications the admin manages, the Quickstart for its kind. */
+function Integration({ client, quickstart }: { client: ClientView; quickstart: boolean }) {
   const tenant = useTenant();
   const view = useTenantView(tenant);
   if (view.isError) return <ProblemAlert error={view.error} />;
   if (!view.data) return <Skeleton className="h-24 w-full" />;
   return (
-    <IntegrationCard
-      issuer={view.data.issuer}
-      discoveryUrl={view.data.discovery_url}
-      clientId={client.client_id}
-      redirectUris={client.redirect_uris}
-    />
+    <>
+      <IntegrationCard
+        issuer={view.data.issuer}
+        discoveryUrl={view.data.discovery_url}
+        clientId={client.client_id}
+        redirectUris={client.redirect_uris}
+        hasSecret={usesSecret(client)}
+      />
+      {quickstart ? <NextSteps kind={appKind(client)} client={client} issuer={view.data.issuer} title="Quickstart" /> : null}
+    </>
   );
 }
 
@@ -112,8 +132,8 @@ function EditClient({ client }: { client: ClientView }) {
           pending={update.isPending}
           error={update.error}
           onSubmit={(values) => update.mutate(values)}
+          status={status}
         />
-        <StatusMessage message={status} />
       </CardContent>
     </Card>
   );
@@ -234,44 +254,45 @@ function ClientPage() {
   // The server sets managed_by (system tenant only); the console does not guess from the id.
   const builtIn = client?.managed_by === "built_in";
   const environment = client?.managed_by === "environment";
-  const hasSecret = client?.auth_method === "client_secret_basic" || client?.auth_method === "client_secret_post";
+  const hasSecret = client ? usesSecret(client) : false;
 
   return (
-    <section aria-labelledby="client-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/clients"
-        params={{ tenant }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        Back to applications
-      </Link>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 id="client-heading" className="text-xl font-semibold break-all">
-            {client?.name ?? "Application"}
-          </h1>
+    <section className="space-y-4">
+      <PageHeader
+        title={client?.name ?? "Application"}
+        tenant={tenant}
+        crumbs={[
+          { label: "Applications", to: "/t/$tenant/clients", params: { tenant } },
+          { label: client?.name ?? "Application" },
+        ]}
+        actions={
+          <Button asChild variant="outline" size="sm">
+            <Link to="/t/$tenant/branding/$clientId" params={{ tenant, clientId }} data-testid="client-branding-link">
+              Branding
+            </Link>
+          </Button>
+        }
+      />
+      {builtIn || environment ? (
+        <div className="flex flex-wrap gap-2">
           {builtIn ? (
-            <Badge variant="outline" data-testid="built-in-client">
-              <ShieldCheck aria-hidden="true" />
-              Built-in application
-            </Badge>
+            <span data-testid="built-in-client">
+              <StatusBadge tone="info">
+                <ShieldCheck aria-hidden="true" />
+                Built-in application
+              </StatusBadge>
+            </span>
           ) : null}
           {environment ? (
-            <Badge variant="outline" data-testid="environment-client">
-              <ShieldCheck aria-hidden="true" />
-              Managed by the environment
-            </Badge>
+            <span data-testid="environment-client">
+              <StatusBadge tone="info">
+                <ShieldCheck aria-hidden="true" />
+                Managed by the environment
+              </StatusBadge>
+            </span>
           ) : null}
         </div>
-        <Link
-          to="/t/$tenant/branding/$clientId"
-          params={{ tenant, clientId }}
-          className="text-sm underline underline-offset-4"
-          data-testid="client-branding-link"
-        >
-          Branding
-        </Link>
-      </div>
+      ) : null}
       {query.isPending ? (
         <div role="status" aria-label="Loading application" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />
@@ -298,7 +319,7 @@ function ClientPage() {
               {ENVIRONMENT_CLIENT_NOTICE}
             </p>
           ) : null}
-          <Integration client={query.data} />
+          <Integration client={query.data} quickstart={!builtIn && !environment} />
           {environment ? null : (
             <>
               <EditClient client={query.data} />

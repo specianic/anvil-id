@@ -10,7 +10,8 @@
 // - list: `api-client-create`, `api-client-scope-missing`, `api-client-rotate-{client_id}`,
 //   `api-client-delete-{client_id}`, `api-client-environment-{client_id}`, one-time secret
 //   `rotated-api-client-secret` (+ `-panel`, `-copy`, `-done`), `token-request`, `token-request-text`
-// - create: `api-client-form`, `api-client-name`, `api-client-preset-{full|read|custom}`,
+// - create: `api-client-form`, `api-client-name`, `api-client-preset-{full|read|custom}` (the preset
+//   cards, 09.3-07),
 //   `api-client-scope-list`, `api-client-submit`, `created-api-client-id`, one-time secret
 //   `created-api-client-secret`
 // - client page: `environment-client`, `environment-client-note`, `built-in-client`
@@ -146,6 +147,14 @@ test('console: admin API clients are created, rotated and deleted in Admin API a
     await openTenantPage(page, 'system', 'api-clients');
     await page.getByTestId('api-client-create').click();
     await expect(page.getByRole('heading', { level: 1, name: 'New admin API client' })).toBeVisible();
+    // 09.3-07: Security -> Admin API access breadcrumb and a Cancel back to the list.
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(crumbs).toContainText('Security');
+    await expect(crumbs.getByRole('link', { name: 'Admin API access' })).toHaveAttribute('href', '/console/t/system/api-clients');
+    await expect(page.getByTestId('api-client-form').getByRole('link', { name: 'Cancel' })).toHaveAttribute(
+      'href',
+      '/console/t/system/api-clients',
+    );
     await page.getByTestId('api-client-preset-custom').check();
     await expect(page.getByTestId('api-client-scope-list')).toContainText('admin:users:export');
     await expect(page.getByTestId('api-client-submit')).toBeDisabled();
