@@ -474,10 +474,26 @@ Plans:
 5. No-JS end-user flows, existing e2e and conformance keep passing; a re-run of the tour and a fresh critical review record before/after.
 **Requirements**: UI-09, UI-10, UI-11, UI-12, UI-13, UI-14
 **Depends on:** Phase 09.2
-**Plans:** 0 plans
+**Plans:** 17 plans in 4 waves
 
 Plans:
-- [ ] TBD (run /gsd:plan-phase 09.3 to break down)
+- [ ] 09.3-01-PLAN.md — Console primitives: PageHeader (titles, breadcrumb), EmptyState, StatusBadge, FormActions, ChoiceCard, CodeBlock, DataTable upgrade (wave 1)
+- [ ] 09.3-02-PLAN.md — Console nav model and IA: groups, "Applications", system scope, installation nav, Tenant settings page, label renames + spec sweep (wave 1)
+- [ ] 09.3-03-PLAN.md — End-user design primitives (button variants, form controls, B3) and the account layout frame (wave 1)
+- [ ] 09.3-04-PLAN.md — Additive admin API: email-delivery status and template preview, negatives, OpenAPI/schema regeneration, useEmailDelivery (wave 1)
+- [ ] 09.3-05-PLAN.md — Tour extraction into lib/ux-tour.ts and expectWayBack (wave 1)
+- [ ] 09.3-06-PLAN.md — Console shell: account menu (B1), sticky bar + drawer, route announcer, shell specs (wave 2)
+- [ ] 09.3-07-PLAN.md — Applications: minimal create, .env CodeBlock (B5), next steps per kind (B6), app-kind column, empty state (B7) (wave 2)
+- [ ] 09.3-08-PLAN.md — Users, roles, sessions, attributes (type picker) on the primitives (wave 2)
+- [ ] 09.3-09-PLAN.md — Organizations on the primitives, SSO tab, summary strip (wave 2)
+- [ ] 09.3-10-PLAN.md — Sign-in & sign-up anchored sections, overview Getting started, tenants, keys, audit (wave 2)
+- [ ] 09.3-11-PLAN.md — Email (status, test send, preview) and webhooks (grouped events, test after create) (wave 2)
+- [ ] 09.3-12-PLAN.md — Branding (contrast, preview error), connections (guided, ChoiceCard), password import (wave 2)
+- [ ] 09.3-13-PLAN.md — Account overview at /ui/account/ (B2), return_to allowlist, Back to console, security rows (wave 2)
+- [ ] 09.3-14-PLAN.md — Sessions relative times, connected apps, profile layout, invitation landing (wave 2)
+- [ ] 09.3-15-PLAN.md — Signed-in page (B4), failed sign-in, error/logout pages, registration order, monogram, system label, language switcher (wave 2)
+- [ ] 09.3-16-PLAN.md — ux-gate.spec.ts in the default suite, cross-plan leftovers, full suite green (wave 3)
+- [ ] 09.3-17-PLAN.md — Phase gate: docs labels, 1.3.0, CHANGELOG/UPGRADING, tour re-run + AFTER review, owner push/tag checkpoint (wave 4)
 
 ## Progress
 
@@ -498,7 +514,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
 | 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
 | 9.2 Operator UX (1.2.0) | 8/8 | Complete (v1.2.0) | 2026-12-19 |
-| 9.3 UI/UX overhaul (1.3.0) | 0/? | Not planned | - |
+| 9.3 UI/UX overhaul (1.3.0) | 0/17 | Planned | - |
 
 ---
 *Roadmap created: 2026-11-25*
