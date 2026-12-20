@@ -5,11 +5,12 @@
 // and discovery URL and leads to its first app (C-M15) instead of an empty Users page.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { CircleCheck } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import type { components } from "@/api/schema";
 import { api, unwrap } from "@/api/client";
 import { CopyField } from "@/components/CopyField";
+import { FormActions } from "@/components/FormActions";
+import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { type FieldErrors, SelectField, TextField, fieldErrors } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -27,9 +28,6 @@ const REGISTRATION_OPTIONS: readonly { value: RegistrationMode; label: string }[
   { value: "invite_only", label: "Invite only: people join through an invitation" },
   { value: "disabled", label: "Disabled: administrators create users" },
 ];
-
-const linkClass =
-  "text-sm underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
 
 interface Values {
   slug: string;
@@ -51,7 +49,7 @@ function localErrors(v: Values): FieldErrors {
 
 function body(v: Values): CreateTenant {
   // Settings not sent keep the API's documented defaults (NewTenantSettings); only the
-  // registration mode is chosen here, the rest is edited on the tenant's Login settings page.
+  // registration mode is chosen here, the rest is edited on the tenant's Sign-in & sign-up page.
   const settings = { registration: v.registration } as Partial<NewTenantSettings> as NewTenantSettings;
   const host = v.host.trim();
   return { slug: v.slug, display_name: v.displayName.trim(), host: host || null, settings };
@@ -61,14 +59,8 @@ function body(v: Values): CreateTenant {
 function TenantCreated({ tenant }: { tenant: TenantView }) {
   const params = { tenant: tenant.slug };
   return (
-    <section aria-labelledby="tenant-created-heading" className="space-y-4" data-testid="tenant-created">
-      <Link to="/tenants" className={`text-muted-foreground ${linkClass}`}>
-        ← Tenants
-      </Link>
-      <h1 id="tenant-created-heading" className="flex items-center gap-2 text-xl font-semibold">
-        <CircleCheck aria-hidden="true" className="text-success size-6" />
-        Tenant created
-      </h1>
+    <section aria-label="Tenant created" className="space-y-4" data-testid="tenant-created">
+      <PageHeader title="Tenant created" crumbs={[{ label: "Tenants", to: "/tenants" }, { label: "Tenant created" }]} />
       <p className="text-sm" role="status">
         <strong>{tenant.display_name}</strong> (<code>{tenant.slug}</code>) is ready. Apps of this tenant use the
         issuer below.
@@ -137,13 +129,12 @@ function NewTenantPage() {
   };
 
   return (
-    <section aria-labelledby="new-tenant-heading" className="space-y-4">
-      <Link to="/tenants" className={`text-muted-foreground ${linkClass}`}>
-        ← Tenants
-      </Link>
-      <h1 id="new-tenant-heading" className="text-xl font-semibold">
-        New tenant
-      </h1>
+    <div className="space-y-4">
+      <PageHeader
+        title="New tenant"
+        crumbs={[{ label: "Tenants", to: "/tenants" }, { label: "New tenant" }]}
+        description="A tenant has its own users, apps, signing keys and issuer URL."
+      />
       <Card>
         <CardContent>
           <form className="max-w-xl space-y-4" onSubmit={submit} noValidate data-testid="tenant-form">
@@ -195,18 +186,21 @@ function NewTenantPage() {
               value={values.registration}
               onChange={(e) => set("registration", e.target.value as RegistrationMode)}
               options={REGISTRATION_OPTIONS}
-              hint="Who can create an account. You can change it later in Login settings."
+              hint="Who can create an account. You can change it later in Sign-in & sign-up."
               errors={errors["settings.registration"]}
               data-testid="tenant-registration"
             />
             {otherError ? <ProblemAlert error={otherError} /> : null}
-            <Button type="submit" disabled={create.isPending} data-testid="create-tenant">
-              {create.isPending ? "Creating…" : "Create tenant"}
-            </Button>
+            <FormActions
+              submitLabel="Create tenant"
+              pending={create.isPending}
+              cancel={{ to: "/tenants" }}
+              testId="create-tenant"
+            />
           </form>
         </CardContent>
       </Card>
-    </section>
+    </div>
   );
 }
 

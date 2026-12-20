@@ -8,7 +8,8 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { useState } from "react";
 import { type TenantView, api, unwrap } from "@/api/client";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
-import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { SYSTEM_TENANT } from "@/lib/tenant";
@@ -74,9 +75,9 @@ const columns = col.columns([
       <span className="flex flex-wrap items-center gap-2">
         {info.getValue()}
         {info.row.original.slug === SYSTEM_TENANT && (
-          <Badge variant="outline" title="The installation's own tenant: its users are the console admins">
+          <StatusBadge tone="info" title="The installation's own tenant: its users are the console admins">
             System
-          </Badge>
+          </StatusBadge>
         )}
       </span>
     ),
@@ -109,21 +110,18 @@ function TenantsPage() {
   });
 
   return (
-    <section aria-labelledby="tenants-heading" className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 id="tenants-heading" className="text-xl font-semibold">
-          Tenants
-        </h1>
-        <Button asChild size="sm">
-          <Link to="/tenants/new" data-testid="new-tenant">
-            New tenant
-          </Link>
-        </Button>
-      </div>
-      <p className="text-muted-foreground text-sm">
-        Each tenant is isolated: its own users, clients, signing keys and issuer. Relying parties are configured with
-        the tenant's discovery URL.
-      </p>
+    <div className="space-y-4">
+      <PageHeader
+        title="Tenants"
+        description="Each tenant is isolated: its own users, apps, signing keys and issuer. Apps are configured with the tenant's discovery URL."
+        actions={
+          <Button asChild>
+            <Link to="/tenants/new" data-testid="new-tenant">
+              New tenant
+            </Link>
+          </Button>
+        }
+      />
       <DataTable
         caption="Tenants"
         columns={columns}
@@ -133,10 +131,12 @@ function TenantsPage() {
         isFetching={query.isFetching}
         error={query.error}
         emptyMessage="No tenants."
+        itemNoun="tenants"
+        rowLink={(t) => ({ to: "/t/$tenant", params: { tenant: t.slug }, label: `Open the overview of ${t.slug}` })}
         pager={pager}
         nextCursor={query.data?.next_cursor}
       />
-    </section>
+    </div>
   );
 }
 

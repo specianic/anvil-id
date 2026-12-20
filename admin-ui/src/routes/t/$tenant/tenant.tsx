@@ -6,10 +6,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { DangerZone } from "@/components/DangerZone";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge } from "@/components/StatusBadge";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { UNDELETABLE_TENANTS, forgetTenant, tenantQueryKey, useTenant, useTenantView } from "@/lib/tenant";
+import { UNDELETABLE_TENANTS, forgetTenant, labelFor, tenantQueryKey, useTenant, useTenantView } from "@/lib/tenant";
 
 type TenantView = components["schemas"]["TenantView"];
 
@@ -55,9 +57,12 @@ function DeleteTenant({ tenant }: { tenant: TenantView }) {
 
   if (UNDELETABLE_TENANTS.includes(tenant.slug)) {
     return (
-      <p className="text-muted-foreground text-sm" data-testid="tenant-undeletable">
-        The <code>{tenant.slug}</code> tenant is part of the installation and cannot be deleted.
-      </p>
+      <div className="flex flex-wrap items-center gap-2 rounded-md border p-4 text-sm" data-testid="tenant-undeletable">
+        <StatusBadge tone="neutral">Not deletable</StatusBadge>
+        <p className="text-muted-foreground">
+          The <code>{tenant.slug}</code> tenant is part of the installation and cannot be deleted.
+        </p>
+      </div>
     );
   }
   return (
@@ -83,10 +88,16 @@ function TenantSettingsPage() {
   const query = useTenantView(tenant);
 
   return (
-    <section aria-labelledby="tenant-settings-heading" className="space-y-4">
-      <h1 id="tenant-settings-heading" className="text-xl font-semibold">
-        Tenant settings
-      </h1>
+    <div className="space-y-4">
+      <PageHeader
+        title={labelFor("/t/$tenant/tenant", tenant)}
+        tenant={tenant}
+        crumbs={[
+          { label: "Overview", to: "/t/$tenant", params: { tenant } },
+          { label: labelFor("/t/$tenant/tenant", tenant) },
+        ]}
+        description="The tenant's name and address, and deleting it."
+      />
       {query.isPending ? (
         <div role="status" aria-label="Loading tenant settings" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />
@@ -100,7 +111,7 @@ function TenantSettingsPage() {
           <DeleteTenant tenant={query.data} />
         </>
       )}
-    </section>
+    </div>
   );
 }
 

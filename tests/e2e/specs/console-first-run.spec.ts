@@ -91,15 +91,45 @@ test('console first run: setup link, overview landing, checklist from real state
     const smtp = item(page, 'smtp');
     // A fresh tenant has no SMTP settings of its own: the installation decides.
     await expect(smtp).toHaveAttribute('data-state', smtp_configured ? 'done' : 'todo');
+    await expect(item(page, 'smtp-state')).toHaveText(smtp_configured ? 'Done' : 'To do');
     await expect(smtp).toContainText(
       smtp_configured ? "uses the installation's SMTP server" : 'No SMTP server configured',
     );
+  });
+
+  await test.step('the Overview of an unfinished tenant leads with Getting started and its progress', async () => {
+    // Email delivery is read from GET email-delivery: loading the Overview makes no request that 404s.
+    const notFound: string[] = [];
+    const onResponse = (res: { status(): number; url(): string }) => {
+      if (res.status() === 404 && res.url().includes('/api/admin/')) notFound.push(res.url());
+    };
+    page.on('response', onResponse);
+    await page.reload();
+    const progress = page.getByRole('progressbar', { name: /of 4 done/ });
+    await expect(progress).toBeVisible();
+    await expect(item(page, 'smtp')).not.toHaveAttribute('data-state', 'checking');
+    page.off('response', onResponse);
+    expect(notFound).toEqual([]);
+
+    // first-app, logo, smtp and connection count; the sign-up choice does not.
+    const smtpDone = (await item(page, 'smtp').getAttribute('data-state')) === 'done';
+    await expect(progress).toHaveAttribute('aria-valuenow', smtpDone ? '1' : '0');
+    await expect(progress).toHaveAttribute('aria-valuemax', '4');
+    await expect(page.getByTestId('getting-started-progress')).toContainText(`${smtpDone ? 1 : 0} of 4 done`);
+    await expect(item(page, 'sign-up-state')).toHaveText('Your choice');
+    // Getting started is the first section of the Overview while steps are left.
+    await expect(page.getByTestId('tenant-overview').getByRole('heading', { level: 2 }).first()).toHaveText(
+      'Getting started',
+    );
+    await expect(page.getByTestId('overview-stats')).toHaveCount(0);
   });
 
   await test.step('"Create your first app" turns done once the tenant has an app', async () => {
     await expect(page.getByRole('heading', { level: 1, name: `E2E ${slug}` })).toBeVisible();
     const firstApp = item(page, 'first-app');
     await expect(firstApp).toHaveAttribute('data-state', 'todo');
+    await expect(item(page, 'first-app-state')).toHaveText('To do');
+    const before = Number(await page.getByRole('progressbar').getAttribute('aria-valuenow'));
     await expect(firstApp.getByRole('link', { name: 'Create your first app' })).toHaveAttribute(
       'href',
       `/console/t/${slug}/clients/new`,
@@ -122,7 +152,9 @@ test('console first run: setup link, overview landing, checklist from real state
     );
     await page.reload();
     await expect(firstApp).toHaveAttribute('data-state', 'done');
+    await expect(item(page, 'first-app-state')).toHaveText('Done');
     await expect(item(page, 'first-app-detail')).toHaveText('1 app in this tenant.');
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', String(before + 1));
   });
 
   await test.step('"Add your logo and colours" opens the Logo section at the top of Branding', async () => {

@@ -102,6 +102,10 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     await page.getByTestId('new-tenant').click();
     await expect(page).toHaveURL((url) => url.pathname === '/console/tenants/new');
     await expect(page.getByRole('heading', { level: 1, name: 'New tenant' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Tenants' })).toHaveAttribute(
+      'href',
+      '/console/tenants',
+    );
     await expectNoA11yViolations(page);
 
     // The slug is filled in from the display name (accents folded, spaces to '-').
@@ -214,6 +218,8 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     // The default tenant cannot be deleted; its Tenant settings page says so and has no danger zone.
     await page.goto(consoleUrl('t/default/tenant'));
     await expect(page.getByTestId('tenant-undeletable')).toBeVisible();
+    await expect(page.getByTestId('tenant-undeletable')).toContainText('Not deletable');
+    await expect(page.getByRole('heading', { level: 1, name: 'Tenant settings' })).toBeVisible();
     await expect(page.getByTestId('danger-zone')).toHaveCount(0);
   });
 
