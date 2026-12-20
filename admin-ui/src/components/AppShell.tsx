@@ -45,22 +45,30 @@ function useMediaQuery(query: string): boolean {
  * reads the new document.title and focus moves to #main, so screen reader and keyboard users land
  * on the new page. A page that moved focus into <main> itself (an autofocused field) keeps it.
  */
-function RouteAnnouncer({ pathname }: { pathname: string }) {
+function RouteAnnouncer({ pathname, blocked }: { pathname: string; blocked: boolean }) {
   const [message, setMessage] = useState("");
   const first = useRef(true);
+  const pending = useRef(false);
   useEffect(() => {
     if (first.current) {
       first.current = false;
       return;
     }
+    pending.current = true;
+  }, [pathname]);
+  // `blocked` while the phone drawer is still open (the rest of the page is inert): announce and
+  // move focus once it has closed.
+  useEffect(() => {
+    if (!pending.current || blocked) return;
     // Page titles are set in the pages' effects (PageHeader); read it on the next frame.
     const frame = requestAnimationFrame(() => {
+      pending.current = false;
       setMessage(document.title);
       const main = document.getElementById("main");
       if (main && !main.contains(document.activeElement)) main.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [pathname]);
+  }, [pathname, blocked]);
   return (
     <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="route-announcer">
       {message}
@@ -208,7 +216,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <RouteAnnouncer pathname={pathname} />
+      <RouteAnnouncer pathname={pathname} blocked={drawerOpen} />
       {desktop ? (
         <header className="border-b">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
@@ -243,7 +251,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           placement="side"
           className="max-w-xs p-4"
           titleAction={
-            <Button variant="ghost" size="icon-sm" aria-label="Close menu" onClick={closeDrawer}>
+            <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={closeDrawer}>
               <X aria-hidden="true" />
             </Button>
           }

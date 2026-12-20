@@ -21,7 +21,7 @@ import {
   sharedManagementCredential,
   type AdminAccount,
 } from '../lib/anvil';
-import { consoleLogin, consoleUrl, findInPagedTable, startSampleRp, type SampleRp } from '../lib/console';
+import { consoleLogin, consoleSignOut, consoleUrl, findInPagedTable, startSampleRp, type SampleRp } from '../lib/console';
 import { takeOneTimeSecret } from '../lib/console-v04';
 import { latestMessageTo } from '../lib/mailpit';
 
@@ -72,44 +72,89 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
     await expectNoA11yViolations(page);
   });
 
-  await test.step('header names the admin by email; the navigation is grouped', async () => {
+  await test.step('header names the admin by email in the account menu; the navigation is grouped', async () => {
     // The console requests profile + email and loads UserInfo, so the header shows the email, not a UUID.
-    await expect(page.getByTestId('console-admin')).toHaveText(admin.email);
+    const account = page.getByTestId('console-admin');
+    await expect(account).toHaveText(admin.email);
     const mainNav = page.getByRole('navigation', { name: 'Main' });
     for (const group of ['Applications', 'Authentication', 'Users', 'Branding & email', 'Security', 'Developer', 'Tenant']) {
       await expect(mainNav.getByRole('heading', { level: 2, name: group })).toBeVisible();
     }
     await expect(mainNav.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Menu' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeHidden();
+    await expect(page.locator('#main-nav')).toHaveCount(1);
+
+    // The account menu (audit B1): a disclosure with the admin's own account pages and Sign out.
+    await expect(account).toHaveAttribute('aria-expanded', 'false');
+    await account.focus();
+    await page.keyboard.press('Enter');
+    await expect(account).toHaveAttribute('aria-expanded', 'true');
+    const list = page.locator(`[id="${await account.getAttribute('aria-controls')}"]`);
+    await expect(list.getByRole('link', { name: 'Your account' })).toHaveAttribute('href', '/t/system/ui/account/');
+    await expect(list.getByRole('link', { name: 'Security' })).toHaveAttribute('href', '/t/system/ui/account/security');
+    await expect(list.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await page.keyboard.press('Tab');
+    await expect(list.getByRole('link', { name: 'Your account' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+    await expect(account).toBeFocused();
+    // A click outside closes it too.
+    await account.click();
+    await expect(list).toBeVisible();
+    await page.getByRole('heading', { level: 1 }).click();
+    await expect(list).toBeHidden();
+    await expect(account).toHaveAttribute('aria-expanded', 'false');
   });
 
-  await test.step('at 390px the navigation collapses behind a menu button', async () => {
+  await test.step('at 390px one sticky bar with Menu opens the navigation drawer', async () => {
     const desktop = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 844 });
     const mainNav = page.getByRole('navigation', { name: 'Main' });
-    const menu = page.getByRole('button', { name: 'Menu' });
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    const drawer = page.getByRole('dialog', { name: 'Menu' });
     await expect(menu).toBeVisible();
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
     await expect(menu).toHaveAttribute('aria-controls', 'main-nav');
     await expect(mainNav).toBeHidden();
+    // The header and account menu collapse into the drawer.
+    await expect(page.getByTestId('console-admin')).toBeHidden();
 
-    // Keyboard: the button opens the menu, Escape closes it and returns focus to the button.
+    // Keyboard: the button opens the drawer, Escape closes it and returns focus to the button.
     await menu.focus();
     await page.keyboard.press('Enter');
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
-    await expect(mainNav).toBeVisible();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole('navigation', { name: 'Main' })).toBeVisible();
+    await expect(page.locator('#main-nav')).toHaveCount(1);
+    await expect(drawer.getByLabel('Tenant', { exact: true })).toBeVisible();
+    await expect(drawer.getByText(admin.email)).toBeVisible();
+    await expect(drawer.getByRole('link', { name: 'Your account' })).toHaveAttribute('href', '/t/system/ui/account/');
+    await expect(drawer.getByRole('link', { name: 'Security' })).toHaveAttribute('href', '/t/system/ui/account/security');
+    await expect(drawer.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await expectNoA11yViolations(page);
     await mainNav.getByRole('link', { name: 'Users', exact: true }).focus();
     await page.keyboard.press('Escape');
     await expect(mainNav).toBeHidden();
     await expect(menu).toBeFocused();
 
-    // Following a link closes the menu.
+    // The close button closes it as well.
+    await menu.click();
+    await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(drawer).toBeHidden();
+    await expect(menu).toBeFocused();
+
+    // Following a link closes the drawer; the new page is announced and focus moves to <main>.
     await menu.click();
     await mainNav.getByRole('link', { name: 'Applications', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Applications' })).toBeVisible();
     await expect(mainNav).toBeHidden();
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#main')).toBeFocused();
+    const announcer = page.getByTestId('route-announcer');
+    await expect(announcer).toHaveAttribute('aria-live', 'polite');
+    await expect(announcer).toContainText('Applications');
+    await expect.poll(async () => (await announcer.textContent()) === (await page.title())).toBe(true);
 
     if (desktop) await page.setViewportSize(desktop);
     await page.goto(consoleUrl('t/default/users'));
@@ -209,7 +254,9 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
   await test.step('tenant-wide sessions page', async () => {
     await page.goto(consoleUrl('t/default/sessions'));
     await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
-    await expect(page.getByRole('table')).toHaveAttribute('aria-busy', 'false');
+    // Other specs may leave sessions behind: a table, or the empty state when there are none.
+    await expect(page.getByRole('table').or(page.getByTestId('sessions-empty')).first()).toBeVisible();
+    await expect(page.locator('table[aria-busy="true"]')).toHaveCount(0);
     await expect(page.getByRole('link', { name: userId })).toHaveCount(0);
     await expectNoA11yViolations(page);
   });
@@ -303,7 +350,7 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
     await expect(page.getByRole('status').filter({ hasText: 'Template saved.' })).toBeVisible();
     await expect(page.getByTestId('template-status')).toHaveText('Customized');
 
-    await page.getByRole('link', { name: '← Email' }).click();
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Email', exact: true }).click();
     await expect(page.locator('tr[data-kind="invitation"]')).toContainText('Customized');
     await page.locator('tr[data-kind="invitation"]').getByRole('link', { name: 'Invitation' }).click();
 
@@ -345,8 +392,8 @@ test('admin console: users, sessions, audit, clients, email and SMTP', async ({ 
     await expect(page.getByTestId('smtp-source')).toBeVisible();
   });
 
-  await test.step('sign-out returns to the login screen', async () => {
-    await page.getByRole('button', { name: 'Sign out' }).click();
+  await test.step('sign-out (from the account menu) returns to the login screen', async () => {
+    await consoleSignOut(page);
     await expect(page).toHaveURL((url) => url.pathname.startsWith('/t/system/ui/login'));
     await expect(page.locator('form#login')).toBeVisible();
     expect(new URL(page.url()).origin).toBe(new URL(anvilUrl()).origin);

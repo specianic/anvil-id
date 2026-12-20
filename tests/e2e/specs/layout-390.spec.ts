@@ -269,20 +269,30 @@ test('org chooser and the non-member page', async ({ page }) => {
   }
 });
 
-/** At 390px the console navigation sits behind Menu, which opens and closes. */
+/** At 390px the console is one sticky bar (brand, Menu); Menu opens the drawer holding the
+ * navigation, the tenant switcher and the account entries (09.3-06). */
 async function consoleSweep(page: Page, label: string): Promise<void> {
   await test.step(`390px console: ${label}`, async () => {
     await expectNoHorizontalOverflow(page, WIDTH);
-    const menu = page.getByRole('button', { name: 'Menu' });
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
     const nav = page.getByRole('navigation', { name: 'Main' });
+    const drawer = page.getByRole('dialog', { name: 'Menu' });
     await expect(menu).toBeVisible();
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await expect(nav).toBeHidden();
+    // One bar: the header is 56px tall and stays at the top.
+    const bar = await page.locator('header').first().boundingBox();
+    expect(bar?.height).toBe(56);
     await menu.click();
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
-    await expect(nav).toBeVisible();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole('navigation', { name: 'Main' })).toBeVisible();
+    await expect(drawer.locator('#tenant-switcher-select')).toBeVisible();
+    await expect(drawer.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await expectNoHorizontalOverflow(page, WIDTH);
-    await menu.click();
+    await page.keyboard.press('Escape');
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await expect(drawer).toBeHidden();
     await expect(nav).toBeHidden();
   });
 }
@@ -362,9 +372,12 @@ test('console pages with the mobile menu', async ({ page }) => {
       await expect(page.getByTestId('no-assignable-roles')).toContainText('This tenant has no roles yet.');
       await expect(page.getByRole('tabpanel').getByRole('combobox')).toHaveCount(0);
       await expectNoHorizontalOverflow(page, WIDTH);
-      const switcher = page.locator('#tenant-switcher-select');
+      // On a phone the tenant switcher is in the Menu drawer.
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      const switcher = page.getByRole('dialog', { name: 'Menu' }).locator('#tenant-switcher-select');
       await expect(switcher.locator('option[value="system"]')).toHaveText('System');
       await expect(switcher.locator('option[value="default"]')).toHaveText('Default');
+      await page.keyboard.press('Escape');
     } finally {
       await deleteTenant(tok, slug);
     }

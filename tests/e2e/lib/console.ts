@@ -34,10 +34,37 @@ export async function consoleLogin(page: Page, admin: AdminAccount): Promise<voi
  */
 export async function expectConsoleHome(page: Page, tenant = 'default'): Promise<void> {
   await expect(page).toHaveURL((url) => url.pathname.replace(/\/+$/, '') === `/console/t/${tenant}`);
-  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   await expect(page.getByTestId('tenant-overview')).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Getting started' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  // Below 768px the shell is one bar with Menu (09.3-06); the navigation and account are in its drawer.
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
+    return;
+  }
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  // 09.3-06: the admin's email in the header is the account menu's trigger.
+  const account = page.getByTestId('console-admin');
+  await expect(account).toBeVisible();
+  await expect(account).toHaveAttribute('aria-expanded', 'false');
+  await expect(account).not.toHaveText('');
+}
+
+/**
+ * Signs out of the console (09.3-06): opens the account menu in the header (desktop) or the Menu
+ * drawer (phone) and clicks Sign out there.
+ */
+export async function consoleSignOut(page: Page): Promise<void> {
+  const account = page.getByTestId('console-admin');
+  if (await account.isVisible()) {
+    await account.click();
+    await expect(account).toHaveAttribute('aria-expanded', 'true');
+    await page.locator(`[id="${await account.getAttribute('aria-controls')}"]`)
+      .getByRole('button', { name: 'Sign out' })
+      .click();
+    return;
+  }
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Sign out' }).click();
 }
 
 /**

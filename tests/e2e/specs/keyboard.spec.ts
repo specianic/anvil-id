@@ -8,6 +8,8 @@
 // connected apps (tab order follows the DOM, visible unobscured focus, 24 px targets).
 //
 // 07.1-18: the console's keyboard order (skip link, tenant switcher, Sign out, navigation; C-L8).
+// 09.3-06: Sign out moved into the account menu; the order is skip link, tenant switcher, account
+// menu trigger, navigation.
 //
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
 
@@ -28,21 +30,31 @@ import {
 import { consoleSignIn } from '../lib/console-ux';
 import { totp } from '../lib/totp';
 
-/** The account navigation, in DOM order (themes/default/templates/account_base.html). */
+/** The account navigation, in DOM order (themes/default/templates/account_base.html, 09.3-13):
+ * Overview first; Linked accounts only when the tenant has upstream connections, Attributes only
+ * when it defines user-editable attributes (both are optional below). */
 const ACCOUNT_NAV = [
+  'account-nav-overview',
   'account-nav-profile',
   'account-nav-email',
   'account-nav-password',
   'account-nav-security',
   'account-nav-sessions',
   'account-nav-apps',
-  'account-nav-linked',
 ];
+const ACCOUNT_NAV_OPTIONAL = ['account-nav-linked', 'account-nav-attributes'];
 
-/** What every signed-in account page starts with, in DOM order: the account header's sign-out
- * button (#account-header, 07.1-12; no back-to-app link without a client_id), then the account
- * navigation. */
-const ACCOUNT_CHROME = ['sign-out-submit', ...ACCOUNT_NAV];
+/** What every signed-in account page starts with, in DOM order: the account header
+ * (#account-header: #link-console "Back to console" in the system tenant only, then the sign-out
+ * button; no back-to-app link without a client_id), then the account navigation (09.3-03 layout:
+ * header and navigation sit before <main>). */
+async function accountChrome(page: Page): Promise<string[]> {
+  const present = async (id: string) => (await page.locator(`[id="${id}"]`).count()) > 0;
+  const chrome = (await present('link-console')) ? ['link-console'] : [];
+  chrome.push('sign-out-submit', ...ACCOUNT_NAV);
+  for (const id of ACCOUNT_NAV_OPTIONAL) if (await present(id)) chrome.push(id);
+  return chrome;
+}
 
 test.beforeAll(async ({ browser }) => {
   // Make sure the instance is installed (setup completed once for the whole run).
@@ -186,10 +198,11 @@ for (const vp of [
       await expect(error).toBeVisible();
       await expect(error).toHaveAttribute('role', 'alert');
 
-      // After the round trip the form again starts focused and is operable by keyboard.
-      await expectInitialFocus(page, 'identifier');
-      const again = await tabSequence(page, 2);
-      expect(again).toEqual(['password', 'login-submit']);
+      // After the round trip the identifier is kept and the password field has initial focus
+      // (09.3-15); the form stays operable by keyboard.
+      await expectInitialFocus(page, 'password');
+      const again = await tabSequence(page, 1);
+      expect(again).toEqual(['login-submit']);
     });
 
     test('registration: tab order, autocomplete, paste, field errors linked and announced', async ({
@@ -199,8 +212,13 @@ for (const vp of [
       await expect(page.locator('form#registration')).toBeVisible();
 
       const links = await page.locator('main nav a').evaluateAll((els) => els.map((e) => e.id));
+      // The fields in form order (the theme decides whether name or email comes first), then submit.
+      const fields = await page
+        .locator('form#registration input:not([type=hidden])')
+        .evaluateAll((els) => els.map((e) => e.id));
+      expect([...fields].sort()).toEqual(['email', 'name', 'password']);
       const order = await tabSequence(page, 4 + links.length);
-      expect(order).toEqual(['email', 'name', 'password', 'registration-submit', ...links]);
+      expect(order).toEqual([...fields, 'registration-submit', ...links]);
 
       await expect(page.locator('#email')).toHaveAttribute('autocomplete', 'email');
       await expect(page.locator('#name')).toHaveAttribute('autocomplete', 'name');
@@ -217,17 +235,21 @@ for (const vp of [
       for (const input of await invalid.all()) {
         const describedBy = (await input.getAttribute('aria-describedby')) ?? '';
         expect(describedBy, 'invalid input has aria-describedby').not.toBe('');
+        // Every linked message is shown; at least one is the announced error (a field may also
+        // link a hint, e.g. the password length rule, which is not an alert).
+        let alerts = 0;
         for (const id of describedBy.split(/\s+/)) {
           const msg = page.locator(`[id="${id}"]`);
           await expect(msg).toBeVisible();
-          await expect(msg).toHaveAttribute('role', 'alert');
+          if ((await msg.getAttribute('role')) === 'alert') alerts += 1;
         }
+        expect(alerts, `an announced error among ${describedBy}`).toBeGreaterThan(0);
       }
-      // Focus goes to the first invalid field when tabbing from the top.
+      // Tabbing from the top lands on the form's first field again.
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await page.locator('body').focus();
       const first = await tabSequence(page, 1);
-      expect(first).toEqual(['email']);
+      expect(first).toEqual([fields[0]]);
     });
 
     test('recovery: autocomplete and keyboard submit', async ({ page }) => {
@@ -248,22 +270,25 @@ for (const vp of [
 // ---------------------------------------------------------------------------------------------
 // Helpers for the 0.2 pages.
 
-/** The ids (or tag names) of the visible focusable controls inside <main>, in DOM order. */
-function domFocusOrder(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    Array.from(
-      document.querySelectorAll<HTMLElement>(
-        'main a[href], main button, main input:not([type=hidden]), main textarea, main select, main summary',
+/** The ids (or tag names) of the visible focusable controls inside `root` (default <main>), in
+ * DOM order. Account pages pass `body`: their header and navigation sit outside <main>. */
+function domFocusOrder(page: Page, root = 'main'): Promise<string[]> {
+  return page.evaluate((root) => {
+    const container = document.querySelector(root);
+    if (!container) return [];
+    return Array.from(
+      container.querySelectorAll<HTMLElement>(
+        'a[href], button, input:not([type=hidden]), textarea, select, summary',
       ),
     )
       .filter((el) => el.checkVisibility() && el.tabIndex >= 0)
-      .map((el) => el.id || el.tagName.toLowerCase()),
-  );
+      .map((el) => el.id || el.tagName.toLowerCase());
+  }, root);
 }
 
 /** Tabbing from the top of the page visits exactly the visible controls, in DOM order. */
-async function expectDomTabOrder(page: Page): Promise<string[]> {
-  const expected = await domFocusOrder(page);
+async function expectDomTabOrder(page: Page, root = 'main'): Promise<string[]> {
+  const expected = await domFocusOrder(page, root);
   expect(expected.length, 'page has focusable controls').toBeGreaterThan(0);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const order = await tabSequence(page, expected.length);
@@ -442,7 +467,10 @@ for (const vp of PHASE3_VIEWPORTS) {
       await signIn(page, user.email, user.password);
 
       await page.goto(`${anvilUrl()}/ui/account/security`);
-      const overview = await expectDomTabOrder(page);
+      const ACCOUNT_CHROME = await accountChrome(page);
+      // A default-tenant user: no way back to the console.
+      expect(ACCOUNT_CHROME).not.toContain('link-console');
+      const overview = await expectDomTabOrder(page, 'body');
       expect(overview.slice(0, ACCOUNT_CHROME.length)).toEqual(ACCOUNT_CHROME);
       expect(overview).toContain('totp-begin-submit');
       await expectTargetSizes(page);
@@ -451,7 +479,7 @@ for (const vp of PHASE3_VIEWPORTS) {
       await page.locator('#totp-begin-submit').focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('#totp-qr')).toBeVisible();
-      const enrol = await expectDomTabOrder(page);
+      const enrol = await expectDomTabOrder(page, 'body');
       expect(enrol.slice(ACCOUNT_CHROME.length)).toEqual([
         'link-otpauth',
         'code',
@@ -467,15 +495,19 @@ for (const vp of PHASE3_VIEWPORTS) {
       await page.keyboard.type(totp(secret));
       await page.keyboard.press('Enter');
       await expect(page.locator('#recovery-codes li')).toHaveCount(10);
-      const codes = await expectDomTabOrder(page);
+      const codes = await expectDomTabOrder(page, 'body');
       expect(codes.slice(ACCOUNT_CHROME.length)).toEqual(['recovery-codes-text', 'link-account-security']);
       await expectTargetSizes(page);
 
       await page.locator('#link-account-security').focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('#recovery-codes-count')).toHaveText('10');
-      const enrolled = await expectDomTabOrder(page);
+      const enrolled = await expectDomTabOrder(page, 'body');
       expect(enrolled).toContain('recovery-codes-regenerate-submit');
+      // 09.3-13 method rows: the authenticator app's Remove comes before regenerating recovery codes.
+      const removeTotp = enrolled.findIndex((id) => /^credential-delete-.+-submit$/.test(id));
+      expect(removeTotp, `tab stops: ${enrolled.join(' > ')}`).toBeGreaterThan(-1);
+      expect(removeTotp).toBeLessThan(enrolled.indexOf('recovery-codes-regenerate-submit'));
       await expectTargetSizes(page);
     });
 
@@ -490,10 +522,14 @@ for (const vp of PHASE3_VIEWPORTS) {
         await signIn(page, user.email, user.password);
         await page.goto(`${anvilUrl()}/ui/account/sessions`);
         await expect(page.locator('#session-list tbody tr')).toHaveCount(2);
-        const order = await expectDomTabOrder(page);
+        const ACCOUNT_CHROME = await accountChrome(page);
+        const order = await expectDomTabOrder(page, 'body');
         expect(order.slice(0, ACCOUNT_CHROME.length)).toEqual(ACCOUNT_CHROME);
-        expect(order.at(-1)).toBe('sessions-revoke-others-submit');
-        expect(order.filter((id) => /^session-revoke-.+-submit$/.test(id))).toHaveLength(2);
+        // 09.3-14: "Sign out all other sessions" sits above the table, before the per-session buttons.
+        const perSession = order.filter((id) => /^session-revoke-.+-submit$/.test(id));
+        expect(perSession).toHaveLength(2);
+        expect(order.indexOf('sessions-revoke-others-submit'), `tab stops: ${order.join(' > ')}`).toBeGreaterThan(-1);
+        expect(order.indexOf('sessions-revoke-others-submit')).toBeLessThan(order.indexOf(perSession[0]));
         await expectTargetSizes(page);
 
         // Sign out the other session with the keyboard.
@@ -509,15 +545,17 @@ for (const vp of PHASE3_VIEWPORTS) {
 
       await page.goto(`${anvilUrl()}/ui/account/apps`);
       await expect(page.locator('#apps-empty')).toBeVisible();
-      await expectDomTabOrder(page);
+      const apps = await expectDomTabOrder(page, 'body');
+      expect(apps.slice(0, (await accountChrome(page)).length)).toEqual(await accountChrome(page));
       await expectTargetSizes(page);
     });
   });
 }
 
 // C-L8 (the admin review's "works well" list, kept): the console's keyboard order starts with the
-// skip link, then the tenant switcher, then Sign out, then the main navigation.
-test('console: skip link, tenant switcher, sign out, then the navigation', async ({ page, browser }) => {
+// skip link, then the tenant switcher, then the account menu (Sign out lives in it since 09.3-06),
+// then the main navigation.
+test('console: skip link, tenant switcher, account menu, then the navigation', async ({ page, browser }) => {
   const token = await adminToken(await sharedManagementCredential(browser));
   const admin = { email: randomEmail('kbd-console'), password: randomPassword() };
   await createConsoleAdmin(token, admin);
@@ -534,6 +572,7 @@ test('console: skip link, tenant switcher, sign out, then the navigation', async
         const el = document.activeElement as HTMLElement | null;
         if (!el) return '';
         if (el.id === 'tenant-switcher-select') return 'tenant-switcher';
+        if (el.dataset.testid === 'console-admin') return 'account-menu';
         if (el.closest('nav[aria-label="Main"]')) return 'nav';
         return (el.textContent ?? '').trim() || el.tagName.toLowerCase();
       }),
@@ -542,6 +581,23 @@ test('console: skip link, tenant switcher, sign out, then the navigation', async
   const at = (name: string) => stops.indexOf(name);
   expect(at('Skip to content'), `tab stops: ${stops.join(' > ')}`).toBe(0);
   expect(at('tenant-switcher')).toBeGreaterThan(at('Skip to content'));
-  expect(at('Sign out')).toBeGreaterThan(at('tenant-switcher'));
-  expect(at('nav')).toBeGreaterThan(at('Sign out'));
+  expect(at('account-menu')).toBeGreaterThan(at('tenant-switcher'));
+  expect(at('nav')).toBeGreaterThan(at('account-menu'));
+  // Sign out is not a tab stop of its own until the account menu is opened.
+  expect(stops).not.toContain('Sign out');
+
+  // The menu opens with Enter; Tab walks its entries, Sign out last; Escape returns to the trigger.
+  const trigger = page.getByTestId('console-admin');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  const entries: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Tab');
+    entries.push(await page.evaluate(() => (document.activeElement?.textContent ?? '').trim()));
+  }
+  expect(entries).toEqual(['Your account', 'Security', 'Sign out']);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toBeFocused();
 });

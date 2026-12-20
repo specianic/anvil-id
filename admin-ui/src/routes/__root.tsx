@@ -1,7 +1,8 @@
-import { Outlet, createRootRoute, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, createRootRoute, useRouterState } from "@tanstack/react-router";
 import { AuthProvider } from "@/auth/AuthProvider";
 import { currentReturnTo } from "@/auth/oidc";
 import { AppShell } from "@/components/AppShell";
+import { PageHeader } from "@/components/PageHeader";
 
 function Root() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -18,9 +19,11 @@ function Root() {
 
 function NotFound() {
   return (
-    <div className="space-y-2">
-      <h1 className="text-xl font-semibold">Page not found</h1>
-      <p className="text-muted-foreground text-sm">This console page does not exist.</p>
+    <div className="space-y-4" data-testid="page-not-found">
+      <PageHeader title="Page not found" description="This console page does not exist." />
+      <Link to="/tenants" className="text-link text-sm underline underline-offset-4">
+        All tenants
+      </Link>
     </div>
   );
 }
