@@ -8,6 +8,35 @@ import { cn } from "@/lib/utils";
 export const controlClass =
   "border-input bg-background w-full rounded-md border px-3 py-1.5 text-sm shadow-xs focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive disabled:opacity-50";
 
+/** Native checkbox: 16px, primary accent, the shared focus ring. */
+export const checkboxClass =
+  "accent-primary size-4 shrink-0 rounded-sm border border-input focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50";
+
+/** Native radio: 16px, primary accent, the shared focus ring. */
+export const radioClass =
+  "accent-primary size-4 shrink-0 rounded-full focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50";
+
+/**
+ * Native select: the control look plus its own chevron (no browser arrow). Plain concatenation:
+ * tailwind-merge would read bg-select-chevron as a background colour and drop bg-background.
+ */
+export const selectClass = `${controlClass} bg-select-chevron appearance-none pr-8`;
+
+/** A styled native checkbox without a label (the caller labels it). */
+export function Checkbox({ className, ...props }: Omit<ComponentProps<"input">, "type">) {
+  return <input type="checkbox" className={cn(checkboxClass, className)} {...props} />;
+}
+
+/** A styled native radio without a label (the caller labels it). */
+export function Radio({ className, ...props }: Omit<ComponentProps<"input">, "type">) {
+  return <input type="radio" className={cn(radioClass, className)} {...props} />;
+}
+
+/** A styled native select without a label (the caller labels it). */
+export function Select({ className, ...props }: ComponentProps<"select">) {
+  return <select className={className ? `${selectClass} ${className}` : selectClass} {...props} />;
+}
+
 /** One field error as shown below a control (template errors carry a line number). */
 export interface FieldMessage {
   message: string;
