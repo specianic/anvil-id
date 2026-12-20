@@ -540,3 +540,119 @@ fn login_code_default_renders_every_payload_shape() {
     assert!(text.contains("The link expires in 15 minutes"), "{text}");
     assert!(text.contains("If you did not try to sign in, ignore this email"));
 }
+
+#[test]
+fn render_sample_renders_every_kind_with_the_check_sample_values() {
+    for kind in EmailKind::ALL {
+        let body: String = variables(*kind)
+            .iter()
+            .map(|v| {
+                if optional_variables(*kind).contains(v) {
+                    format!("{{% if {v} is defined %}}{v}={{{{ {v} }}}}{{% endif %}}\n")
+                } else {
+                    format!("{v}={{{{ {v} }}}}\n")
+                }
+            })
+            .collect();
+        let out = TemplateChecker
+            .render_sample(*kind, "Hello from {{ tenant_name }}", &body, &body)
+            .unwrap_or_else(|e| panic!("{kind:?}: {e:?}"));
+        assert_eq!(out.subject, "Hello from Example Organisation", "{kind:?}");
+        // The preview uses the full sample, the first one `check` renders against.
+        for (name, value) in sample_context(*kind) {
+            let line = format!("{name}={value}");
+            assert!(out.body_text.contains(&line), "{kind:?}: {}", out.body_text);
+        }
+    }
+}
+
+#[test]
+fn render_sample_shows_the_sample_user_and_link() {
+    let out = TemplateChecker
+        .render_sample(EmailKind::Verification, SUBJECT, HTML, TEXT)
+        .unwrap();
+    assert_eq!(out.subject, "Confirm your Example Organisation address");
+    assert!(
+        out.body_text.contains("Hello user@example.com,"),
+        "{}",
+        out.body_text
+    );
+    assert!(
+        out.body_text
+            .contains("https://id.example.com/t/default/ui/verification?token=sample-token"),
+        "{}",
+        out.body_text
+    );
+    assert!(
+        out.body_html.contains("<p>Hello user@example.com</p>"),
+        "{}",
+        out.body_html
+    );
+}
+
+#[test]
+fn render_sample_escapes_values_in_html_only() {
+    let html = "<p>{{ link }}</p><p>{{ '<b>&' }}</p>";
+    let text = "{{ link }} {{ '<b>&' }}";
+    let out = TemplateChecker
+        .render_sample(EmailKind::Verification, SUBJECT, html, text)
+        .unwrap();
+    // Autoescape is on for HTML, as in delivery: markup in values never becomes markup.
+    assert!(
+        out.body_html.contains("&lt;b&gt;&amp;"),
+        "{}",
+        out.body_html
+    );
+    assert!(!out.body_html.contains("<b>"), "{}", out.body_html);
+    assert!(
+        out.body_html.contains("https:&#x2f;&#x2f;id.example.com"),
+        "{}",
+        out.body_html
+    );
+    // The text body is not escaped.
+    assert!(out.body_text.contains("<b>&"), "{}", out.body_text);
+    assert!(
+        out.body_text.contains("https://id.example.com"),
+        "{}",
+        out.body_text
+    );
+}
+
+#[test]
+fn render_sample_rejects_with_the_same_issue_as_check() {
+    let cases = [
+        (SUBJECT, HTML, "Hello\n\n{{ unknown_var }}\n"),
+        (SUBJECT, "<p>\n{{ email }\n</p>", TEXT),
+        ("{% if false %}x{% endif %}", HTML, TEXT),
+        ("Hello\nBcc: x@example.com", HTML, TEXT),
+        (SUBJECT, HTML, "{{ 'x' * 1000000000 }}"),
+    ];
+    for (subject, html, text) in cases {
+        let checked = check(subject, html, text).unwrap_err();
+        let rendered = TemplateChecker
+            .render_sample(EmailKind::Verification, subject, html, text)
+            .unwrap_err();
+        assert_eq!(rendered, checked);
+    }
+    let err = TemplateChecker
+        .render_sample(
+            EmailKind::Verification,
+            SUBJECT,
+            HTML,
+            "Hello\n\n{{ unknown_var }}\n",
+        )
+        .unwrap_err();
+    assert_eq!(err.line, Some(3));
+    assert!(
+        err.message
+            .starts_with("body_text: unknown variable `unknown_var`"),
+        "{}",
+        err.message
+    );
+
+    // An unguarded optional variable fails like on save, even though the full sample has it.
+    let err = TemplateChecker
+        .render_sample(EmailKind::LoginCode, "Code", "{{ code }}", "x")
+        .unwrap_err();
+    assert!(err.message.starts_with("body_html: "), "{}", err.message);
+}
