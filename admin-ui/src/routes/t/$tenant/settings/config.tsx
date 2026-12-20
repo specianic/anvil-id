@@ -4,18 +4,21 @@
 // state) and dropped after apply or when another file is chosen. Secrets the server generates
 // during an apply are shown once and kept only in component state.
 import { useMutation } from "@tanstack/react-query";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { toApiJson } from "@/components/AttributeForm";
+import { CodeBlock } from "@/components/CodeBlock";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { OneTimeSecret } from "@/components/WebhookForm";
-import { CheckboxField, StatusMessage } from "@/components/form";
+import { CheckboxField, StatusMessage, controlClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { labelFor, useTenant } from "@/lib/tenant";
+import { cn } from "@/lib/utils";
 
 type ConfigPlan = components["schemas"]["ConfigPlanDto"];
 type ConfigChange = components["schemas"]["ConfigChangeDto"];
@@ -49,24 +52,28 @@ function Download() {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Export</h2>
+          <h2>Download the configuration</h2>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">
-          The tenant's settings, clients, connections, branding, roles, attributes, email templates, SMTP and webhooks
-          as a version 1 document. Secrets appear as <code>{"{configured: true}"}</code>; users and dynamic clients are
-          not included.
+          The tenant's settings, applications, connections, branding, roles, attributes, email templates, email delivery
+          and webhooks as one file (a version 1 configuration document). Secrets appear as{" "}
+          <code>{"{configured: true}"}</code>; users and self-registered apps are not included.
         </p>
         {download.error ? <ProblemAlert error={download.error} /> : null}
         <Button onClick={() => download.mutate()} disabled={download.isPending} data-testid="download-config">
           {download.isPending ? "Preparing…" : "Download JSON"}
         </Button>
         <StatusMessage message={status} />
-        <p className="text-muted-foreground">YAML, with secrets from environment variables or files, through the CLI:</p>
-        <pre className="bg-muted overflow-x-auto rounded-md p-3 text-xs" data-testid="config-cli">
-          {`anvilid tenant export ${tenant} -o ${tenant}.yaml\nanvilid tenant plan -f ${tenant}.yaml\nanvilid tenant apply -f ${tenant}.yaml`}
-        </pre>
+        <p className="text-muted-foreground">
+          The same as YAML, with secrets from environment variables or files, through the command line:
+        </p>
+        <CodeBlock
+          label="Command line"
+          testId="config-cli"
+          code={`anvilid tenant export ${tenant} -o ${tenant}.yaml\nanvilid tenant plan -f ${tenant}.yaml\nanvilid tenant apply -f ${tenant}.yaml`}
+        />
       </CardContent>
     </Card>
   );
@@ -113,7 +120,15 @@ function PlanView({ plan }: { plan: ConfigPlan }) {
       <ChangeList title="Delete (only with prune)" changes={plan.deletes} />
       <details>
         <summary className="cursor-pointer text-sm">Plan as text</summary>
-        <pre className="bg-muted mt-2 overflow-x-auto rounded-md p-3 text-xs">{plan.text}</pre>
+        {/* Long lines scroll inside a focusable, named region (keyboard users can scroll it). */}
+        <div
+          role="region"
+          aria-label="Plan as text"
+          tabIndex={0}
+          className="bg-muted mt-2 overflow-x-auto rounded-md p-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <pre className="text-xs">{plan.text}</pre>
+        </div>
       </details>
     </div>
   );
@@ -205,13 +220,13 @@ function PlanAndApply() {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Plan and apply</h2>
+          <h2>Apply a configuration file</h2>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <div className="space-y-1.5">
           <label htmlFor="config-file" className="block font-medium">
-            Document (JSON)
+            Configuration file (JSON)
           </label>
           <input
             id="config-file"
@@ -220,12 +235,15 @@ function PlanAndApply() {
             accept="application/json,.json"
             onChange={(e) => void choose(e.target.files?.[0])}
             aria-describedby="config-file-hint"
-            className="text-sm"
+            className={cn(
+              controlClass,
+              "file:bg-muted file:text-foreground cursor-pointer file:mr-3 file:cursor-pointer file:rounded file:border-0 file:px-2 file:py-0.5 file:text-sm file:font-medium",
+            )}
             data-testid="config-file"
           />
           <p id="config-file-hint" className="text-muted-foreground text-xs">
-            Planning changes nothing. Inline secrets in the document are sent to the server only, never stored by the
-            console.
+            Choosing a file shows what would change (the plan); nothing is changed until you apply. Secrets in the file
+            are sent to the server only, never stored by the console.
           </p>
           {fileIssue && (
             <p role="alert" className="text-destructive">
@@ -251,7 +269,7 @@ function PlanAndApply() {
         {plan.data && fileName && (
           <>
             <p className="text-muted-foreground">
-              Plan for <code>{fileName}</code>:
+              What applying <code>{fileName}</code> would change:
             </p>
             <PlanView plan={plan.data} />
             <Button
@@ -307,21 +325,18 @@ function PlanAndApply() {
 
 function ConfigPage() {
   const tenant = useTenant();
+  const title = labelFor("/t/$tenant/settings/config", tenant);
   return (
-    <section aria-labelledby="config-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/settings"
-        params={{ tenant }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        ← {labelFor("/t/$tenant/settings", tenant)}
-      </Link>
-      <h1 id="config-heading" className="text-xl font-semibold">
-        Configuration
-      </h1>
+    <div className="space-y-4">
+      <PageHeader
+        title={title}
+        tenant={tenant}
+        crumbs={[{ label: "Overview", to: "/t/$tenant", params: { tenant } }, { label: title }]}
+        description="Keep the tenant's setup in a file: download it, review the changes a file would make, then apply them."
+      />
       <Download />
       <PlanAndApply />
-    </section>
+    </div>
   );
 }
 

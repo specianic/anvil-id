@@ -8,6 +8,9 @@ import { type FormEvent, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { FormActions } from "@/components/FormActions";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { OneTimeSecret } from "@/components/WebhookForm";
 import {
@@ -20,7 +23,6 @@ import {
   lines,
   tokens,
 } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -34,15 +36,15 @@ type CimdPolicy = components["schemas"]["CimdPolicy"];
 type InitialAccessToken = components["schemas"]["InitialAccessTokenDto"];
 
 const DCR_OPTIONS: readonly { value: DcrPolicy; label: string }[] = [
-  { value: "disabled", label: "Disabled: /register answers 404" },
-  { value: "allow_listed", label: "Allow-listed: an initial access token is required" },
-  { value: "open", label: "Open: anyone may register a client" },
+  { value: "disabled", label: "No (the registration endpoint answers 404)" },
+  { value: "allow_listed", label: "Only with an initial access token" },
+  { value: "open", label: "Yes, any app" },
 ];
 
 const CIMD_OPTIONS: readonly { value: CimdPolicy; label: string }[] = [
-  { value: "disabled", label: "Disabled" },
-  { value: "allow_listed", label: "Allow-listed: only documents on the listed hosts" },
-  { value: "open", label: "Open: any https client_id URL" },
+  { value: "disabled", label: "No" },
+  { value: "allow_listed", label: "Only documents on the hosts below" },
+  { value: "open", label: "Yes, any https URL" },
 ];
 
 interface Values {
@@ -161,55 +163,55 @@ function PoliciesForm({ tenant }: { tenant: TenantView }) {
         <Card>
           <CardHeader>
             <CardTitle>
-              <h2>Registration endpoint (RFC 7591)</h2>
+              <h2>Apps that register themselves</h2>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <SelectField
-              label="Policy"
+              label="Let apps register themselves"
               value={values.dcrPolicy}
               onChange={(e) => set("dcrPolicy", e.target.value as DcrPolicy)}
               options={DCR_OPTIONS}
-              hint="Registered clients always need consent and PKCE."
+              hint="Dynamic client registration (RFC 7591) at /register. Apps registered this way always ask the user for consent and use PKCE."
               errors={errorsFor("dcr.policy")}
               data-testid="dcr-policy"
             />
             <TextareaField
-              label="Allowed redirect hosts"
+              label="Hosts apps may redirect back to"
               optional
               rows={3}
               value={values.redirectHosts}
               onChange={(e) => set("redirectHosts", e.target.value)}
-              hint="One host name or IP literal per line (no scheme or port). Empty = any host the redirect URI rules allow."
+              hint="Allowed redirect hosts: one host name or IP literal per line (no scheme or port). Empty: any host the redirect URI rules allow."
               errors={errorsFor("dcr.allowed_redirect_hosts")}
             />
             <TextField
-              label="Allowed scopes"
+              label="Scopes apps may ask for"
               optional
               value={values.scopes}
               onChange={(e) => set("scopes", e.target.value)}
-              hint="Space separated. Empty = openid profile email address phone. Admin scopes are refused."
+              hint="Space separated. Empty: openid profile email address phone. Admin scopes are always refused."
               errors={errorsFor("dcr.allowed_scopes")}
               autoComplete="off"
             />
             <TextareaField
-              label="Allowed resources"
+              label="APIs apps may ask for access to"
               optional
               rows={2}
               value={values.resources}
               onChange={(e) => set("resources", e.target.value)}
-              hint="RFC 8707 resource indicators, one per line. Also granted to metadata-document clients."
+              hint="Resource indicators (RFC 8707), one URL per line. Also applies to apps identified by a URL."
               errors={errorsFor("dcr.allowed_resources")}
             />
             <CheckboxField
-              label="Allow client_credentials"
+              label="Let registered apps call APIs as themselves"
               checked={values.clientCredentials}
               onChange={(e) => set("clientCredentials", e.target.checked)}
-              hint="Registered confidential clients may use the client credentials grant."
+              hint="Registered confidential apps may use the client credentials grant (no user involved)."
               errors={errorsFor("dcr.allow_client_credentials")}
             />
             <TextField
-              label="Maximum dynamic clients"
+              label="Most apps that can register"
               type="number"
               min={0}
               step={1}
@@ -223,31 +225,31 @@ function PoliciesForm({ tenant }: { tenant: TenantView }) {
         <Card>
           <CardHeader>
             <CardTitle>
-              <h2>Client ID Metadata Documents</h2>
+              <h2>Apps identified by a URL</h2>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <SelectField
-              label="Policy"
+              label="Accept apps that describe themselves at a URL"
               value={values.cimdPolicy}
               onChange={(e) => set("cimdPolicy", e.target.value as CimdPolicy)}
               options={CIMD_OPTIONS}
-              hint="A client whose client_id is an https URL is created from the document at that URL."
+              hint="Client ID Metadata Documents: an app whose client_id is an https URL is created from the document published at that URL."
               errors={errorsFor("cimd.policy")}
               data-testid="cimd-policy"
             />
             <TextareaField
-              label="Allowed hosts"
+              label="Hosts the documents may come from"
               optional
               rows={3}
               value={values.cimdHosts}
               onChange={(e) => set("cimdHosts", e.target.value)}
-              hint="One host per line; required for allow-listed."
+              hint="One host per line; required for “Only documents on the hosts below”."
               errors={errorsFor("cimd.allowed_hosts")}
             />
             <div className="grid gap-4 sm:grid-cols-2">
               <TextField
-                label="Minimum cache time (seconds)"
+                label="Re-read a document at most every (seconds)"
                 type="number"
                 min={60}
                 max={604800}
@@ -256,35 +258,35 @@ function PoliciesForm({ tenant }: { tenant: TenantView }) {
                 errors={errorsFor("cimd.min_cache_secs")}
               />
               <TextField
-                label="Maximum cache time (seconds)"
+                label="Re-read a document at least every (seconds)"
                 type="number"
                 min={60}
                 max={604800}
                 value={values.maxCache}
                 onChange={(e) => set("maxCache", e.target.value)}
-                hint="A document's max-age is clamped to these bounds (60 to 604800)."
+                hint="Cache time bounds: a document's max-age is clamped to them (60 to 604800)."
                 errors={errorsFor("cimd.max_cache_secs")}
               />
             </div>
           </CardContent>
         </Card>
         {!readOnly && (
-          <div className="space-y-2">
-            <Button type="submit" disabled={save.isPending} data-testid="save-registration">
-              {save.isPending ? "Saving…" : "Save registration settings"}
-            </Button>
-            <StatusMessage message={status} />
-          </div>
+          <FormActions
+            submitLabel="Save registration settings"
+            pending={save.isPending}
+            status={{ message: status }}
+            testId="save-registration"
+          />
         )}
       </fieldset>
     </form>
   );
 }
 
-function tokenState(t: InitialAccessToken): { label: string; variant: "secondary" | "outline" | "destructive" } {
-  if (t.revoked_at) return { label: "Revoked", variant: "destructive" };
-  if (t.usable) return { label: "Usable", variant: "secondary" };
-  return { label: "Expired or used up", variant: "outline" };
+function tokenState(t: InitialAccessToken): { label: string; tone: StatusTone } {
+  if (t.revoked_at) return { label: "Revoked", tone: "danger" };
+  if (t.usable) return { label: "Usable", tone: "success" };
+  return { label: "Expired or used up", tone: "neutral" };
 }
 
 const EXPIRY_OPTIONS = [
@@ -369,8 +371,8 @@ function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-muted-foreground text-sm">
-          Under the allow-listed policy, <code>POST /register</code> needs <code>Authorization: Bearer</code> with one
-          of these tokens. A refused registration does not use one up.
+          With “Only with an initial access token”, an app registering itself (<code>POST /register</code>) must send
+          one of these tokens as <code>Authorization: Bearer</code>. A refused registration does not use one up.
         </p>
         {issued && (
           <OneTimeSecret
@@ -422,7 +424,7 @@ function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
           <ProblemAlert error={query.error} />
         ) : (
           <div className="rounded-md border">
-            <Table aria-busy={query.isFetching}>
+            <Table aria-busy={query.isFetching} aria-label="Initial access tokens">
               <TableCaption className="sr-only">Initial access tokens</TableCaption>
               <TableHeader>
                 <TableRow>
@@ -459,7 +461,7 @@ function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
                         <TableCell>{formatDateTime(t.expires_at)}</TableCell>
                         <TableCell>{t.uses_remaining ?? "Unlimited"}</TableCell>
                         <TableCell>
-                          <Badge variant={state.variant}>{state.label}</Badge>
+                          <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
                         </TableCell>
                         <TableCell>
                           {!t.revoked_at && (
@@ -503,26 +505,26 @@ function RegistrationPage() {
   const tenant = useTenant();
   const query = useTenantView(tenant);
   return (
-    <section aria-labelledby="registration-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/settings"
-        params={{ tenant }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        ← {labelFor("/t/$tenant/settings", tenant)}
-      </Link>
-      <h1 id="registration-heading" className="text-xl font-semibold">
-        App registration
-      </h1>
-      <p className="text-muted-foreground text-sm" data-testid="registration-explainer">
-        Lets apps register themselves with this tenant (RFC 7591 dynamic registration and Client ID Metadata
-        Documents) instead of an administrator creating them. It has nothing to do with users signing up: that is
-        the{" "}
-        <Link to="/t/$tenant/settings" hash="sign-up" params={{ tenant }} className="underline underline-offset-4">
-          Sign-up
-        </Link>{" "}
-        setting in {labelFor("/t/$tenant/settings", tenant)}.
-      </p>
+    <div className="space-y-4">
+      <PageHeader
+        title={labelFor("/t/$tenant/settings/registration", tenant)}
+        tenant={tenant}
+        crumbs={[
+          { label: "Overview", to: "/t/$tenant", params: { tenant } },
+          { label: labelFor("/t/$tenant/settings/registration", tenant) },
+        ]}
+        description={
+          <span data-testid="registration-explainer">
+            Lets apps register themselves with this tenant (dynamic client registration, RFC 7591, and Client ID
+            Metadata Documents) instead of an administrator creating them. It has nothing to do with users signing
+            up: that is the{" "}
+            <Link to="/t/$tenant/settings" hash="sign-up" params={{ tenant }} className="underline underline-offset-4">
+              Sign-up
+            </Link>{" "}
+            setting in {labelFor("/t/$tenant/settings", tenant)}.
+          </span>
+        }
+      />
       {query.isPending ? (
         <div role="status" aria-label="Loading registration settings" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />
@@ -536,7 +538,7 @@ function RegistrationPage() {
           {query.data.slug !== SYSTEM_TENANT && <InitialAccessTokens tenant={query.data} />}
         </>
       )}
-    </section>
+    </div>
   );
 }
 

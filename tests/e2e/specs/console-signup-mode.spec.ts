@@ -1,5 +1,6 @@
 // C-H3 (07.1-17, review J5): the sign-up mode of an existing tenant is editable in the console.
-// Login settings starts with a Sign-up section; choosing Disabled and saving removes "Create an
+// Sign-in & sign-up starts with a Sign-up section (the page is one form in anchored sections with an
+// "On this page" index; 09.3-10); choosing Disabled and saving removes "Create an
 // account" from the tenant's sign-in page and makes /ui/registration refuse; choosing Open again
 // restores both. Runs in a tenant of its own, deleted afterwards.
 //
@@ -47,7 +48,7 @@ test('console: change the sign-up mode of an existing tenant', async ({ page, br
   const save = page.getByTestId('save-login-settings');
   const saved = page.getByTestId('login-settings-save-bar').getByRole('status');
 
-  await test.step('Login settings starts with the Sign-up section showing the current mode', async () => {
+  await test.step('Sign-in & sign-up starts with the Sign-up section showing the current mode', async () => {
     await openTenantPage(page, slug, 'settings');
     await expect(section.getByRole('heading', { level: 2, name: 'Sign-up' })).toBeVisible();
     // The first section of the form.
@@ -58,6 +59,30 @@ test('console: change the sign-up mode of an existing tenant', async ({ page, br
     // One Save for the whole page.
     await expect(page.getByTestId('login-settings-form').getByRole('button', { name: /^Save/ })).toHaveCount(1);
     await expectNoA11yViolations(page);
+  });
+
+  await test.step('the section index links each anchored section and moves focus to it', async () => {
+    const index = page.getByRole('navigation', { name: 'On this page' });
+    const links = index.getByRole('link');
+    await expect(links).toHaveText([
+      'Sign-up',
+      'Sign-in by email',
+      'Second factor',
+      'Social & enterprise login',
+      'Language',
+      'Roles in tokens',
+      'Advanced',
+      'More settings',
+    ]);
+    await expect(index.getByRole('link', { name: 'Advanced' })).toHaveAttribute('href', '#advanced');
+    await index.getByRole('link', { name: 'Advanced' }).click();
+    await expect(page.locator('#advanced')).toBeFocused();
+    await expect(page.locator('#advanced')).toBeInViewport();
+    await expect(page.locator('#advanced').getByRole('heading', { level: 2 })).toHaveText('Advanced');
+    // Jumping between sections is not a navigation: still on the page, no unsaved-changes prompt.
+    await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/settings`);
+    await index.getByRole('link', { name: 'Sign-up' }).click();
+    await expect(section).toBeFocused();
   });
 
   await test.step('Disabled: no "Create an account" and /ui/registration refuses', async () => {

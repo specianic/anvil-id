@@ -44,7 +44,7 @@ test('console: DCR policy, initial access token and dynamic client badge', async
     expect(res.status).toBe(404);
   });
 
-  await test.step('open the registration settings from Login settings and set DCR open', async () => {
+  await test.step('open App registration from Sign-in & sign-up and let apps register themselves', async () => {
     await openTenantPage(page, slug, 'settings');
     await expect(page.getByTestId('registration-settings-link')).toHaveText('App registration');
     await page.getByTestId('registration-settings-link').click();
@@ -54,6 +54,9 @@ test('console: DCR policy, initial access token and dynamic client badge', async
     await expect(page.getByTestId('registration-explainer')).toContainText('Lets apps register themselves');
     await expect(page.getByTestId('registration-explainer')).toContainText('nothing to do with users signing up');
     await expect(page.getByTestId('dcr-policy')).toHaveValue('disabled');
+    // Outcome-first label; the protocol term is in the hint.
+    await expect(page.getByLabel('Let apps register themselves')).toHaveValue('disabled');
+    await expect(page.getByTestId('registration-form')).toContainText('Dynamic client registration (RFC 7591)');
     await expectNoA11yViolations(page);
     await page.getByTestId('dcr-policy').selectOption('open');
     await page.getByTestId('save-registration').click();

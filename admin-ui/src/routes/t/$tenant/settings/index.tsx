@@ -4,10 +4,16 @@
 // headless flow API's allowed browser origins. One form with one Save (C-M12): a field-wise PATCH
 // of the tenant that sends only what changed, and an unsaved-changes guard. Links to the other
 // settings pages follow. Deleting the tenant lives on the Tenant settings page (/t/$tenant/tenant).
+//
+// The form is split into anchored sections (SECTIONS: ids are stable and linked from docs and other
+// pages, e.g. /t/$tenant/settings#sign-up) with an "On this page" index: a sticky column on desktop,
+// a wrapping row on a phone. Labels say what a setting does; the protocol term is in the hint.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, type MouseEvent, type ReactNode, useId, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
+import { FormActions } from "@/components/FormActions";
+import { PageHeader } from "@/components/PageHeader";
 import { labelFor, tenantQueryKey, useDiscovery, useTenant, useTenantView } from "@/lib/tenant";
 import type { components } from "@/api/schema";
 import { ProblemAlert } from "@/components/ProblemAlert";
@@ -18,8 +24,8 @@ import {
   CheckboxGroup,
   type FieldErrors,
   type FieldMessage,
+  Radio,
   SelectField,
-  StatusMessage,
   TextField,
 } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -36,10 +42,34 @@ type TokenClaimRule = components["schemas"]["TokenClaimRule"];
 type TokenTarget = components["schemas"]["TokenTarget"];
 
 const MFA_OPTIONS: readonly { value: MfaPolicy; label: string }[] = [
-  { value: "off", label: "Off" },
-  { value: "optional", label: "Optional (users who enrolled a second factor)" },
-  { value: "required", label: "Required (users without one enrol first)" },
+  { value: "off", label: "Never" },
+  { value: "optional", label: "When the user has set one up" },
+  { value: "required", label: "Always (users without one set it up first)" },
 ];
+
+/** The anchored sections of the page, in order. The ids are part of the console's URLs (#sign-up). */
+const SECTIONS = [
+  { id: "sign-up", title: "Sign-up" },
+  { id: "email-sign-in", title: "Sign-in by email" },
+  { id: "multi-factor", title: "Second factor" },
+  { id: "social-login", title: "Social & enterprise login" },
+  { id: "language", title: "Language" },
+  { id: "token-claims", title: "Roles in tokens" },
+  { id: "advanced", title: "Advanced" },
+  { id: "more-settings", title: "More settings" },
+] as const;
+type SectionId = (typeof SECTIONS)[number]["id"];
+const sectionTitle = (id: SectionId) => SECTIONS.find((s) => s.id === id)?.title ?? id;
+
+/** "Deutsch (de)" style names of language tags, in the admin's browser language. */
+function languageName(tag: string): string {
+  try {
+    const name = new Intl.DisplayNames([navigator.language], { type: "language" }).of(tag);
+    return name && name !== tag ? `${name} (${tag})` : tag;
+  } catch {
+    return tag;
+  }
+}
 
 const SIGN_UP_OPTIONS: readonly { value: RegistrationMode; label: string; hint: string }[] = [
   {
@@ -180,9 +210,10 @@ function useUiLocales(slug: string): { locales: string[]; failed: boolean } {
   return { locales, failed: query.isError };
 }
 
-function Section({ title, id, testId, children }: { title: string; id?: string; testId?: string; children: ReactNode }) {
+function Section({ id, testId, children }: { id: SectionId; testId?: string; children: ReactNode }) {
+  const title = sectionTitle(id);
   return (
-    <Card id={id} data-testid={testId} className="scroll-mt-4">
+    <Card id={id} data-testid={testId} tabIndex={-1} className="scroll-mt-4 focus:outline-none">
       <CardHeader>
         <CardTitle>
           <h2>{title}</h2>
@@ -220,15 +251,14 @@ function SignUpField({
         const id = `${name}-${o.value}`;
         return (
           <div key={o.value} className="flex items-start gap-2">
-            <input
+            <Radio
               id={id}
-              type="radio"
               name="registration"
               value={o.value}
               checked={value === o.value}
               onChange={() => onChange(o.value)}
               aria-describedby={`${id}-hint`}
-              className="mt-0.5 size-4 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="mt-0.5"
               data-testid={`sign-up-${o.value}`}
             />
             <div>
@@ -313,12 +343,12 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
       : null;
 
   const localeOptions = (locales.includes(values.default_locale) ? locales : [values.default_locale, ...locales]).map(
-    (l) => ({ value: l, label: l }),
+    (l) => ({ value: l, label: languageName(l) }),
   );
 
   const smtpHint = (
     <>
-      Needs an SMTP server (the tenant's{" "}
+      Needs email delivery (the tenant's{" "}
       <Link to="/t/$tenant/email/smtp" params={{ tenant: slug }} className="underline underline-offset-4">
         SMTP settings
       </Link>{" "}
@@ -353,7 +383,13 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
   return (
     <>
       <UnsavedChangesGuard blocker={blocker} />
-      <form onSubmit={submit} aria-label="Login settings" className="space-y-6" noValidate data-testid="login-settings-form">
+      <form
+        onSubmit={submit}
+        aria-label={`${labelFor("/t/$tenant/settings", slug)} settings`}
+        className="min-w-0 space-y-6"
+        noValidate
+        data-testid="login-settings-form"
+      >
         {save.error instanceof ApiError && save.error.status === 422 && (
           <p role="alert" className="text-destructive text-sm" data-testid="login-settings-invalid">
             The settings were not saved. Fix the errors below.
@@ -361,7 +397,7 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
         )}
         {otherError ? <ProblemAlert error={otherError} /> : null}
 
-        <Section title="Sign-up" id="sign-up" testId="sign-up-section">
+        <Section id="sign-up" testId="sign-up-section">
           <SignUpField value={values.registration} onChange={(mode) => set("registration", mode)} errors={errors.registration} />
           <p className="text-muted-foreground text-xs">
             This is about people creating accounts. Apps registering themselves are configured under{" "}
@@ -372,21 +408,12 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
           </p>
         </Section>
 
-        <Section title="Multi-factor authentication">
-          <SelectField
-            label="MFA policy"
-            name="mfa_policy"
-            value={values.mfa_policy}
-            onChange={(e) => set("mfa_policy", e.target.value as MfaPolicy)}
-            options={MFA_OPTIONS}
-            hint="A client may make this stricter; the strictest of tenant and client policy applies."
-            errors={errors.mfa_policy}
-          />
-        </Section>
-
-        <Section title="Passwordless sign-in by email">
+        <Section id="email-sign-in">
+          <p className="text-muted-foreground text-sm">
+            Let people sign in without a password, with a message sent to their email address.
+          </p>
           <CheckboxField
-            label="One-time sign-in code by email"
+            label="Sign in with a one-time code by email"
             name="email_otp"
             checked={values.email_otp}
             // Turning it on is refused without SMTP; turning it off is always possible.
@@ -396,7 +423,7 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
             errors={errors.email_otp}
           />
           <CheckboxField
-            label="Magic link by email"
+            label="Sign in with a link by email (magic link)"
             name="magic_link"
             checked={values.magic_link}
             disabled={smtpMissing && !values.magic_link && !saved.magic_link}
@@ -406,39 +433,58 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
           />
           {smtpMissing && (
             <p className="text-muted-foreground text-sm" data-testid="smtp-missing-hint">
-              No SMTP server is configured for this tenant, so email sign-in cannot be turned on.{" "}
+              This tenant cannot send email yet, so email sign-in cannot be turned on.{" "}
               <Link to="/t/$tenant/email/smtp" params={{ tenant: slug }} className="underline underline-offset-4">
-                Configure SMTP
+                Set up email delivery
               </Link>{" "}
               and reload this page.
             </p>
           )}
         </Section>
 
-        <Section title="Upstream connections">
+        <Section id="multi-factor">
+          <SelectField
+            label="Ask for a second factor"
+            name="mfa_policy"
+            value={values.mfa_policy}
+            onChange={(e) => set("mfa_policy", e.target.value as MfaPolicy)}
+            options={MFA_OPTIONS}
+            hint="The tenant's MFA policy (authenticator app or passkey after the password). An application may ask for more; the stricter of the two applies."
+            errors={errors.mfa_policy}
+          />
+        </Section>
+
+        <Section id="social-login">
+          <p className="text-muted-foreground text-sm">
+            How sign-ins through{" "}
+            <Link to="/t/$tenant/connections" params={{ tenant: slug }} className="underline underline-offset-4">
+              social and enterprise connections
+            </Link>{" "}
+            are matched to accounts.
+          </p>
           <CheckboxField
             label="Link verified emails automatically"
             name="auto_link"
-            hint="An upstream sign-in with a trusted, verified email equal to an existing account's verified email is linked to that account."
+            hint="A sign-in through a connection whose trusted, verified email equals an existing account's verified email is linked to that account."
             checked={values.auto_link}
             onChange={(e) => set("auto_link", e.target.checked)}
             errors={errors.auto_link}
           />
           <SelectField
-            label="Account creation through connections"
+            label="Create accounts on first sign-in through a connection"
             name="upstream_registration"
             value={values.upstream_registration}
             onChange={(e) => set("upstream_registration", e.target.value as UpstreamChoice)}
             options={[
               { value: "follow", label: `Follow the sign-up setting (currently: ${SIGN_UP_LABEL[values.registration]})` },
-              { value: "allow", label: "Allow: first upstream sign-in creates an account" },
-              { value: "deny", label: "Deny: only existing or linked accounts" },
+              { value: "allow", label: "Yes: the first sign-in creates an account" },
+              { value: "deny", label: "No: only existing or linked accounts" },
             ]}
             errors={errors.upstream_registration}
           />
         </Section>
 
-        <Section title="Language">
+        <Section id="language">
           <SelectField
             label="Default language"
             name="default_locale"
@@ -448,16 +494,16 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
             hint={
               localesFailed
                 ? "The list of available languages could not be loaded."
-                : "Used when neither ui_locales nor the browser's Accept-Language matches."
+                : "Sign-in pages use it when the person's browser language is not offered (the app's ui_locales and the browser's Accept-Language come first)."
             }
             errors={errors.default_locale}
           />
         </Section>
 
-        <Section title="Token claims" testId="claim-mapping-form">
+        <Section id="token-claims" testId="claim-mapping-form">
           <p className="text-muted-foreground text-sm">
-            Which tokens carry the user's roles and permissions. A claim with a required scope appears only when the
-            client was granted that scope. Attribute claims are set on each{" "}
+            Which tokens carry the user's roles and permissions (token claims). A claim with a required scope appears
+            only when the application was granted that scope. Attribute claims are set on each{" "}
             <Link to="/t/$tenant/attributes" params={{ tenant: slug }} className="underline underline-offset-4">
               attribute
             </Link>
@@ -495,7 +541,7 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
                       optional
                       value={v.scope}
                       onChange={(e) => setRule(key, { scope: e.target.value })}
-                      hint="Empty = always included."
+                      hint="Empty: always included."
                       errors={errors[`claims.${key}.scope`]}
                       autoComplete="off"
                     />
@@ -506,18 +552,18 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
           })}
         </Section>
 
-        <Section title="Authorization requests and headless sign-in" testId="par-headless-form">
+        <Section id="advanced" testId="par-headless-form">
           <CheckboxField
-            label="Require PAR for all clients"
+            label="Apps must send sign-in requests server-to-server first"
             name="require_pushed_authorization_requests"
-            hint="Every client of this tenant must send its authorization requests to the pushed authorization request endpoint first (RFC 9126). Clients can also require it individually."
+            hint="Pushed authorization requests (PAR, RFC 9126) for every application of this tenant: the request parameters never travel in the browser URL. Applications can also require it individually."
             checked={values.require_par}
             onChange={(e) => set("require_par", e.target.checked)}
             errors={parErrors}
             data-testid="tenant-require-par"
           />
           <fieldset className="space-y-3 rounded-md border p-4" data-testid="headless-origins">
-            <legend className="px-1 text-sm font-medium">Headless API allowed origins</legend>
+            <legend className="px-1 text-sm font-medium">Browser apps that may build their own sign-in screens</legend>
             <p className="text-muted-foreground text-sm">
               Single-page apps on these exact origins may call the headless flow API from the browser. Use{" "}
               <code>https://host[:port]</code> without a path or wildcard; the app must be on the same site as the
@@ -572,18 +618,20 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
         </Section>
 
         <div
-          className="bg-background sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t py-3"
+          className="bg-background sticky bottom-0 z-10 flex flex-wrap items-start gap-3 border-t py-3"
           data-testid="login-settings-save-bar"
         >
-          <Button type="submit" disabled={save.isPending} data-testid="save-login-settings">
-            {save.isPending ? "Saving…" : "Save login settings"}
-          </Button>
+          <FormActions
+            submitLabel="Save changes"
+            pending={save.isPending}
+            status={{ message: status }}
+            testId="save-login-settings"
+          />
           {form.isDirty && (
-            <span className="text-muted-foreground text-sm" data-testid="login-settings-dirty">
+            <span className="text-muted-foreground py-2 text-sm" data-testid="login-settings-dirty">
               Unsaved changes
             </span>
           )}
-          <StatusMessage message={status} />
         </div>
       </form>
     </>
@@ -595,10 +643,10 @@ function MoreSettings() {
   const tenant = useTenant();
   const link = "font-medium underline underline-offset-4";
   return (
-    <Card>
+    <Card id="more-settings" tabIndex={-1} className="scroll-mt-4 focus:outline-none">
       <CardHeader>
         <CardTitle>
-          <h2>More settings</h2>
+          <h2>{sectionTitle("more-settings")}</h2>
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -608,27 +656,31 @@ function MoreSettings() {
               App registration
             </Link>{" "}
             <span className="text-muted-foreground">
-              Lets apps register themselves (RFC 7591, Client ID Metadata Documents, initial access tokens). Not about
-              user sign-up.
+              Let apps register themselves (dynamic client registration, RFC 7591, and Client ID Metadata Documents).
+              Not about people signing up.
             </span>
           </li>
           <li>
             <Link to="/t/$tenant/settings/config" params={{ tenant }} className={link} data-testid="config-settings-link">
               Configuration
             </Link>{" "}
-            <span className="text-muted-foreground">Export the tenant as a document, plan and apply changes.</span>
+            <span className="text-muted-foreground">
+              Download the tenant as a file, preview and apply changes from one.
+            </span>
           </li>
           <li>
             <Link to="/t/$tenant/password-profiles" params={{ tenant }} className={link} data-testid="password-profiles-link">
               Password import
             </Link>{" "}
-            <span className="text-muted-foreground">Firebase scrypt parameters for imported password hashes.</span>
+            <span className="text-muted-foreground">
+              Let users imported from Firebase keep their passwords (scrypt parameters).
+            </span>
           </li>
           <li>
             <Link to="/t/$tenant/webhooks" params={{ tenant }} className={link}>
               Webhooks
             </Link>{" "}
-            <span className="text-muted-foreground">Signed event deliveries to your endpoints.</span>
+            <span className="text-muted-foreground">Tell your servers when something happens (signed HTTP calls).</span>
           </li>
         </ul>
       </CardContent>
@@ -636,15 +688,57 @@ function MoreSettings() {
   );
 }
 
+/**
+ * The in-page section index. Links keep their #id href (copyable, works without script) but scroll
+ * and focus the section themselves: a fragment navigation would go through the router's history
+ * listener and the unsaved-changes guard.
+ */
+function SectionIndex() {
+  const jump = (e: MouseEvent<HTMLAnchorElement>, id: SectionId) => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    e.preventDefault();
+    target.scrollIntoView({ block: "start" });
+    target.focus({ preventScroll: true });
+  };
+  return (
+    <nav aria-label="On this page" className="lg:sticky lg:top-4 lg:self-start" data-testid="settings-section-index">
+      <p
+        className="text-muted-foreground mb-2 hidden text-xs font-medium tracking-wide uppercase lg:block"
+        aria-hidden="true"
+      >
+        On this page
+      </p>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm lg:flex-col lg:gap-1">
+        {SECTIONS.map((s) => (
+          <li key={s.id}>
+            <a
+              href={`#${s.id}`}
+              onClick={(e) => jump(e, s.id)}
+              className="text-link inline-block rounded-sm py-1 underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              {s.title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 function SignInSettingsPage() {
   const tenant = useTenant();
   const query = useTenantView(tenant);
+  const title = labelFor("/t/$tenant/settings", tenant);
 
   return (
-    <section aria-labelledby="settings-heading" className="space-y-4">
-      <h1 id="settings-heading" className="text-xl font-semibold">
-        {labelFor("/t/$tenant/settings", tenant)}
-      </h1>
+    <div className="space-y-4">
+      <PageHeader
+        title={title}
+        tenant={tenant}
+        crumbs={[{ label: "Overview", to: "/t/$tenant", params: { tenant } }, { label: title }]}
+        description="Who can create an account, how people sign in, and what their tokens carry."
+      />
       {query.isPending ? (
         <div role="status" aria-label="Loading sign-in settings" className="space-y-2">
           <Skeleton className="h-6 w-1/2" />
@@ -654,12 +748,15 @@ function SignInSettingsPage() {
         <ProblemAlert error={query.error} />
       ) : (
         // The form keeps local edits; it is keyed by tenant so another tenant starts fresh.
-        <>
-          <SettingsForm key={query.data.id} tenant={query.data} />
-          <MoreSettings />
-        </>
+        <div className="grid gap-6 lg:grid-cols-[11rem_minmax(0,1fr)]">
+          <SectionIndex />
+          <div className="min-w-0 space-y-6">
+            <SettingsForm key={query.data.id} tenant={query.data} />
+            <MoreSettings />
+          </div>
+        </div>
       )}
-    </section>
+    </div>
   );
 }
 

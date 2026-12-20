@@ -1,4 +1,4 @@
-// Cross-cutting console safety (07.1-17, review section 4): leaving Login settings with unsaved
+// Cross-cutting console safety (07.1-17, review section 4): leaving Sign-in & sign-up with unsaved
 // changes asks first (Stay keeps the edit, Leave discards it); a saved form leaves freely; deleting
 // a tenant requires typing its slug exactly (wrong text or case keeps the button disabled, Cancel
 // keeps the tenant); the SMTP page states the instance's real SMTP state, read from /system/info
@@ -33,7 +33,7 @@ test('console safety: unsaved-changes guard, typed tenant deletion, true SMTP st
     await expect(page.getByRole('heading', { level: 1, name: 'Sign-in & sign-up' })).toBeVisible();
     await expectNoA11yViolations(page);
     // A new tenant asks for a second factor from users who enrolled one (MfaPolicy default).
-    const mfa = page.getByLabel('MFA policy');
+    const mfa = page.getByLabel('Ask for a second factor');
     await expect(mfa).toHaveValue('optional');
     await expect(page.getByTestId('login-settings-dirty')).toHaveCount(0);
     await mfa.selectOption('required');
@@ -56,7 +56,7 @@ test('console safety: unsaved-changes guard, typed tenant deletion, true SMTP st
 
   await test.step('a saved form leaves without a prompt; undoing an edit clears the guard', async () => {
     await openTenantPage(page, slug, 'settings');
-    const mfa = page.getByLabel('MFA policy');
+    const mfa = page.getByLabel('Ask for a second factor');
     await expect(mfa).toHaveValue('optional');
     await mfa.selectOption('off');
     await page.getByTestId('save-login-settings').click();
