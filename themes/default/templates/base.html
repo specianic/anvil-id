@@ -8,15 +8,18 @@
 <link rel="stylesheet" href="{{ page.asset_base }}/anvil.css">
 {% if page.theme_css %}<link rel="stylesheet" href="{{ page.theme_css }}">
 {% endif %}{% block head %}{% endblock %}</head>
-<body>
+{# Blocks (1.3): body_attrs (attributes of <body>, e.g. ` class="anvil-layout-account"`), frame
+    (the page frame; default: the sign-in card below), footer (below the frame; empty by
+    default). A base.html override without these blocks keeps the card layout everywhere. -#}
+<body{% block body_attrs %}{% endblock %}>
 {% if page.dev_mode %}
 <div class="anvil-dev-banner" role="status" id="dev-mode-banner">{{ t("dev.banner") }}</div>
 {% endif %}
-<main id="main" aria-labelledby="page-heading">
+{% block frame %}<main id="main" aria-labelledby="page-heading">
 {% if page.theme_css %}<span class="anvil-logo" role="img" aria-label="{{ page.tenant_name | default(page.title) }}"></span>
 {% endif %}{% if page.tenant_name %}<p class="anvil-tenant">{{ page.tenant_name }}</p>{% endif %}
 <h1 id="page-heading">{% block heading %}{{ page.title }}{% endblock %}</h1>
 {% block content %}{% endblock %}
 </main>
-</body>
+{% endblock %}{% block footer %}{% endblock %}</body>
 </html>

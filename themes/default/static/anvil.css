@@ -147,19 +147,21 @@ form {
   gap: var(--anvil-space-4);
 }
 
+/* Labels are block-level (not a flex column), so inline parts such as "(optional)" stay on the
+   label's line. The gap to the control comes from the .anvil-field column. */
 label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--anvil-space-1);
+  display: block;
   color: var(--anvil-muted);
   font-size: var(--anvil-text-small);
   font-weight: 500;
   line-height: 1.25rem;
 }
 
-/* Inputs keep 16 px text so mobile browsers do not zoom the page on focus. */
-input,
-textarea {
+/* Inputs keep 16 px text so mobile browsers do not zoom the page on focus. Checkboxes and radios
+   keep their own size (they are not 44 px blocks); see .anvil-check. */
+input:not([type="checkbox"]):not([type="radio"]),
+textarea,
+select {
   width: 100%;
   min-width: 0;
   min-height: 2.75rem;
@@ -175,6 +177,7 @@ textarea {
 /* Visible focus for every control (WCAG 2.4.7); never removed, never covered by fixed content. */
 input:focus-visible,
 textarea:focus-visible,
+select:focus-visible,
 button:focus-visible,
 summary:focus-visible {
   outline: 3px solid var(--anvil-focus);
@@ -193,6 +196,49 @@ button {
   cursor: pointer;
 }
 
+/* Selects look like the text inputs; the native arrow stays (no images in the default theme). */
+select {
+  cursor: pointer;
+}
+
+/* Checkboxes and radios: a fixed box next to their label, never stretched to the field width. */
+input[type="checkbox"],
+input[type="radio"] {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.125rem 0 0;
+  accent-color: var(--anvil-link);
+}
+
+/* One row: the checkbox or radio, then its label text (B3). The older markup (an .anvil-field
+   whose first child is the checkbox or radio) gets the same row. */
+.anvil-check,
+.anvil-field:has(> input[type="checkbox"]:first-child),
+.anvil-field:has(> input[type="radio"]:first-child) {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--anvil-space-2);
+}
+
+.anvil-check label,
+.anvil-field:has(> input[type="checkbox"]:first-child) > label,
+.anvil-field:has(> input[type="radio"]:first-child) > label {
+  color: var(--anvil-text);
+  font-size: var(--anvil-text-body);
+  font-weight: 400;
+  line-height: 1.5rem;
+  cursor: pointer;
+}
+
+/* Hint below a field (format, rules); the field's aria-describedby points at it. */
+.anvil-field-hint {
+  margin: 0;
+  color: var(--anvil-muted);
+  font-size: var(--anvil-text-small);
+}
+
 .anvil-error {
   color: var(--anvil-danger);
   font-size: var(--anvil-text-small);
@@ -200,6 +246,8 @@ button {
 
 /* Layout helpers used by the default templates. */
 
+/* The banner is as wide as the content below it: the sign-in card, the wider account card of an
+   older base.html, or the whole page in the account layout. */
 .anvil-dev-banner {
   width: 100%;
   max-width: 26rem;
@@ -235,12 +283,15 @@ button {
 }
 
 .anvil-field-invalid input,
-input[aria-invalid="true"] {
+.anvil-field-invalid select,
+input[aria-invalid="true"],
+select[aria-invalid="true"] {
   border-color: var(--anvil-danger);
 }
 
 input:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+select:focus-visible {
   border-color: var(--anvil-focus);
 }
 
@@ -292,7 +343,8 @@ button:hover {
   justify-content: space-between;
   gap: var(--anvil-space-2) var(--anvil-space-4);
   margin-top: 1.25rem;
-  font-size: var(--anvil-text-small);
+  /* Help and way-forward links use the body size (13 px was too small to read and hit). */
+  font-size: var(--anvil-text-body);
 }
 
 /* Links between pages are targets of at least 24x24 CSS px (WCAG 2.5.8). */
@@ -380,6 +432,108 @@ button.anvil-secondary:hover,
 .anvil-table button:hover {
   filter: none;
   background: var(--anvil-code-bg);
+}
+
+/* Button variants (one primary action per view). Built from theme variables only, so a branded
+   tenant's colours apply: primary = the bare `button` (fill --anvil-primary), secondary = outlined
+   in --anvil-link (alias of .anvil-secondary), ghost = text-only in --anvil-link, danger = red
+   outline on --anvil-danger-bg for remove, revoke and unlink. .anvil-button-link looks like a link. */
+button.anvil-button-primary,
+.anvil-table button.anvil-button-primary {
+  min-height: 2.75rem;
+  padding: 0.625rem var(--anvil-space-4);
+  font-size: inherit;
+  color: var(--anvil-primary-text);
+  background: var(--anvil-primary);
+  border: 0;
+}
+
+button.anvil-button-secondary {
+  color: var(--anvil-link);
+  background: transparent;
+  border: 1px solid var(--anvil-link);
+}
+
+button.anvil-button-ghost {
+  color: var(--anvil-link);
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+button.anvil-button-danger {
+  color: var(--anvil-danger);
+  background: var(--anvil-danger-bg);
+  border: 1px solid var(--anvil-danger);
+}
+
+button.anvil-button-link {
+  min-height: 1.5rem;
+  padding: 0;
+  color: var(--anvil-link);
+  background: transparent;
+  border: 0;
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+button.anvil-button-secondary:hover,
+button.anvil-button-ghost:hover {
+  filter: none;
+  background: var(--anvil-code-bg);
+}
+
+button.anvil-button-danger:hover {
+  filter: none;
+  background: var(--anvil-surface);
+}
+
+button.anvil-button-link:hover {
+  filter: none;
+  text-decoration-thickness: 2px;
+}
+
+/* Form-level error above the fields ("The email or password is wrong."). */
+.anvil-form-error {
+  margin: 0;
+  padding: var(--anvil-space-2) var(--anvil-space-3);
+  color: var(--anvil-danger);
+  background: var(--anvil-danger-bg);
+  border: 1px solid var(--anvil-danger);
+  border-inline-start-width: 4px;
+  border-radius: var(--anvil-card-radius);
+}
+
+/* "Error" label of the error pages: icon plus word in the danger colour. Without an inline icon the
+   label draws its own round "!" mark from CSS (no image, no inline style). */
+.anvil-error-label {
+  display: flex;
+  align-items: center;
+  gap: var(--anvil-space-2);
+  margin: 0 0 var(--anvil-space-3);
+  color: var(--anvil-danger);
+  font-size: var(--anvil-text-small);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.anvil-error-label .anvil-icon {
+  flex: none;
+}
+
+.anvil-error-label:not(:has(.anvil-icon))::before {
+  content: "!" / "";
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.75rem;
+  line-height: 1;
 }
 
 /* Sign-in page: the passkey form sits below the password form. */
@@ -523,7 +677,8 @@ form > p {
 }
 
 /* Account pages: a wider card for the tables, section navigation, sections. */
-main:has(> .anvil-account-nav) {
+main:has(> .anvil-account-nav),
+body:has(main > .anvil-account-nav) .anvil-dev-banner {
   max-width: 50rem;
 }
 
@@ -802,4 +957,427 @@ main:has(> .anvil-account-nav) {
    screens. */
 .anvil-account-header strong {
   overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Account layout (1.3). Opt-in: account_base.html puts class="anvil-layout-account" on <body>
+   through {% block body_attrs %} and its own markup through {% block frame %}. An operator's
+   base.html without these blocks keeps the older card layout above.
+   Desktop: header bar, grouped side navigation and a content column (forms capped at 28rem).
+   Phone: the navigation is one horizontally scrollable row; nothing overflows the page.
+   --------------------------------------------------------------------------------------------- */
+
+/* Group headings are only shown in the side navigation (visually hidden elsewhere, still read as
+   the label of their list). */
+.anvil-account-nav-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Older base.html: the groups sit side by side in the wrapping tab row. */
+.anvil-account-nav:has(.anvil-account-nav-group) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+body.anvil-layout-account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: auto;
+  align-content: start;
+  justify-content: stretch;
+  align-items: start;
+  gap: 0;
+  padding: 0;
+}
+
+.anvil-layout-account .anvil-dev-banner {
+  grid-column: 1 / -1;
+  max-width: none;
+  border-width: 0 0 1px;
+}
+
+.anvil-layout-account .anvil-account-header {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--anvil-space-2) var(--anvil-space-4);
+  margin: 0;
+  padding: var(--anvil-space-3) var(--anvil-space-6);
+  background: var(--anvil-surface);
+  border-bottom: 1px solid var(--anvil-border);
+  font-size: var(--anvil-text-small);
+}
+
+.anvil-layout-account .anvil-account-header p {
+  margin: 0;
+  min-width: 0;
+}
+
+.anvil-layout-account .anvil-account-header form {
+  display: block;
+}
+
+.anvil-layout-account .anvil-account-header button {
+  min-height: 2.25rem;
+  padding: 0.375rem var(--anvil-space-3);
+  font-size: var(--anvil-text-small);
+}
+
+.anvil-layout-account .anvil-account-header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+}
+
+/* Tenant (and logo) at the start of the bar; the signed-in user and Sign out at the end. */
+.anvil-account-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--anvil-space-2);
+  min-width: 0;
+  margin-inline-end: auto;
+}
+
+.anvil-account-brand .anvil-tenant {
+  margin: 0;
+  color: var(--anvil-text);
+  font-size: var(--anvil-text-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.anvil-layout-account .anvil-account-nav {
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--anvil-space-4);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--anvil-border);
+}
+
+.anvil-layout-account .anvil-account-nav:has(.anvil-account-nav-group) {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0 1.25rem;
+}
+
+.anvil-layout-account .anvil-account-nav ul {
+  flex-wrap: nowrap;
+}
+
+.anvil-layout-account .anvil-account-nav a {
+  white-space: nowrap;
+}
+
+main.anvil-account-main {
+  width: 100%;
+  min-width: 0;
+  max-width: 42rem;
+  padding: var(--anvil-space-6) var(--anvil-space-4) var(--anvil-space-12);
+  background: transparent;
+  border: 0;
+}
+
+/* Forms and prose keep a readable ~28rem column; tables may use the full column. */
+.anvil-account-main form:not(.anvil-table form),
+.anvil-account-main .anvil-field,
+.anvil-account-main .anvil-account-section > p {
+  max-width: 28rem;
+}
+
+.anvil-account-main h1 {
+  margin-bottom: var(--anvil-space-4);
+}
+
+@media (min-width: 48rem) {
+  body.anvil-layout-account {
+    grid-template-columns: minmax(var(--anvil-space-6), 1fr) 13rem minmax(0, 42rem) minmax(var(--anvil-space-6), 1fr);
+    column-gap: var(--anvil-space-8);
+  }
+
+  .anvil-layout-account .anvil-account-header {
+    padding-inline: var(--anvil-space-8);
+  }
+
+  .anvil-layout-account .anvil-account-nav,
+  .anvil-layout-account .anvil-account-nav:has(.anvil-account-nav-group) {
+    grid-column: 2;
+    position: sticky;
+    top: 0;
+    flex-direction: column;
+    gap: var(--anvil-space-6);
+    padding: var(--anvil-space-8) 0;
+    overflow: visible;
+    border-bottom: 0;
+  }
+
+  .anvil-layout-account .anvil-account-nav ul {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .anvil-layout-account .anvil-account-nav a {
+    width: 100%;
+    min-height: 2.25rem;
+    padding-inline: var(--anvil-space-3);
+    border-bottom: 0;
+    border-inline-start: 3px solid transparent;
+    white-space: normal;
+  }
+
+  .anvil-layout-account .anvil-account-nav a[aria-current="page"] {
+    border-inline-start-color: var(--anvil-link);
+    background: var(--anvil-surface);
+  }
+
+  .anvil-layout-account .anvil-account-nav-heading {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0 0 var(--anvil-space-1);
+    padding-inline: var(--anvil-space-3);
+    overflow: visible;
+    clip-path: none;
+    color: var(--anvil-muted);
+    font-size: var(--anvil-text-small);
+    font-weight: 600;
+    white-space: normal;
+  }
+
+  .anvil-layout-account main.anvil-account-main {
+    grid-column: 3;
+    padding: var(--anvil-space-8) 0 var(--anvil-space-16);
+  }
+
+  .anvil-layout-account .anvil-footer {
+    grid-column: 2 / 4;
+  }
+}
+
+/* Wider screens: buttons take their content's width in the account content column (the narrow
+   sign-in card keeps full-width buttons). */
+@media (min-width: 40rem) {
+  .anvil-account-main form > button,
+  .anvil-account-main .anvil-actions button {
+    flex: none;
+    align-self: flex-start;
+    width: auto;
+  }
+}
+
+/* Method rows (security page): title, description, status, action. */
+.anvil-method-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--anvil-space-1) var(--anvil-space-4);
+  align-items: start;
+  padding: var(--anvil-space-4) 0;
+  border-top: 1px solid var(--anvil-border);
+}
+
+.anvil-method-row > :is(h2, h3, p) {
+  grid-column: 1;
+  margin: 0;
+}
+
+.anvil-method-row > form,
+.anvil-method-row > .anvil-actions {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: center;
+}
+
+@media (max-width: 30rem) {
+  .anvil-method-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .anvil-method-row > form,
+  .anvil-method-row > .anvil-actions {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
+/* Status line with a mark that is not colour alone: .anvil-status-ok (on), -off, -warn. The bare
+   .anvil-status class (status code of the error page) has no box styling. */
+.anvil-status-ok,
+.anvil-status-off,
+.anvil-status-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--anvil-space-1);
+  font-size: var(--anvil-text-small);
+  font-weight: 600;
+}
+
+.anvil-status-ok::before,
+.anvil-status-off::before,
+.anvil-status-warn::before {
+  content: "" / "";
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.anvil-status-ok {
+  color: var(--anvil-success);
+}
+
+.anvil-status-ok::before {
+  background: currentColor;
+}
+
+.anvil-status-off {
+  color: var(--anvil-muted);
+}
+
+.anvil-status-warn {
+  color: var(--anvil-warning-text);
+}
+
+.anvil-status-warn::before {
+  border-radius: 0;
+  background: var(--anvil-warning-border);
+}
+
+/* Small label next to a name ("This device", "Verified"). */
+.anvil-badge {
+  display: inline-block;
+  padding: 0 var(--anvil-space-2);
+  color: var(--anvil-text);
+  background: var(--anvil-code-bg);
+  border: 1px solid var(--anvil-border);
+  border-radius: var(--anvil-radius);
+  font-size: var(--anvil-text-small);
+  font-weight: 600;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+/* Absolute UTC time shown next to a relative one ("2 hours ago · 2026-12-20 10:00 UTC"). */
+.anvil-time-secondary {
+  color: var(--anvil-muted);
+  font-size: var(--anvil-text-small);
+}
+
+/* Account overview: one card per area. */
+.anvil-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--anvil-space-4);
+  margin: 0 0 var(--anvil-space-6);
+  padding: 0;
+  list-style: none;
+}
+
+.anvil-overview-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--anvil-space-2);
+  min-width: 0;
+  padding: var(--anvil-space-4);
+  background: var(--anvil-surface);
+  border: 1px solid var(--anvil-border);
+  border-radius: var(--anvil-card-radius);
+}
+
+.anvil-overview-card > :is(h2, h3, p) {
+  margin: 0;
+}
+
+/* Brand: initials when the tenant has no logo. */
+.anvil-monogram {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  color: var(--anvil-primary-text);
+  background: var(--anvil-primary);
+  border-radius: var(--anvil-radius);
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+/* "to continue to {app}" below the sign-in heading. */
+.anvil-continue-to {
+  margin: calc(-1 * var(--anvil-space-4)) 0 var(--anvil-space-6);
+  color: var(--anvil-muted);
+}
+
+/* Footer slot (privacy and terms links, language switcher), below the card or the account column. */
+.anvil-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--anvil-space-2) var(--anvil-space-4);
+  width: 100%;
+  max-width: 26rem;
+  color: var(--anvil-muted);
+  font-size: var(--anvil-text-small);
+}
+
+.anvil-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+}
+
+.anvil-layout-account .anvil-footer {
+  max-width: none;
+  padding: var(--anvil-space-4);
+}
+
+/* Language switcher without JavaScript: a GET form with a select and a button, or a list of links. */
+.anvil-language-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--anvil-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.anvil-language-switcher select {
+  width: auto;
+  min-height: 2.25rem;
+  padding-block: var(--anvil-space-1);
+}
+
+.anvil-language-switcher button {
+  min-height: 2.25rem;
+  padding: 0.375rem var(--anvil-space-3);
+  font-size: var(--anvil-text-small);
+}
+
+.anvil-language-switcher a[aria-current="true"] {
+  color: var(--anvil-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+@media (forced-colors: active) {
+  select,
+  .anvil-overview-card,
+  .anvil-badge {
+    border: 1px solid CanvasText;
+  }
+
+  .anvil-layout-account .anvil-account-nav a[aria-current="page"] {
+    border-inline-start-color: Highlight;
+  }
 }

@@ -313,3 +313,75 @@ async fn logo_rule_and_logo_route_headers() {
     );
     assert_eq!(app.get("/theme/logo/..%2f..%2fetc").await.status, 404);
 }
+
+/// The button variants of the default stylesheet are built from theme variables only, so a branded
+/// tenant's primary and danger colours (generated theme stylesheet, linked after anvil.css) apply
+/// to `.anvil-button-primary` / `.anvil-button-danger` too (1.3, UI-11).
+#[tokio::test]
+async fn button_variants_follow_the_branded_primary_and_danger_colours() {
+    let app = TestApp::new().await;
+    let css = app.get("/assets/anvil.css").await;
+    assert_eq!(css.status, 200);
+    let css = css.text();
+    for selector in [
+        "button.anvil-button-primary",
+        "button.anvil-button-secondary",
+        "button.anvil-button-ghost",
+        "button.anvil-button-danger",
+        "button.anvil-button-link",
+        "button.anvil-secondary",
+        ".anvil-check",
+        ".anvil-layout-account",
+    ] {
+        assert!(css.contains(selector), "default stylesheet has {selector}");
+    }
+    // Each variant rule takes its colours from variables, never from literals.
+    for (selector, vars) in [
+        (
+            "button.anvil-button-primary,",
+            &["var(--anvil-primary-text)", "var(--anvil-primary)"][..],
+        ),
+        (
+            "button.anvil-button-danger {",
+            &["var(--anvil-danger)", "var(--anvil-danger-bg)"][..],
+        ),
+        ("button.anvil-button-secondary {", &["var(--anvil-link)"][..]),
+    ] {
+        let start = css.find(selector).unwrap_or_else(|| panic!("{selector}"));
+        let rule = &css[start..start + css[start..].find('}').expect("rule ends")];
+        for var in vars {
+            assert!(rule.contains(var), "{selector} uses {var}: {rule}");
+        }
+        assert!(!rule.contains('#'), "{selector} has no literal colour: {rule}");
+    }
+    // Checkboxes and radios are excluded from the 44 px input sizing rule (B3).
+    assert!(
+        css.contains("input:not([type=\"checkbox\"]):not([type=\"radio\"]),"),
+        "sizing rule excludes checkboxes"
+    );
+
+    brand(
+        &app,
+        BrandingScope::Tenant,
+        BrandingInput {
+            tokens: ThemeTokens {
+                colors: ThemeColors {
+                    primary: Some("#123456".into()),
+                    danger: Some("#9f1239".into()),
+                    ..ThemeColors::default()
+                },
+                ..ThemeTokens::default()
+            },
+            custom_css: None,
+        },
+    )
+    .await;
+    let text = app.get("/theme/theme.css").await.text();
+    assert!(text.contains("--anvil-primary:#123456"), "{text}");
+    assert!(text.contains("--anvil-danger:#9f1239"), "{text}");
+    // The theme stylesheet is linked after anvil.css, so its variables win.
+    let html = app.get("/ui/no-such-page").await.html();
+    let base = html.find("/assets/anvil.css").expect("anvil.css linked");
+    let theme = html.find("/theme/theme.css").expect("theme linked");
+    assert!(base < theme, "theme after anvil.css: {html}");
+}
