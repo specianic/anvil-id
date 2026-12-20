@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 09.3-12-PLAN.md
-last_updated: "2026-12-20T14:30:42.950Z"
+stopped_at: Completed 09.3-08-PLAN.md
+last_updated: "2026-12-20T14:41:28.442Z"
 last_activity: "2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)"
 progress:
   total_phases: 13
   completed_phases: 7
   total_plans: 267
-  completed_plans: 252
+  completed_plans: 253
 ---
 
 # Project State
@@ -278,6 +278,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.3 P11 | 95min | 2 tasks | 13 files |
 | Phase 09.3 P09 | 74min | 2 tasks | 15 files |
 | Phase 09.3 P12 | 95min | 2 tasks | 12 files |
+| Phase 09.3 P08 | 97min | 3 tasks | 19 files |
 
 ## Accumulated Context
 
@@ -672,6 +673,9 @@ Recent decisions affecting current work:
 - [Phase 09.3]: Org section headings live in the org layout: h1 org name on Overview, '<Section> · <org>' elsewhere; tab 'SSO' keeps /connections
 - [Phase 09.3]: Org summary strip uses only existing list queries; member figure is the first page ('50+ members' with more pages)
 - [Phase 09.3]: Branding preview 'Blocked script execution' comes from axe-core injecting into the sandboxed preview frame, not AnvilID; console-error gates must check before axe
+- [Phase 09.3]: 09.3-08: Import enables Import only after a Check (dry run) of the same file and options
+- [Phase 09.3]: 09.3-08: typeOf maps a schema to a picker type only on exact round trip; else Custom (JSON Schema)
+- [Phase 09.3]: 09.3-08: DataTable rowLink labels must not contain a cell link's text (Playwright substring match)
 
 ### Roadmap Evolution
 
@@ -694,6 +698,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-20T14:30:42.946Z
-Stopped at: Completed 09.3-12-PLAN.md
+Last session: 2026-12-20T14:41:28.437Z
+Stopped at: Completed 09.3-08-PLAN.md
 Resume file: None
