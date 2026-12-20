@@ -6,6 +6,8 @@
 //   cross-site form post (CSRF).
 // - 09.3-15: one heading, the status code as the small error label ("Error 404"), and the way
 //   forward as buttons (the first one primary).
+// - 09.3-18: the contract sentence is plain text (no danger box); signed in, page not found offers
+//   "Go to your account" and Sign out in one action row.
 // - Technical detail is shown only in development mode (the dev banner is the marker).
 // - The tenant root page: signed out it offers sign-in (and "Administration" on the default
 //   tenant), signed in the account link and the sign-out form.
@@ -52,7 +54,13 @@ async function expectFriendlyError(page: Page, key: string): Promise<void> {
   await expect(page.locator('h1')).toHaveCount(1);
   await expect(page.locator('#error-explanation')).toBeVisible();
   await expectWayForward(page);
-  await expect(page.locator('main nav a').first()).toHaveClass(/anvil-button-primary/);
+  await expect(page.locator('#error-actions a').first()).toHaveClass(/anvil-button-primary/);
+  // 09.3-18 (N3): the contract sentence is plain body text, not a second alert box.
+  const sentence = page.locator('#error-message');
+  await expect(sentence).toHaveClass('anvil-error-sentence');
+  await expect(sentence).not.toHaveAttribute('role', 'alert');
+  await expect(sentence).toHaveCSS('border-top-style', 'none');
+  await expect(sentence).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -159,4 +167,20 @@ test('a reopened setup link says setup is complete and links the console', async
   await expect(page.locator('form#setup')).toHaveCount(0);
   const consoleLink = page.locator('#link-console');
   await expect(consoleLink).toHaveAttribute('href', `${anvilUrl()}/console/`);
+});
+
+test('page not found while signed in offers the account and sign-out in one row (N3)', async ({ page, browser }) => {
+  const user = await newUser(browser, 'e2e-404');
+  await page.goto(`${anvilUrl()}/ui/login`);
+  await login(page, user.email, user.password);
+  await expect(page.locator('#link-account')).toBeVisible();
+  for (const path of ['/ui/e2e-nope', '/t/default/ui/e2e-nope']) {
+    const resp = await page.goto(`${anvilUrl()}${path}`);
+    expect(resp?.status()).toBe(404);
+    await expectFriendlyError(page, 'not_found');
+    await expect(page.locator('#error-actions #link-account')).toHaveText('Go to your account');
+    await expect(page.locator('#error-actions #form-sign-out button')).toBeVisible();
+    await expect(page.locator('#link-login')).toHaveCount(0);
+  }
+  await expectNoA11yViolations(page);
 });

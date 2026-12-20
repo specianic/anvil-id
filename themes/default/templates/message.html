@@ -6,7 +6,11 @@
     form-sign-out (POST to the end-session endpoint, which asks for confirmation).
     The signed-in page (body_key `login.signed_in`) says who is signed in and where
     ("Signed in as {email} at {tenant}." in message-body), offers "Manage your account"
-    (link-account, the primary action) and Sign out as a secondary button. -#}
+    (link-account, the primary action) and Sign out as a secondary button.
+    Since 1.3 the way forward and the sign-out form are one action row (`message-actions`,
+    class anvil-actions): the first link is the primary button, the others and Sign out are
+    secondary. The row is a navigation landmark when it holds only links and a labelled group
+    when it also holds the sign-out form. -#}
 {% block heading %}{{ heading }}{% endblock %}
 {% block content %}
 {% set signed_in = body_key == "login.signed_in" %}
@@ -14,29 +18,30 @@
 {% if sent_to -%}
 <p id="message-sent-to">{{ t("nav.check_email_sent_to", email=sent_to) }}</p>
 {% endif -%}
-{% if page.links.continue_to or page.links.login or page.links.account or page.links.app_home or page.links.console -%}
-<nav class="anvil-links" aria-label="{{ t("nav.next_steps") }}">
+{% if page.links.continue_to or page.links.login or page.links.account or page.links.app_home or page.links.console or page.links.sign_out -%}
+{% set ns = namespace(first=true) -%}
+{% set row = "div" if page.links.sign_out else "nav" -%}
+{% if page.links.sign_out %}<div role="group" aria-label="{{ t("nav.next_steps") }}" class="anvil-actions" id="message-actions">{% else %}<nav class="anvil-actions" id="message-actions" aria-label="{{ t("nav.next_steps") }}">{% endif %}
 {% if page.links.continue_to -%}
-<a id="link-continue" href="{{ page.links.continue_to.href }}">{{ t("nav.continue_to", app=page.links.continue_to.app_name) }}</a>
+<a id="link-continue" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.continue_to.href }}">{{ t("nav.continue_to", app=page.links.continue_to.app_name) }}</a>
 {% endif -%}
 {% if page.links.login -%}
-<a id="link-login" href="{{ page.links.login }}">{{ t("message.go_to_sign_in") }}</a>
+<a id="link-login" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.login }}">{{ t("message.go_to_sign_in") }}</a>
 {% endif -%}
 {% if page.links.account -%}
-{% if signed_in %}<a id="link-account" class="anvil-button-primary" href="{{ page.links.account }}">{{ t("signin_ux.manage_account") }}</a>
-{% else %}<a id="link-account" href="{{ page.links.account }}">{{ t("nav.go_to_account") }}</a>
-{% endif %}{% endif -%}
+<a id="link-account" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.account }}">{% if signed_in %}{{ t("signin_ux.manage_account") }}{% else %}{{ t("nav.go_to_account") }}{% endif %}</a>
+{% endif -%}
 {% if page.links.app_home -%}
-<a id="link-back-to-app" href="{{ page.links.app_home.href }}">{{ t("errors_friendly.back_to_app", app=page.links.app_home.app_name) }}</a>
+<a id="link-back-to-app" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.app_home.href }}">{{ t("errors_friendly.back_to_app", app=page.links.app_home.app_name) }}</a>
 {% endif -%}
 {% if page.links.console -%}
-<a id="link-console" href="{{ page.links.console }}">{{ t("nav.open_console") }}</a>
-{% endif -%}
-</nav>
+<a id="link-console" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.console }}">{{ t("nav.open_console") }}</a>
 {% endif -%}
 {% if page.links.sign_out -%}
 <form id="form-sign-out" method="post" action="{{ page.links.sign_out }}">
 <button type="submit" id="sign-out-submit" class="anvil-button-secondary">{{ t("nav.sign_out") }}</button>
 </form>
+{% endif -%}
+</{{ row }}>
 {% endif %}
 {% endblock %}

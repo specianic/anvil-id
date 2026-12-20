@@ -18,6 +18,7 @@ import {
   type ManagementCredential,
 } from '../lib/anvil';
 import { userSessions } from '../lib/admin';
+import { expectActionRow } from '../lib/layout';
 import { addAuthorizeParams } from '../lib/authorize';
 import { endSessionUrl, startLogoutRp, waitForBackchannel, type LogoutRp } from '../lib/logout';
 
@@ -69,10 +70,13 @@ test('logout confirmation without JavaScript', async ({ page }) => {
   await expect(page.locator('#page-heading')).toHaveText(`Sign out ${user.email}?`);
   await expect(page.locator('#logout-cancel')).toHaveText('Stay signed in');
   await expect(page.locator('#logout-cancel')).toHaveClass(/anvil-button-secondary/);
+  // 09.3-18 (N1): one action row without JavaScript too.
+  await expectActionRow(page, '#logout-actions', ['#logout-confirm-submit', '#logout-cancel']);
   await page.locator('#logout-confirm-submit').click();
   await expect(page).toHaveURL((url) => url.pathname.endsWith('/ui/signed-out'));
   await expect(page.locator('#logout-message')).toHaveAttribute('data-message-key', 'logout.signed_out');
   await expect(page.locator('#link-login')).toBeVisible();
+  await expect(page.locator('#logout-actions #link-login')).toHaveClass(/anvil-button-primary/);
   await expect(page.locator('#sign-out-submit')).toHaveCount(0);
   expect(await userSessions(await adminToken(creds), user.id)).toHaveLength(0);
 

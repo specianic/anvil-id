@@ -84,3 +84,71 @@ export async function expectWayBack(page: Page): Promise<void> {
   const ways = page.locator(['#link-back-to-app', '#link-console', '#account-nav-overview'].join(', '));
   await expect(ways.filter({ visible: true }).first(), `no way back on ${page.url()}`).toBeVisible();
 }
+
+interface Rect {
+  id: string;
+  top: number;
+  left: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The one action row (09.3-18, N1): the actions `ids` (buttons or button links, in this order)
+ * sit in the `.anvil-actions` row `row`. At 1440 px they have the same height, share one line and
+ * keep a gap of at least 8 px; at 390 px they stack at the row's full width. Measured with one
+ * synchronous evaluate per width (layout reads force a reflow), so it also works with JavaScript
+ * off. The viewport is restored afterwards.
+ */
+export async function expectActionRow(page: Page, row: string, ids: string[]): Promise<void> {
+  const original = page.viewportSize();
+  const measure = () =>
+    page.evaluate(
+      ({ row, ids }: { row: string; ids: string[] }) => {
+        const box = (e: Element | null, id: string) => {
+          if (!e) return null;
+          const r = e.getBoundingClientRect();
+          return { id, top: r.top, left: r.left, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+        };
+        const container = document.querySelector(row);
+        return {
+          row: box(container, row),
+          rowClass: container?.className ?? '',
+          actions: ids.map((id) => box(container?.querySelector(id) ?? null, id)),
+        };
+      },
+      { row, ids },
+    );
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const desktop = await measure();
+    expect(desktop.rowClass, `${row} is an .anvil-actions row`).toContain('anvil-actions');
+    const wide = desktop.actions as (Rect | null)[];
+    wide.forEach((a, i) => expect(a, `${ids[i]} inside ${row}`).not.toBeNull());
+    const boxes = wide as Rect[];
+    for (let i = 1; i < boxes.length; i++) {
+      const [a, b] = [boxes[i - 1], boxes[i]];
+      expect(Math.abs(a.height - b.height), `${a.id} and ${b.id} have one height`).toBeLessThanOrEqual(1);
+      expect(Math.abs(a.top - b.top), `${a.id} and ${b.id} share one line at 1440 px`).toBeLessThanOrEqual(1);
+      expect(b.left - a.right, `gap between ${a.id} and ${b.id}`).toBeGreaterThanOrEqual(8);
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const phone = await measure();
+    const rowBox = phone.row as Rect;
+    const narrow = phone.actions as Rect[];
+    for (let i = 0; i < narrow.length; i++) {
+      expect(Math.abs(narrow[i].width - rowBox.width), `${narrow[i].id} is full width at 390 px`).toBeLessThanOrEqual(1);
+      if (i > 0) {
+        expect(narrow[i].top, `${narrow[i].id} stacks below ${narrow[i - 1].id}`).toBeGreaterThanOrEqual(
+          narrow[i - 1].bottom,
+        );
+      }
+    }
+  } finally {
+    if (original) await page.setViewportSize(original);
+  }
+}
+

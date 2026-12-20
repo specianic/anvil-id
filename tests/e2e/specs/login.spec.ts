@@ -6,7 +6,7 @@
 //
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   adminToken,
   anvilUrl,
@@ -141,5 +141,70 @@ test('sign-in page: initial focus, empty submit asks for the address, one email 
     }
   } finally {
     await deleteTenant(tok, tenant.slug);
+  }
+});
+
+/** The boxes of the visible actions (buttons and button links) of the action row `row`. */
+async function actionBoxes(page: Page, row: string): Promise<{ x: number; y: number; width: number; height: number }[]> {
+  const actions = page.locator(`${row} > a, ${row} > button, ${row} > form > button`);
+  const boxes: { x: number; y: number; width: number; height: number }[] = [];
+  for (const action of await actions.all()) {
+    const box = await action.boundingBox();
+    if (box) boxes.push(box);
+  }
+  return boxes;
+}
+
+/** Every visible link inside `main` has at least the body text size (15 px). */
+async function expectBodySizeLinks(page: Page): Promise<void> {
+  const small = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('main a'))
+      .filter((a) => {
+        const r = a.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      })
+      .map((a) => ({ id: a.id || a.textContent?.trim() || '', size: parseFloat(getComputedStyle(a).fontSize) }))
+      .filter((l) => l.size < 15),
+  );
+  expect(small, `links below 15 px on ${page.url()}`).toEqual([]);
+}
+
+test('signed-in page: one action row, equal heights and a gap on desktop, stacked on a phone (N1)', async ({
+  page,
+}) => {
+  const email = randomEmail('actions');
+  const password = randomPassword();
+  await createUser(await adminToken(creds), { email, password, email_verified: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${anvilUrl()}/ui/login`);
+  await login(page, email, password);
+  await expect(page.locator('#message-body')).toHaveAttribute('data-message-key', 'login.signed_in');
+  const row = page.locator('#message-actions');
+  await expect(row.locator('#link-account')).toBeVisible();
+  await expect(row.locator('#form-sign-out #sign-out-submit')).toBeVisible();
+
+  const desktop = await actionBoxes(page, '#message-actions');
+  expect(desktop.length).toBe(2);
+  const [first, second] = desktop;
+  expect(Math.abs(first.height - second.height), 'same height').toBeLessThanOrEqual(1);
+  expect(Math.abs(first.y - second.y), 'one row').toBeLessThanOrEqual(1);
+  expect(second.x - (first.x + first.width), 'gap between the buttons').toBeGreaterThanOrEqual(8);
+  await expectBodySizeLinks(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const rowBox = await row.boundingBox();
+  const phone = await actionBoxes(page, '#message-actions');
+  expect(phone.length).toBe(2);
+  expect(phone[1].y, 'stacked').toBeGreaterThanOrEqual(phone[0].y + phone[0].height);
+  for (const box of phone) {
+    expect(Math.abs(box.width - (rowBox?.width ?? 0)), 'full width').toBeLessThanOrEqual(1);
+  }
+});
+
+test('help and way-forward links use the body text size on the sign-in side', async ({ page }) => {
+  for (const path of ['/ui/login', '/ui/registration', '/ui/recovery', '/e2e-no-such-page']) {
+    await page.goto(`${anvilUrl()}${path}`);
+    await expect(page.locator('h1')).toHaveCount(1);
+    await expectBodySizeLinks(page);
   }
 });

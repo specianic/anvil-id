@@ -391,3 +391,23 @@ async fn button_variants_follow_the_branded_primary_and_danger_colours() {
     let theme = html.find("/theme/theme.css").expect("theme linked");
     assert!(base < theme, "theme after anvil.css: {html}");
 }
+
+#[tokio::test]
+async fn preview_sample_error_is_a_sentence() {
+    // 09.3-18: the branding preview's sample field error reads like a real one, not the label.
+    let app = TestApp::new().await;
+    let tenant = default_tenant(&app);
+    let draft = service(&app)
+        .put_draft(tenant.id, &BrandingScope::Tenant, primary("#0a0b0c"))
+        .await
+        .expect("draft");
+    let resp = app
+        .get(&format!("/t/default/ui/preview?token={}", draft.token))
+        .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let html = resp.text();
+    assert!(
+        html.contains("id=\"preview-password-msg\">Enter your password.</p>"),
+        "{html}"
+    );
+}

@@ -26,7 +26,7 @@ import {
 } from '../lib/anvil';
 import { userSessions } from '../lib/admin';
 import { adminCall, tenantPath } from '../lib/admin-api';
-import { expectNoHorizontalOverflow } from '../lib/layout';
+import { expectActionRow, expectNoHorizontalOverflow } from '../lib/layout';
 import {
   backchannelReceived,
   endSessionUrl,
@@ -121,6 +121,9 @@ test('logout without a hint asks for confirmation, then shows the signed-out pag
   await expect(page.locator('#logout-confirm-submit')).toHaveClass(/anvil-button-primary/);
   await expect(page.locator('#logout-cancel')).toHaveText('Stay signed in');
   await expect(page.locator('#logout-cancel')).toHaveClass(/anvil-button-secondary/);
+  // 09.3-18 (N1): both actions in one row, the same height, side by side with a gap on desktop
+  // and stacked at full width on a phone.
+  await expectActionRow(page, '#logout-actions', ['#logout-confirm-submit', '#logout-cancel']);
   await expectNoA11yViolations(page);
   expect(await userSessions(await adminToken(creds), user.id)).toHaveLength(1);
 

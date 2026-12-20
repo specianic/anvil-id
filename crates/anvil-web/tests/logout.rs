@@ -175,6 +175,12 @@ async fn no_parameters_confirm_then_sign_out() {
         html.contains("<a id=\"logout-cancel\" class=\"anvil-button-secondary\" href="),
         "{html}"
     );
+    // 09.3-18 (N1): Sign out and "Stay signed in" share one action row.
+    let row = actions_row(&html, "logout-actions");
+    assert!(
+        row.find("id=\"logout-confirm-submit\"") < row.find("id=\"logout-cancel\""),
+        "{row}"
+    );
     let (action, csrf) = confirm_form(&f.app, &page);
     assert!(action.starts_with("/ui/logout?flow="), "{action}");
 
@@ -374,6 +380,27 @@ const APP_HOME: &str = "https://shop.test/";
 const THIRD_PARTY: &str = "https://third-party.test/home";
 
 /// The `href` of the element with `id` (escapes decoded).
+/// The markup inside the `.anvil-actions` element with `id` (the row holds no nested element of
+/// its own tag name).
+fn actions_row<'a>(html: &'a str, id: &str) -> &'a str {
+    let at = html
+        .find(&format!("id=\"{id}\""))
+        .unwrap_or_else(|| panic!("#{id} in {html}"));
+    let start = html[..at].rfind('<').expect("tag start");
+    let open_end = html[at..].find('>').expect("tag end") + at + 1;
+    let open = &html[start..open_end];
+    assert!(open.contains("class=\"anvil-actions\""), "{open}");
+    let name = open[1..]
+        .split(|c: char| c.is_whitespace() || c == '>')
+        .next()
+        .expect("tag name");
+    let close = html[open_end..]
+        .find(&format!("</{name}>"))
+        .expect("closing tag")
+        + open_end;
+    &html[open_end..close]
+}
+
 fn href(html: &str, id: &str) -> Option<String> {
     let start = html.find(&format!("id=\"{id}\""))?;
     let tag_end = html[start..].find('>')? + start;
@@ -632,6 +659,13 @@ async fn the_signed_out_page_offers_back_to_the_static_app() {
     assert!(href(&html, "link-login").is_some(), "sign in again too");
     // "Back to <app>" comes first.
     assert!(html.find("link-back-to-app") < html.find("link-login"));
+    // 09.3-18 (N1): both in one action row, the first one primary.
+    let row = actions_row(&html, "logout-actions");
+    assert!(
+        row.contains("<a id=\"link-back-to-app\" class=\"anvil-button-primary\"")
+            && row.contains("<a id=\"link-login\" class=\"anvil-button-secondary\""),
+        "{row}"
+    );
 
     // The end-session endpoint's own signed-out page (valid hint, no URI) does the same.
     let f = fixture().await;
@@ -686,6 +720,11 @@ async fn logout_errors_keep_the_contract_and_offer_a_way_forward() {
         "{html}"
     );
     assert!(html.contains("id=\"form-sign-out\""), "{html}");
+    let row = actions_row(&html, "logout-actions");
+    assert!(
+        row.find("id=\"link-account\"") < row.find("id=\"form-sign-out\""),
+        "one row with the sign-out form last: {row}"
+    );
     assert!(f.session_active().await, "nothing changed");
 
     // An expired confirmation also has a way forward.

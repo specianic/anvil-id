@@ -214,6 +214,14 @@ async fn signed_in_not_found_offers_the_account_and_sign_out() {
     assert_eq!(way_forward(&html), ["link-account"], "{html}");
     assert!(html.contains("id=\"form-sign-out\""));
     assert!(!html.contains("id=\"link-login\""));
+    // 09.3-18 (N3): the same under the tenant's /ui path, with no alert box around the sentence.
+    for path in ["/ui/nope", "/t/default/ui/nope"] {
+        let resp = app.get(path).await;
+        assert_eq!(resp.status, 404, "{path}");
+        let html = resp.text();
+        assert_eq!(way_forward(&html), ["link-account"], "{path}: {html}");
+        assert!(!html.contains("role=\"alert\""), "{path}: {html}");
+    }
 }
 
 #[tokio::test]
@@ -251,7 +259,9 @@ async fn authorize_errors_honour_ui_locales_and_keep_the_contract_sentence() {
         "The redirect URI in this request is not registered for this client."
     );
     assert!(
-        html.contains(&format!("role=\"alert\">{sentence}</p>")),
+        html.contains(&format!(
+            "<p class=\"anvil-error-sentence\" id=\"error-message\" data-error-key=\"redirect_uri_mismatch\">{sentence}</p>"
+        )),
         "{html}"
     );
     let resp = app

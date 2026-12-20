@@ -7,7 +7,8 @@
     sessions page (plan 07.1-20). Only shown while signed in: without a session the page is
     never rendered.
     account_email (optional, 1.3): the signed-in account being signed out; the heading names it
-    ("Sign out {email}?"). "Stay signed in" (logout-cancel) is a secondary button-styled link. -#}
+    ("Sign out {email}?"). "Stay signed in" (logout-cancel) is a secondary button-styled link in the
+    same action row as Sign out (`logout-actions`, 09.3-18). -#}
 {% extends "base.html" %}
 {% block heading %}{% if account_email %}{{ t("signin_ux.logout_heading_account", email=account_email) }}{% else %}{{ t("logout.confirm_heading") }}{% endif %}{% endblock %}
 {% block content %}
@@ -18,11 +19,9 @@
 {% else %}
 <p class="anvil-lead" id="logout-confirm-text">{{ t("logout.confirm_text") }}</p>
 {% endif %}
-<div class="anvil-actions">
+<div class="anvil-actions" id="logout-actions">
 <button type="submit" id="logout-confirm-submit" class="anvil-button-primary">{{ t("logout.confirm_submit") }}</button>
+<a id="logout-cancel" class="anvil-button-secondary" href="{{ cancel_url }}">{{ t("logout.cancel") }}</a>
 </div>
 </form>
-<nav class="anvil-links" aria-label="{{ t("nav.next_steps") }}">
-<a id="logout-cancel" class="anvil-button-secondary" href="{{ cancel_url }}">{{ t("logout.cancel") }}</a>
-</nav>
 {% endblock %}

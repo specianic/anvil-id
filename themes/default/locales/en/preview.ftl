@@ -6,3 +6,4 @@ preview-login_heading = Sample sign-in page
 preview-consent_heading = Sample consent page
 preview-sample_app = Example app
 preview-secondary = Secondary action
+preview-sample_error = Enter your password.

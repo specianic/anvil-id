@@ -195,6 +195,8 @@ test('console theme editor: live preview, publish to the sign-in page, warnings,
 
   await test.step('the preview starts on the default theme', async () => {
     await expect(frame.locator('#preview-login-submit')).toBeVisible();
+    // 09.3-18: the sample field error is a real sentence, not the field label.
+    await expect(frame.locator('#preview-password-msg')).toHaveText('Enter your password.');
     await expect.poll(() => rootVar(frame, '--anvil-primary')).toBe(DEFAULT_PRIMARY);
     await expect(frame.locator('.anvil-logo')).toBeHidden();
   });

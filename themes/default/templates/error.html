@@ -9,7 +9,10 @@
     Since 1.3 the page has one heading, the status code as the small error label (`error-label`,
     "Error 404"), the contract sentence and its explanation, and the way forward as buttons in
     the same order: the first link is the primary action (`anvil-button-primary`), the others
-    are secondary. -#}
+    are secondary.
+    Since 1.3 (09.3-18) the contract sentence is plain body text (`anvil-error-sentence`, no
+    danger box and no alert role: the heading already says what went wrong), and the way forward
+    and the sign-out form are one action row (`error-actions`). -#}
 {% block heading %}
 {%- if heading -%}
 {{ heading }}
@@ -21,7 +24,7 @@
 {% endblock %}
 {% block content %}
 <p class="anvil-error-label" id="error-label"><svg class="anvil-icon" aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="7" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg> <span>{% if status %}{{ t("error.status", status=status) }}{% else %}{{ t("errors_friendly.danger_label") }}{% endif %}</span></p>
-<p class="anvil-error-text" id="error-message" data-error-key="{{ error_key }}" role="alert">
+<p class="anvil-error-sentence" id="error-message" data-error-key="{{ error_key }}">
 {%- if error_key in ["redirect_uri_mismatch", "unknown_client", "invalid_request", "flow_expired", "csrf", "not_found", "too_many_requests"] -%}
 {{ t("error." ~ error_key) }}
 {%- else -%}
@@ -36,9 +39,10 @@
 {%- endif -%}
 </p>
 {% if detail and page.dev_mode %}<p class="anvil-muted" id="error-detail"><span>{{ t("errors_friendly.detail_label") }}</span> {{ detail }}</p>{% endif %}
-{% if page.links.app_home or page.links.continue_to or page.links.login or page.links.account or page.links.console or page.links.home -%}
+{% if page.links.app_home or page.links.continue_to or page.links.login or page.links.account or page.links.console or page.links.home or page.links.sign_out -%}
 {% set ns = namespace(first=true) -%}
-<nav class="anvil-links" aria-label="{{ t("nav.next_steps") }}">
+{% set row = "div" if page.links.sign_out else "nav" -%}
+{% if page.links.sign_out %}<div role="group" aria-label="{{ t("nav.next_steps") }}" class="anvil-actions" id="error-actions">{% else %}<nav class="anvil-actions" id="error-actions" aria-label="{{ t("nav.next_steps") }}">{% endif %}
 {% if page.links.app_home -%}
 <a id="link-back-to-app" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.app_home.href }}">{{ t("errors_friendly.back_to_app", app=page.links.app_home.app_name) }}</a>
 {% endif -%}
@@ -57,11 +61,11 @@
 {% if page.links.home -%}
 <a id="link-home" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.home }}">{{ t("errors_friendly.go_home") }}</a>
 {% endif -%}
-</nav>
-{% endif -%}
 {% if page.links.sign_out -%}
 <form id="form-sign-out" method="post" action="{{ page.links.sign_out }}">
 <button type="submit" id="sign-out-submit" class="anvil-button-secondary">{{ t("nav.sign_out") }}</button>
 </form>
+{% endif -%}
+</{{ row }}>
 {% endif %}
 {% endblock %}

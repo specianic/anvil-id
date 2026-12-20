@@ -472,7 +472,7 @@ async fn passkey_or_divider_uses_the_companion_class_hidden_with_its_button() {
     let html = app.get("/ui/login").await.html();
     assert_eq!(
         tag(&html, "login-passkey-or"),
-        "<p class=\"anvil-muted anvil-passkey-companion\" id=\"login-passkey-or\">"
+        "<p class=\"anvil-divider anvil-passkey-companion\" id=\"login-passkey-or\">"
     );
     let css = app.get("/assets/anvil.css").await.text();
     assert!(
@@ -497,4 +497,103 @@ async fn links_styled_as_buttons_have_button_rules() {
         css.contains("a.anvil-button-secondary {"),
         "secondary link rule"
     );
+}
+
+/// The markup inside the element with `id` (up to the first closing tag of its name; the action
+/// rows hold no nested element of their own name).
+fn inner<'a>(html: &'a str, id: &str) -> &'a str {
+    let open = tag(html, id);
+    let at = html.find(open).expect("tag") + open.len();
+    let name = open[1..]
+        .split(|c: char| c.is_whitespace() || c == '>')
+        .next()
+        .expect("tag name");
+    let close = html[at..].find(&format!("</{name}>")).expect("closing tag") + at;
+    &html[at..close]
+}
+
+#[tokio::test]
+async fn signed_in_page_puts_its_actions_in_one_row() {
+    // 09.3-18 (N1): "Manage your account", "Back to <app>" and Sign out share one action row.
+    let app = TestApp::new().await;
+    register(&app, "", ALICE, PASSWORD).await;
+    let html = login(&app, "", ALICE, PASSWORD).await.html();
+    let row = tag(&html, "message-actions");
+    assert!(row.contains("class=\"anvil-actions\""), "{row}");
+    let inside = inner(&html, "message-actions");
+    let account = inside.find("id=\"link-account\"").expect("account link in the row");
+    let sign_out = inside.find("id=\"form-sign-out\"").expect("sign-out form in the row");
+    assert!(account < sign_out, "{inside}");
+    assert!(inside.contains("id=\"sign-out-submit\""), "{inside}");
+    // The row holds a form, so it is a labelled group rather than a navigation landmark.
+    assert!(row.starts_with("<div role=\"group\" aria-label=\""), "{row}");
+    assert_eq!(html.matches("class=\"anvil-actions\"").count(), 1, "{html}");
+    let css = app.get("/assets/anvil.css").await.text();
+    assert!(css.contains(".anvil-actions > form {\n  display: contents;"), "forms join the row");
+}
+
+#[tokio::test]
+async fn signed_in_not_found_is_a_plain_sentence_with_the_account_in_the_action_row() {
+    // 09.3-18 (N3): the contract sentence is plain text (no danger box, no alert role); a signed-in
+    // visitor gets "Go to your account" next to Sign out in one action row.
+    let app = TestApp::new().await;
+    register(&app, "", ALICE, PASSWORD).await;
+    login(&app, "", ALICE, PASSWORD).await;
+    for path in ["/ui/nope", "/t/default/ui/nope"] {
+        let resp = app.get(path).await;
+        assert_eq!(resp.status, 404, "{path}");
+        let html = resp.html();
+        assert_eq!(html.matches("<h1").count(), 1, "{html}");
+        assert_eq!(text_of(&html, "error-label"), "Error 404");
+        let sentence = tag(&html, "error-message");
+        assert_eq!(
+            sentence,
+            "<p class=\"anvil-error-sentence\" id=\"error-message\" data-error-key=\"not_found\">"
+        );
+        assert_eq!(text_of(&html, "error-message"), "Page not found.");
+        assert!(!html.contains("anvil-error-text"), "no danger box: {html}");
+        assert_eq!(text_of(&html, "link-account"), "Go to your account");
+        let inside = inner(&html, "error-actions");
+        assert!(
+            inside.find("id=\"link-account\"") < inside.find("id=\"form-sign-out\""),
+            "{inside}"
+        );
+        assert!(!html.contains("id=\"link-login\""), "{html}");
+    }
+    // Signed out: the way forward is sign-in, in a navigation row.
+    app.clear_cookies();
+    let html = app.get("/ui/nope").await.html();
+    assert!(tag(&html, "error-actions").starts_with("<nav class=\"anvil-actions\""), "{html}");
+    assert!(inner(&html, "error-actions").contains("id=\"link-login\""), "{html}");
+    let css = app.get("/assets/anvil.css").await.text();
+    let rule = css
+        .split(".anvil-error-sentence {")
+        .nth(1)
+        .expect("error sentence rule");
+    let rule = &rule[..rule.find('}').expect("rule end")];
+    assert!(!rule.contains("background") && !rule.contains("border"), "{rule}");
+}
+
+#[tokio::test]
+async fn sign_in_or_is_a_divider_with_rules() {
+    // 09.3-18: the "or" before the passkey button is a divider with rules on both sides.
+    let app = TestApp::new().await;
+    for path in ["/ui/login"] {
+        let html = app.get(path).await.html();
+        assert_eq!(
+            tag(&html, "login-passkey-or"),
+            "<p class=\"anvil-divider anvil-passkey-companion\" id=\"login-passkey-or\">"
+        );
+    }
+    let css = app.get("/assets/anvil.css").await.text();
+    assert!(css.contains(".anvil-divider::before,\n.anvil-divider::after {"), "{css}");
+}
+
+#[tokio::test]
+async fn help_links_use_the_body_size() {
+    // 09.3-18: help and way-forward links are body size (15 px); the narrow-screen links row does
+    // not shrink them and links inside small muted text are reset to the body size.
+    let app = TestApp::new().await;
+    let css = app.get("/assets/anvil.css").await.text();
+    assert!(css.contains(".anvil-muted a,\n.anvil-message a {\n  font-size: var(--anvil-text-body);"), "{css}");
 }

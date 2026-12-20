@@ -6,3 +6,4 @@ preview-login_heading = Beispiel einer Anmeldeseite
 preview-consent_heading = Beispiel einer Zustimmungsseite
 preview-sample_app = Beispiel-App
 preview-secondary = Weitere Aktion
+preview-sample_error = Geben Sie Ihr Passwort ein.
