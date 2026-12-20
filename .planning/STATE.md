@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 09.3-05-PLAN.md
-last_updated: "2026-12-20T13:02:10.412Z"
+stopped_at: Completed 09.3-09-PLAN.md
+last_updated: "2026-12-20T14:18:31.985Z"
 last_activity: "2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)"
 progress:
   total_phases: 13
   completed_phases: 7
   total_plans: 267
-  completed_plans: 247
+  completed_plans: 251
 ---
 
 # Project State
@@ -275,6 +275,8 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.3 P03 | 35min | 3 tasks | 20 files |
 | Phase 09.3 P02 | 75min | 3 tasks | 30 files |
 | Phase 09.3 P05 | 49min | 1 tasks | 3 files |
+| Phase 09.3 P11 | 95min | 2 tasks | 13 files |
+| Phase 09.3 P09 | 74min | 2 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -665,6 +667,9 @@ Recent decisions affecting current work:
 - [Phase 09.3]: 09.3-03: account layout opt-in via base.html body_attrs/frame blocks; account_base also fills content (self.account()) so old base.html overrides keep the card; danger buttons outlined on --anvil-danger-bg; auto-width buttons only in the account column
 - [Phase 09.3]: 09.3-02: nav model in lib/tenant.ts (systemLabel/systemGroup/systemNav); system tenant nav = Administration scope; Tenant settings page /t/$tenant/tenant holds tenant deletion; nav group lists carry no aria-labelledby (the Tenant heading collided with the switcher label)
 - [Phase 09.3]: 09.3-05: UX tour seed/navigation shared in tests/e2e/lib/ux-tour.ts (seedTour strict|lenient, walkConsole/walkEndUser with Stop metadata); tour = 137 captures
+- [Phase 09.3]: 09.3-11: test send only for source=tenant (POST /smtp/test needs stored tenant settings); preview iframe sandbox="" srcdoc inherits console CSP so inline template styles are not applied (noted under the preview, CSP not weakened); DataTable rowAttributes for data-* row hooks
+- [Phase 09.3]: Org section headings live in the org layout: h1 org name on Overview, '<Section> · <org>' elsewhere; tab 'SSO' keeps /connections
+- [Phase 09.3]: Org summary strip uses only existing list queries; member figure is the first page ('50+ members' with more pages)
 
 ### Roadmap Evolution
 
@@ -687,6 +692,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-20T13:02:10.408Z
-Stopped at: Completed 09.3-05-PLAN.md
+Last session: 2026-12-20T14:18:31.946Z
+Stopped at: Completed 09.3-09-PLAN.md
 Resume file: None
