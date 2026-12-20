@@ -8,8 +8,10 @@ import { ProblemAlert } from "@/components/ProblemAlert";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { TextField, TextareaField, controlClass, fieldErrors } from "@/components/form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { FormActions } from "@/components/FormActions";
 import { Button } from "@/components/ui/button";
 import { useFormState } from "@/lib/formState";
+import { SYSTEM_TENANT, useTenant } from "@/lib/tenant";
 import { useUnsavedChanges } from "@/lib/unsaved";
 
 export type RoleDto = components["schemas"]["RoleDto"];
@@ -67,6 +69,7 @@ function PermissionsInput({
   serverErrors?: { message: string }[];
 }) {
   const id = useId();
+  const system = useTenant() === SYSTEM_TENANT;
   const [draft, setDraft] = useState("");
   const [issue, setIssue] = useState<string | null>(null);
   const hintId = `${id}-hint`;
@@ -145,9 +148,14 @@ function PermissionsInput({
         </Button>
       </div>
       <p id={hintId} className="text-muted-foreground text-xs">
-        Free-form strings your applications check (separate several with spaces). In the system tenant, admin scopes
-        such as <code>admin:read</code> or <code>admin:users:write</code> decide what the role's holders may do in this
-        console.
+        {system ? (
+          <>
+            Admin scopes such as <code>admin:read</code> or <code>admin:users:write</code> decide what the role's holders
+            may do in this console (separate several with spaces).
+          </>
+        ) : (
+          "Free-form strings your applications check (separate several with spaces)."
+        )}
       </p>
       {messages.length > 0 && (
         <ul id={errorId} className="text-destructive space-y-0.5 text-sm" data-field-error>
@@ -166,9 +174,13 @@ interface RoleFormProps {
   pending: boolean;
   error: unknown;
   onSubmit: (values: RoleFormValues) => void;
+  /** Cancel target (the create page links back to the list). */
+  cancel?: { to: string; params?: Record<string, string> };
+  /** Save feedback shown next to the submit button. */
+  status?: string | null;
 }
 
-export function RoleForm({ initial, submitLabel, pending, error, onSubmit }: RoleFormProps) {
+export function RoleForm({ initial, submitLabel, pending, error, onSubmit, cancel, status }: RoleFormProps) {
   const form = useFormState<RoleFormValues>(initial);
   const { values, setValues } = form;
   const blocker = useUnsavedChanges(form.isDirty && !pending);
@@ -224,9 +236,13 @@ export function RoleForm({ initial, submitLabel, pending, error, onSubmit }: Rol
           onChange={(permissions) => setValues((v) => ({ ...v, permissions }))}
           serverErrors={server.permissions}
         />
-        <Button type="submit" disabled={pending} data-testid="role-submit">
-          {pending ? "Saving…" : submitLabel}
-        </Button>
+        <FormActions
+          submitLabel={submitLabel}
+          pending={pending}
+          cancel={cancel}
+          status={status === undefined ? undefined : { message: status }}
+          testId="role-submit"
+        />
       </form>
     </>
   );

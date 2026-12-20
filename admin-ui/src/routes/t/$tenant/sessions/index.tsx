@@ -3,10 +3,13 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 import { api, unwrap } from "@/api/client";
-import { useTenant } from "@/lib/tenant";
+import { labelFor, useTenant } from "@/lib/tenant";
 import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge } from "@/components/StatusBadge";
 import { StatusMessage } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
@@ -15,6 +18,26 @@ type SessionView = components["schemas"]["SessionView"];
 
 const PAGE_SIZE = 50;
 const col = createColumnHelper<DataTableFeatures, SessionView>();
+/** A session that ends (absolute or idle expiry) within this window is marked "Expires soon". */
+const EXPIRES_SOON_MS = 60 * 60 * 1000;
+
+function endsAt(session: SessionView): number {
+  return Math.min(Date.parse(session.expires_at), Date.parse(session.idle_expires_at));
+}
+
+function SessionStatus({ session }: { session: SessionView }) {
+  const ends = endsAt(session);
+  const title = `Ends ${formatDateTime(new Date(ends).toISOString())} unless the user is active again (absolute expiry ${formatDateTime(session.expires_at)}).`;
+  return ends - Date.now() < EXPIRES_SOON_MS ? (
+    <StatusBadge tone="warning" title={title}>
+      Expires soon
+    </StatusBadge>
+  ) : (
+    <StatusBadge tone="success" title={title}>
+      Active
+    </StatusBadge>
+  );
+}
 
 function SessionsPage() {
   const tenant = useTenant();
@@ -68,6 +91,7 @@ function SessionsPage() {
             </Link>
           ),
         }),
+        col.display({ id: "status", header: "Status", cell: (info) => <SessionStatus session={info.row.original} /> }),
         col.accessor("ip", { header: "IP address", cell: (info) => info.getValue() ?? "—" }),
         col.accessor("user_agent", {
           header: "User agent",
@@ -94,14 +118,12 @@ function SessionsPage() {
   );
 
   return (
-    <section aria-labelledby="sessions-heading" className="space-y-4">
-      <h1 id="sessions-heading" className="text-xl font-semibold">
-        Sessions
-      </h1>
-      <p className="text-muted-foreground text-sm">
-        Active browser sessions in this tenant. Revoking a session signs the user out and revokes the tokens issued
-        from it.
-      </p>
+    <section className="space-y-4">
+      <PageHeader
+        title={labelFor("/t/$tenant/sessions", tenant) || "Sessions"}
+        tenant={tenant}
+        description="Active browser sessions in this tenant. Revoking a session signs the user out and revokes the tokens issued from it."
+      />
       <StatusMessage message={status} />
       <DataTable
         caption="Active sessions"
@@ -111,8 +133,15 @@ function SessionsPage() {
         isPending={query.isPending}
         isFetching={query.isFetching}
         error={query.error}
+        empty={
+          <EmptyState title="No active sessions" testId="sessions-empty">
+            A session starts when someone signs in to this tenant and ends when they sign out, it expires, or you revoke
+            it here.
+          </EmptyState>
+        }
         emptyMessage="No active sessions."
         pager={pager}
+        itemNoun="sessions"
         nextCursor={query.data?.next_cursor}
       />
       <ConfirmDialog

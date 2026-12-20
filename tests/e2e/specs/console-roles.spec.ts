@@ -1,7 +1,8 @@
 // ORG-05 from the console (05-24): an operator defines a role with permissions, assigns it to a
 // user on the user page, maps the roles claim in Login settings, and the user's ID token carries
 // the role. Removing the assignment works from the same page. Client-side permission syntax
-// checks refuse bad input before anything is sent.
+// checks refuse bad input before anything is sent. 09.3-08: the role page assigns the role by exact
+// email too, and deletes it in the Danger zone (the role name typed to confirm).
 //
 // The sample RP shows no tokens and requests a fixed scope, so the user signs in through the
 // authorization-code client of lib/account.ts (signInForIdToken) with the `roles` scope added by
@@ -33,7 +34,7 @@ test('console: define a role, assign it, map the claim and see it in the ID toke
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Roles' }).click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/roles`);
     await expect(page.getByRole('heading', { level: 1, name: 'Roles' })).toBeVisible();
-    await expect(page.getByText('No roles defined yet.')).toBeVisible();
+    await expect(page.getByTestId('roles-empty').getByRole('heading', { name: 'No roles yet' })).toBeVisible();
     await expectNoA11yViolations(page);
   });
 
@@ -90,9 +91,30 @@ test('console: define a role, assign it, map the claim and see it in the ID toke
     expect(roles.items.map((r) => r.name)).toEqual(['editor']);
   });
 
-  await test.step('the role page lists the holder', async () => {
+  const second = randomEmail('croles-second');
+  const secondUser = await createUser(token, { email: second, password: randomPassword(), email_verified: true }, slug);
+
+  await test.step('the role page lists the holder and assigns the role by exact email', async () => {
     await openTenantPage(page, slug, 'roles/editor');
-    await expect(page.getByRole('link', { name: email })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Roles' })).toBeVisible();
+    const holders = page.getByRole('table', { name: 'Users with this role' });
+    await expect(holders.getByRole('link', { name: email })).toBeVisible();
+
+    const form = page.getByTestId('role-assign-form');
+    await form.getByTestId('role-assign-email').fill(randomEmail('croles-nobody'));
+    await form.getByTestId('role-assign-submit').click();
+    await expect(form).toContainText('No user in this tenant has the email');
+
+    await form.getByTestId('role-assign-email').fill(second.toUpperCase());
+    await form.getByTestId('role-assign-submit').click();
+    await expect(page.getByRole('status').filter({ hasText: `Role editor assigned to ${second}.` })).toBeVisible();
+    await expect(holders.getByRole('link', { name: second })).toBeVisible();
+    await expectNoA11yViolations(page);
+
+    const res = await fetch(`${anvilUrl()}/api/admin/v1/tenants/${slug}/users/${secondUser.id}/roles`, {
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+    });
+    expect(((await res.json()) as { items: { name: string }[] }).items.map((r) => r.name)).toEqual(['editor']);
   });
 
   await test.step('map roles into the app_roles claim in Login settings', async () => {
@@ -146,5 +168,23 @@ test('console: define a role, assign it, map the claim and see it in the ID toke
     await dialog.getByRole('button', { name: 'Remove role' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Role editor removed.' })).toBeVisible();
     await expect(page.getByText('No roles assigned.')).toBeVisible();
+  });
+
+  await test.step('delete the role in the Danger zone (the name typed to confirm)', async () => {
+    await openTenantPage(page, slug, 'roles/editor');
+    const zone = page.getByTestId('danger-zone');
+    await zone.getByRole('button', { name: 'Delete role' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Delete this role?' });
+    const submit = dialog.getByRole('button', { name: 'Delete role' });
+    await dialog.getByTestId('danger-zone-confirm-input').fill('Editor');
+    await expect(submit).toBeDisabled();
+    await dialog.getByTestId('danger-zone-confirm-input').fill('editor');
+    await submit.click();
+    await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/roles`);
+    await expect(page.getByTestId('roles-empty')).toBeVisible();
+    const res = await fetch(`${anvilUrl()}/api/admin/v1/tenants/${slug}/roles/editor`, {
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+    });
+    expect(res.status).toBe(404);
   });
 });

@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { api, unwrap } from "@/api/client";
+import { PageHeader } from "@/components/PageHeader";
 import { NEW_ROLE, RoleForm, type RoleFormValues } from "@/components/RoleForm";
-import { useTenant } from "@/lib/tenant";
+import { labelFor, useTenant } from "@/lib/tenant";
 
 function NewRolePage() {
   const tenant = useTenant();
@@ -24,23 +25,20 @@ function NewRolePage() {
   });
 
   return (
-    <section aria-labelledby="new-role-heading" className="space-y-4">
-      <Link
-        to="/t/$tenant/roles"
-        params={{ tenant }}
-        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
-      >
-        ← Roles
-      </Link>
-      <h1 id="new-role-heading" className="text-xl font-semibold">
-        New role
-      </h1>
+    <section className="space-y-4">
+      <PageHeader
+        title="New role"
+        tenant={tenant}
+        crumbs={[{ label: labelFor("/t/$tenant/roles", tenant) || "Roles", to: "/t/$tenant/roles", params: { tenant } }, { label: "New role" }]}
+        description="A named set of permissions. You assign it to users after creating it."
+      />
       <RoleForm
         initial={NEW_ROLE}
         submitLabel="Create role"
         pending={create.isPending}
         error={create.error}
         onSubmit={(values) => create.mutate(values)}
+        cancel={{ to: "/t/$tenant/roles", params: { tenant } }}
       />
     </section>
   );

@@ -1,98 +1,105 @@
 // Roles of the tenant (ORG-05): name, description and permissions. Roles reach tokens through the
-// tenant's claim mapping (Login settings > Token claims); in the system tenant their admin scopes
+// tenant's claim mapping (Sign-in & sign-up > Token claims); in the system tenant their admin scopes
 // bound what console users may do.
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { createColumnHelper } from "@tanstack/react-table";
+import { useMemo } from "react";
 import { api, unwrap } from "@/api/client";
-import { ProblemAlert } from "@/components/ProblemAlert";
+import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { type RoleDto } from "@/components/RoleForm";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { SYSTEM_TENANT, useTenant } from "@/lib/tenant";
+import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
 
 function rolesQueryKey(tenant: string) {
   return ["roles", tenant] as const;
 }
 
+const col = createColumnHelper<DataTableFeatures, RoleDto>();
+
+function columnsFor(tenant: string) {
+  return col.columns([
+    col.accessor("name", {
+      header: "Name",
+      cell: (info) => (
+        <Link
+          to="/t/$tenant/roles/$roleName"
+          params={{ tenant, roleName: info.getValue() }}
+          className="font-mono font-medium break-all underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          {info.getValue()}
+        </Link>
+      ),
+    }),
+    col.accessor("description", {
+      header: "Description",
+      cell: (info) => <span className="break-words">{info.getValue() || "—"}</span>,
+    }),
+    col.accessor("permissions", {
+      header: "Permissions",
+      cell: (info) =>
+        info.getValue().length === 0 ? (
+          <span className="text-muted-foreground">None</span>
+        ) : (
+          <code className="text-xs break-all">{info.getValue().join(" ")}</code>
+        ),
+    }),
+  ]);
+}
+
+function NewRoleButton({ tenant, testId }: { tenant: string; testId: string }) {
+  return (
+    <Button asChild size="sm">
+      <Link to="/t/$tenant/roles/new" params={{ tenant }} data-testid={testId}>
+        New role
+      </Link>
+    </Button>
+  );
+}
+
 function RolesPage() {
   const tenant = useTenant();
+  const columns = useMemo(() => columnsFor(tenant), [tenant]);
+  // The roles list is one page (no cursor); the pager only satisfies DataTable.
+  const pager = useCursorPager();
   const query = useQuery({
     queryKey: rolesQueryKey(tenant),
     queryFn: async ({ signal }) =>
       unwrap(await api.GET("/api/admin/v1/tenants/{slug}/roles", { params: { path: { slug: tenant } }, signal })),
   });
-  const items = query.data?.items ?? [];
 
   return (
-    <section aria-labelledby="roles-heading" className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 id="roles-heading" className="text-xl font-semibold">
-          Roles
-        </h1>
-        <Button asChild size="sm">
-          <Link to="/t/$tenant/roles/new" params={{ tenant }} data-testid="new-role">
-            New role
-          </Link>
-        </Button>
-      </div>
-      <p className="text-muted-foreground text-sm">
-        {tenant === SYSTEM_TENANT
-          ? "Roles of console users. Admin scopes among a role's permissions decide what its holders may do here."
-          : "Assign roles to users on the user's page. Tokens carry them as configured under Login settings, Token claims."}
-      </p>
-      {query.isError ? (
-        <ProblemAlert error={query.error} />
-      ) : (
-        <div className="rounded-md border">
-          <Table aria-busy={query.isFetching}>
-            <TableCaption className="sr-only">Roles</TableCaption>
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">Name</TableHead>
-                <TableHead scope="col">Description</TableHead>
-                <TableHead scope="col">Permissions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {query.isPending ? (
-                <TableRow>
-                  <TableCell colSpan={3}>
-                    <Skeleton className="h-5 w-full" />
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={3} className="text-muted-foreground h-20 text-center">
-                    No roles defined yet.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell>
-                      <Link
-                        to="/t/$tenant/roles/$roleName"
-                        params={{ tenant, roleName: r.name }}
-                        className="font-mono font-medium underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                      >
-                        {r.name}
-                      </Link>
-                    </TableCell>
-                    <TableCell className="max-w-xs break-words">{r.description || "—"}</TableCell>
-                    <TableCell>
-                      {r.permissions.length === 0 ? (
-                        <span className="text-muted-foreground">None</span>
-                      ) : (
-                        <code className="text-xs break-all">{r.permissions.join(" ")}</code>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+    <section className="space-y-4">
+      <PageHeader
+        title={labelFor("/t/$tenant/roles", tenant) || "Roles"}
+        tenant={tenant}
+        description={
+          tenant === SYSTEM_TENANT
+            ? "Roles of console users. Admin scopes among a role's permissions decide what its holders may do here."
+            : "Permissions you group and assign to users. Tokens carry them as configured under Sign-in & sign-up, Token claims."
+        }
+        actions={<NewRoleButton tenant={tenant} testId="new-role" />}
+      />
+      <DataTable
+        caption="Roles"
+        columns={columns}
+        data={query.data?.items}
+        getRowId={(r) => r.id}
+        isPending={query.isPending}
+        isFetching={query.isFetching}
+        error={query.error}
+        empty={
+          <EmptyState title="No roles yet" testId="roles-empty" action={<NewRoleButton tenant={tenant} testId="new-role-empty" />}>
+            A role is a named set of permissions. Assign it to users on the role's page or the user's Roles tab.
+          </EmptyState>
+        }
+        pager={pager}
+        nextCursor={null}
+        rowLink={(r) => ({ to: "/t/$tenant/roles/$roleName", params: { tenant, roleName: r.name }, label: `Open role ${r.name}` })}
+        itemNoun="roles"
+      />
     </section>
   );
 }
