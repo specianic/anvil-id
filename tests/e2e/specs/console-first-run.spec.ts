@@ -163,11 +163,10 @@ test('console first run: setup link, overview landing, checklist from real state
     const logo = page.locator('#logo');
     await expect(logo.getByRole('heading', { level: 2, name: 'Logo' })).toBeVisible();
     await expect(logo).toBeInViewport();
-    // The logo control is the first section of the editor.
-    await expect(page.getByTestId('theme-editor').locator('[data-testid^="theme-"]').first()).toHaveAttribute(
-      'data-testid',
-      'theme-logo',
-    );
+    // 09.3-10: the editor opens with the brand colour, and the logo comes right after it.
+    const sections = page.getByTestId('theme-editor').locator('[data-testid^="theme-"]');
+    await expect(sections.nth(0)).toHaveAttribute('data-testid', 'theme-brand');
+    await expect(sections.nth(1)).toHaveAttribute('data-testid', 'theme-logo');
     await expect(page.getByTestId('logo-file')).toBeVisible();
   });
 

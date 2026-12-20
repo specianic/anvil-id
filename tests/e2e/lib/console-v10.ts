@@ -14,14 +14,18 @@
 //   "Roles of {email}" / "Remove {email}", role panel `org-role-assignments`,
 //   `org-assign-role-select` (option values `org:{name}` / `tenant:{name}`), `org-assign-role`,
 //   `member-role-{name}` with `role-scope`; roles `new-org-role`, `org-role-form`, `org-role-name`,
-//   `org-role-permissions`, `org-role-submit`, rows `org-role-{name}`; invitations `invite-form`,
+//   `org-role-permissions`, `org-role-submit`; invitations `invite-form`,
 //   `invite-email`, `invite-roles` (checkboxes carry `data-role="{scope}:{name}"`), `send-invitation`,
-//   `invitations-include-closed`, rows `invitation-row` with `data-email` and `data-status`,
+//   `invitations-include-closed`, rows `invitation-row` (the address in `invitation-email`),
 //   `invitation-status`; user page `user-organizations`; client form `client-organization-policy`,
 //   client details `client-organization`
-// - org SSO (06-23): section navigation adds Connections, Domains, Branding.
-//   Connections: kind radios `org-connection-kind-oidc` / `org-connection-kind-saml` (SAML disabled with
-//   `saml-unavailable` when the operator flag is off), `saml-experimental` badge; SAML form
+// - 09.3-09: the overview's summary strip `org-summary-*`; empty states `orgs-empty`,
+//   `members-empty`, `invitations-empty`, `org-roles-empty`, `domains-empty`,
+//   `org-connections-empty`; org role rows carry `org-role-{name}` on the permissions cell.
+// - org SSO (06-23): section navigation adds SSO (09.3-09; was "Connections"), Domains, Branding.
+//   SSO: protocol choice cards `org-connection-kind-oidc` / `org-connection-kind-saml` (09.3-16:
+//   a ChoiceCardGroup `org-connection-kind-picker`; SAML disabled with `saml-unavailable` when the
+//   operator flag is off), `saml-experimental` badge; SAML form
 //   `saml-metadata-form`, `saml-metadata-xml`, `saml-metadata-url`, `saml-import-metadata`,
 //   `saml-connection-form`, `saml-display-name`, `saml-slug`, `saml-idp-entity-id`, `saml-sso-url`,
 //   `saml-cert-{n}`, `saml-cert-info`, `saml-cert-expired`, `saml-name-id-format`, `saml-attr-{email|
