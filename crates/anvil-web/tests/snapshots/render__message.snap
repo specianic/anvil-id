@@ -20,7 +20,7 @@ expression: html
 
 <p class="anvil-lead" id="message-body" data-message-key="recovery.sent">If an account exists for that address, we have sent instructions.</p>
 <nav class="anvil-actions" id="message-actions" aria-label="Next steps">
-<a id="link-login" class="anvil-button-primary" href="&#x2f;t&#x2f;acme&#x2f;ui&#x2f;login?flow=f1">Go to sign in</a>
+<a id="link-login" href="&#x2f;t&#x2f;acme&#x2f;ui&#x2f;login?flow=f1" class="anvil-button-primary">Go to sign in</a>
 </nav>
 
 

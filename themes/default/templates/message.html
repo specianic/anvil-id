@@ -23,19 +23,19 @@
 {% set row = "div" if page.links.sign_out else "nav" -%}
 {% if page.links.sign_out %}<div role="group" aria-label="{{ t("nav.next_steps") }}" class="anvil-actions" id="message-actions">{% else %}<nav class="anvil-actions" id="message-actions" aria-label="{{ t("nav.next_steps") }}">{% endif %}
 {% if page.links.continue_to -%}
-<a id="link-continue" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.continue_to.href }}">{{ t("nav.continue_to", app=page.links.continue_to.app_name) }}</a>
+<a id="link-continue" href="{{ page.links.continue_to.href }}" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %}>{{ t("nav.continue_to", app=page.links.continue_to.app_name) }}</a>
 {% endif -%}
 {% if page.links.login -%}
-<a id="link-login" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.login }}">{{ t("message.go_to_sign_in") }}</a>
+<a id="link-login" href="{{ page.links.login }}" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %}>{{ t("message.go_to_sign_in") }}</a>
 {% endif -%}
 {% if page.links.account -%}
-<a id="link-account" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.account }}">{% if signed_in %}{{ t("signin_ux.manage_account") }}{% else %}{{ t("nav.go_to_account") }}{% endif %}</a>
+<a id="link-account" href="{{ page.links.account }}" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %}>{% if signed_in %}{{ t("signin_ux.manage_account") }}{% else %}{{ t("nav.go_to_account") }}{% endif %}</a>
 {% endif -%}
 {% if page.links.app_home -%}
-<a id="link-back-to-app" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.app_home.href }}">{{ t("errors_friendly.back_to_app", app=page.links.app_home.app_name) }}</a>
+<a id="link-back-to-app" href="{{ page.links.app_home.href }}" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %}>{{ t("errors_friendly.back_to_app", app=page.links.app_home.app_name) }}</a>
 {% endif -%}
 {% if page.links.console -%}
-<a id="link-console" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.console }}">{{ t("nav.open_console") }}</a>
+<a id="link-console" href="{{ page.links.console }}" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %}>{{ t("nav.open_console") }}</a>
 {% endif -%}
 {% if page.links.sign_out -%}
 <form id="form-sign-out" method="post" action="{{ page.links.sign_out }}">

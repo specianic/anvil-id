@@ -662,8 +662,8 @@ async fn the_signed_out_page_offers_back_to_the_static_app() {
     // 09.3-18 (N1): both in one action row, the first one primary.
     let row = actions_row(&html, "logout-actions");
     assert!(
-        row.contains("<a id=\"link-back-to-app\" class=\"anvil-button-primary\"")
-            && row.contains("<a id=\"link-login\" class=\"anvil-button-secondary\""),
+        row.contains("class=\"anvil-button-primary\">Back to Test RP</a>")
+            && row.contains("class=\"anvil-button-secondary\">Sign in again</a>"),
         "{row}"
     );
 

@@ -12,13 +12,13 @@
 {% set row = "div" if page.links.sign_out else "nav" -%}
 {% if page.links.sign_out %}<div role="group" aria-label="{{ t("nav.next_steps") }}" class="anvil-actions" id="root-actions">{% else %}<nav class="anvil-actions" id="root-actions" aria-label="{{ t("nav.next_steps") }}">{% endif %}
 {% if page.links.login -%}
-<a id="link-login" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.login }}">{{ t("errors_friendly.root_sign_in") }}</a>
+<a id="link-login" href="{{ page.links.login }}" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %}>{{ t("errors_friendly.root_sign_in") }}</a>
 {% endif -%}
 {% if page.links.account -%}
-<a id="link-account" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.account }}">{{ t("nav.go_to_account") }}</a>
+<a id="link-account" href="{{ page.links.account }}" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %}>{{ t("nav.go_to_account") }}</a>
 {% endif -%}
 {% if page.links.console -%}
-<a id="link-console" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %} href="{{ page.links.console }}">{{ t("nav.open_console") }}</a>
+<a id="link-console" href="{{ page.links.console }}" class="{% if ns.first %}anvil-button-primary{% else %}anvil-button-secondary{% endif %}"{% set ns.first = false %}>{{ t("nav.open_console") }}</a>
 {% endif -%}
 {% if page.links.sign_out -%}
 <form id="form-sign-out" method="post" action="{{ page.links.sign_out }}">
