@@ -42,6 +42,14 @@ function recordAdminGets(page: Page): URL[] {
   return urls;
 }
 
+/** The row of the invitation for `email` in the Invitations table. */
+function invitationRow(page: Page, email: string) {
+  return page
+    .getByRole('table', { name: 'Invitations' })
+    .getByRole('row')
+    .filter({ has: page.getByTestId('invitation-email').getByText(email, { exact: true }) });
+}
+
 test.afterAll(async () => {
   await tenant?.cleanup();
 });
@@ -113,7 +121,7 @@ test('console: organizations with members, org roles, invitations and client pol
   await test.step('create the org role billing with permissions', async () => {
     await sectionNav.getByRole('link', { name: 'Roles' }).click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/organizations/${orgId}/roles`);
-    await expect(page.getByText('No organization roles yet.')).toBeVisible();
+    await expect(page.getByTestId('org-roles-empty')).toContainText('No organization roles yet');
     await expectNoA11yViolations(page);
 
     await page.getByTestId('new-org-role').click();
@@ -136,7 +144,7 @@ test('console: organizations with members, org roles, invitations and client pol
 
   await test.step('add the tenant user as a member (unknown emails are refused)', async () => {
     await sectionNav.getByRole('link', { name: 'Members' }).click();
-    await expect(page.getByText('No members yet.')).toBeVisible();
+    await expect(page.getByTestId('members-empty')).toContainText('No members yet');
 
     const usersPath = `/api/admin/v1/tenants/${slug}/users`;
     const userListGets = () => adminGets.filter((u) => u.pathname === usersPath);
@@ -192,15 +200,14 @@ test('console: organizations with members, org roles, invitations and client pol
   const revokedEmail = randomEmail('corgs-revoked');
   await test.step('invite a new address with the billing role; it is pending and shows no token', async () => {
     await sectionNav.getByRole('link', { name: 'Invitations' }).click();
-    await expect(page.getByText('No invitations.')).toBeVisible();
+    await expect(page.getByTestId('invitations-empty')).toContainText('No open invitations');
     await expectNoA11yViolations(page);
 
     await page.getByTestId('invite-email').fill(invitedEmail);
     await page.getByTestId('invite-roles').locator('input[data-role="org:billing"]').check();
     await page.getByTestId('send-invitation').click();
     await expect(page.getByRole('status').filter({ hasText: `Invitation sent to ${invitedEmail}` })).toBeVisible();
-    const row = page.locator(`[data-testid="invitation-row"][data-email="${invitedEmail}"]`);
-    await expect(row).toHaveAttribute('data-status', 'open');
+    const row = invitationRow(page, invitedEmail);
     await expect(row.getByTestId('invitation-status')).toHaveText('Pending');
     await expect(row).toContainText('billing');
     await expectNoA11yViolations(page);
@@ -218,8 +225,8 @@ test('console: organizations with members, org roles, invitations and client pol
   await test.step('revoke another invitation after confirming', async () => {
     await page.getByTestId('invite-email').fill(revokedEmail);
     await page.getByTestId('send-invitation').click();
-    const row = page.locator(`[data-testid="invitation-row"][data-email="${revokedEmail}"]`);
-    await expect(row).toHaveAttribute('data-status', 'open');
+    const row = invitationRow(page, revokedEmail);
+    await expect(row.getByTestId('invitation-status')).toHaveText('Pending');
 
     await page.getByRole('button', { name: `Revoke invitation for ${revokedEmail}` }).click();
     const dialog = page.getByRole('alertdialog', { name: 'Revoke invitation?' });
@@ -231,16 +238,18 @@ test('console: organizations with members, org roles, invitations and client pol
     // Closed invitations are hidden by default and listed on request.
     await expect(row).toHaveCount(0);
     await page.getByTestId('invitations-include-closed').check();
-    await expect(row).toHaveAttribute('data-status', 'revoked');
     await expect(row.getByTestId('invitation-status')).toHaveText('Revoked');
-    await expect(page.locator(`[data-testid="invitation-row"][data-email="${invitedEmail}"]`)).toHaveAttribute(
-      'data-status',
-      'open',
-    );
+    await expect(invitationRow(page, invitedEmail).getByTestId('invitation-status')).toHaveText('Pending');
 
     const stored = await orgInvitations(token, slug, orgId);
     expect(stored.find((i) => i.email === revokedEmail)?.status).toBe('revoked');
     expect(stored.find((i) => i.email === invitedEmail)?.status).toBe('open');
+  });
+
+  await test.step('the overview summary counts the member', async () => {
+    await sectionNav.getByRole('link', { name: 'Overview' }).click();
+    await expect(page.getByTestId('org-summary-members')).toContainText('1 member');
+    await expect(page.getByTestId('org-summary-sso')).toContainText('Not configured');
   });
 
   await test.step("the user's page lists the membership with a link to the organization", async () => {
@@ -298,7 +307,7 @@ test('console: organizations with members, org roles, invitations and client pol
 
   await test.step('new org connections start disabled', async () => {
     await openTenantPage(page, slug, `organizations/${orgId}/connections`);
-    await expect(page.getByText('No connections yet.')).toBeVisible();
+    await expect(page.getByTestId('org-connections-empty')).toContainText('No SSO connections yet');
     await expect(page.getByTestId('org-connection-disabled-note')).toContainText('New connections start disabled');
     await page.getByTestId('org-connection-kind-oidc').check();
     await expect(page.getByLabel('Enabled', { exact: true })).not.toBeChecked();

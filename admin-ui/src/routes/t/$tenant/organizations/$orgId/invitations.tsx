@@ -1,20 +1,23 @@
 // Invitations of an organization: invite an address with roles, list them with status and expiry,
 // revoke an open one. The invitation link (its token) only ever goes to the invited address by
-// email: the API returns no token, and the console has nothing to show or cache.
+// email: the API returns no token, and the console has nothing to show or cache. The heading
+// ("Invitations · <organization>") comes from the organization layout.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { createColumnHelper } from "@tanstack/react-table";
+import { type FormEvent, useMemo, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { FormActions } from "@/components/FormActions";
 import { type AssignableRole, RolePicker, useAssignableRoles } from "@/components/OrgRoleAssignments";
 import { ProblemAlert } from "@/components/ProblemAlert";
+import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { CheckboxField, StatusMessage, TextField, fieldErrors } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 import { useTenant } from "@/lib/tenant";
 
@@ -26,6 +29,13 @@ const STATUS_LABELS: Record<InvitationStatus, string> = {
   accepted: "Accepted",
   revoked: "Revoked",
   expired: "Expired",
+};
+
+const STATUS_TONES: Record<InvitationStatus, StatusTone> = {
+  open: "warning",
+  accepted: "success",
+  revoked: "neutral",
+  expired: "danger",
 };
 
 function invitationsQueryKey(tenant: string, org: string) {
@@ -99,10 +109,13 @@ function InviteForm({ tenant, org, roles }: { tenant: string; org: string; roles
               ))}
             </ul>
           )}
-          <Button type="submit" disabled={create.isPending || email.trim() === ""} data-testid="send-invitation">
-            {create.isPending ? "Sending…" : "Send invitation"}
-          </Button>
-          <StatusMessage message={status} />
+          <FormActions
+            submitLabel="Send invitation"
+            pending={create.isPending}
+            disabled={email.trim() === ""}
+            status={{ message: status }}
+            testId="send-invitation"
+          />
         </form>
       </CardContent>
     </Card>
@@ -113,6 +126,8 @@ function roleNames(ids: string[], roles: AssignableRole[]): string {
   if (ids.length === 0) return "None";
   return ids.map((id) => roles.find((r) => r.id === id)?.name ?? id).join(", ");
 }
+
+const col = createColumnHelper<DataTableFeatures, InvitationView>();
 
 function InvitationsPage() {
   const tenant = useTenant();
@@ -146,11 +161,69 @@ function InvitationsPage() {
       await queryClient.invalidateQueries({ queryKey: invitationsQueryKey(tenant, orgId) });
     },
   });
-  const items = query.data?.items ?? [];
+  const pager = useCursorPager();
+  const assignable = roles.roles;
+  const columns = useMemo(
+    () =>
+      col.columns([
+        col.accessor("email", {
+          header: "Email",
+          cell: (info) => (
+            <span className="break-all" data-testid="invitation-email">
+              {info.getValue()}
+            </span>
+          ),
+        }),
+        col.accessor("status", {
+          header: "Status",
+          cell: (info) => (
+            <span data-testid="invitation-status" className="inline-flex">
+              <StatusBadge tone={STATUS_TONES[info.getValue()]}>{STATUS_LABELS[info.getValue()]}</StatusBadge>
+            </span>
+          ),
+        }),
+        col.accessor("role_ids", {
+          header: "Roles",
+          cell: (info) => <span className="font-mono text-xs">{roleNames(info.getValue(), assignable)}</span>,
+        }),
+        col.accessor("created_at", { header: "Sent", cell: (info) => formatDateTime(info.getValue()) }),
+        col.display({
+          id: "expires",
+          header: "Expires",
+          cell: (info) => {
+            const inv = info.row.original;
+            return inv.status === "accepted"
+              ? `Accepted ${formatDateTime(inv.accepted_at)}`
+              : inv.status === "revoked"
+                ? `Revoked ${formatDateTime(inv.revoked_at)}`
+                : formatDateTime(inv.expires_at);
+          },
+        }),
+        col.display({
+          id: "actions",
+          header: () => <span className="sr-only">Actions</span>,
+          cell: (info) => {
+            const inv = info.row.original;
+            return inv.status === "open" ? (
+              <div className="flex justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRevoking(inv)}
+                  aria-label={`Revoke invitation for ${inv.email}`}
+                >
+                  Revoke
+                </Button>
+              </div>
+            ) : null;
+          },
+        }),
+      ]),
+    [assignable],
+  );
 
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Invitations</h2>
       <CheckboxField
         label="Show accepted and revoked invitations"
         checked={includeClosed}
@@ -158,77 +231,27 @@ function InvitationsPage() {
         data-testid="invitations-include-closed"
       />
       <StatusMessage message={status} />
-      {query.isError ? (
-        <ProblemAlert error={query.error} />
-      ) : (
-        <div className="rounded-md border">
-          <Table aria-busy={query.isFetching}>
-            <TableCaption className="sr-only">Invitations</TableCaption>
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">Email</TableHead>
-                <TableHead scope="col">Status</TableHead>
-                <TableHead scope="col">Roles</TableHead>
-                <TableHead scope="col">Sent</TableHead>
-                <TableHead scope="col">Expires</TableHead>
-                <TableHead scope="col">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {query.isPending ? (
-                <TableRow>
-                  <TableCell colSpan={6}>
-                    <Skeleton className="h-5 w-full" />
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-muted-foreground h-20 text-center">
-                    No invitations.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((inv) => (
-                  <TableRow key={inv.id} data-testid="invitation-row" data-email={inv.email} data-status={inv.status}>
-                    <TableCell className="break-all">{inv.email}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={inv.status === "open" ? "default" : inv.status === "accepted" ? "secondary" : "outline"}
-                        data-testid="invitation-status"
-                      >
-                        {STATUS_LABELS[inv.status]}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">{roleNames(inv.role_ids, roles.roles)}</TableCell>
-                    <TableCell>{formatDateTime(inv.created_at)}</TableCell>
-                    <TableCell>
-                      {inv.status === "accepted"
-                        ? `Accepted ${formatDateTime(inv.accepted_at)}`
-                        : inv.status === "revoked"
-                          ? `Revoked ${formatDateTime(inv.revoked_at)}`
-                          : formatDateTime(inv.expires_at)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {inv.status === "open" && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setRevoking(inv)}
-                          aria-label={`Revoke invitation for ${inv.email}`}
-                        >
-                          Revoke
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+      <DataTable
+        caption="Invitations"
+        columns={columns}
+        data={query.data?.items}
+        getRowId={(inv) => inv.id}
+        isPending={query.isPending}
+        isFetching={query.isFetching}
+        error={query.error}
+        // The closed-invitations filter keeps the table with an in-table message.
+        empty={
+          includeClosed ? undefined : (
+            <EmptyState title="No open invitations" testId="invitations-empty">
+              Invite someone below: they get an email link, valid for 7 days, that adds them to the organization.
+            </EmptyState>
+          )
+        }
+        emptyMessage="No invitations."
+        pager={pager}
+        nextCursor={null}
+        itemNoun="invitations"
+      />
       <InviteForm tenant={tenant} org={orgId} roles={roles} />
       <ConfirmDialog
         open={revoking !== null}

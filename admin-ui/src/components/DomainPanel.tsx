@@ -8,9 +8,11 @@ import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { type ConnectionView, useOrgConnections } from "@/components/ConnectionForm";
+import { EmptyState } from "@/components/EmptyState";
+import { FormActions } from "@/components/FormActions";
 import { ProblemAlert } from "@/components/ProblemAlert";
+import { StatusBadge } from "@/components/StatusBadge";
 import { CheckboxField, SelectField, StatusMessage, TextField, fieldErrors } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -79,13 +81,15 @@ function CopyLine({ label, value, testId }: { label: string; value: string; test
   );
 }
 
-function StatusBadge({ domain }: { domain: DomainView }) {
-  return domain.status === "verified" ? (
-    <Badge data-testid="domain-status">Verified</Badge>
-  ) : (
-    <Badge variant="outline" data-testid="domain-status">
-      Pending
-    </Badge>
+function DomainStatus({ domain }: { domain: DomainView }) {
+  return (
+    <span data-testid="domain-status" className="inline-flex">
+      {domain.status === "verified" ? (
+        <StatusBadge tone="success">Verified</StatusBadge>
+      ) : (
+        <StatusBadge tone="warning">Pending</StatusBadge>
+      )}
+    </span>
   );
 }
 
@@ -192,7 +196,7 @@ function RoutingEditor({
       noValidate
       data-testid="domain-routing-form"
     >
-      <h4 className="text-sm font-semibold">Routing</h4>
+      <h3 className="text-sm font-semibold">Routing</h3>
       {!verified && (
         <p className="text-muted-foreground text-sm">Routing can be turned on once the domain is verified.</p>
       )}
@@ -231,10 +235,12 @@ function RoutingEditor({
       ) : save.error && !(save.error instanceof ApiError && save.error.status === 422) ? (
         <ProblemAlert error={save.error} />
       ) : null}
-      <Button type="submit" disabled={save.isPending} data-testid="save-domain-routing">
-        {save.isPending ? "Saving…" : "Save routing"}
-      </Button>
-      <StatusMessage message={status} />
+      <FormActions
+        submitLabel="Save routing"
+        pending={save.isPending}
+        status={{ message: status }}
+        testId="save-domain-routing"
+      />
     </form>
   );
 }
@@ -290,9 +296,9 @@ function DomainCard({
     <Card data-testid="domain-card" data-domain={domain.domain} data-status={domain.status}>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          <h3 className="break-all">{domain.domain}</h3>
-          <StatusBadge domain={domain} />
-          {domain.routing && <Badge variant="secondary">Routed</Badge>}
+          <h2 className="break-all">{domain.domain}</h2>
+          <DomainStatus domain={domain} />
+          {domain.routing && <StatusBadge tone="info">Routed</StatusBadge>}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -379,10 +385,13 @@ function AddDomain({ tenant, org }: { tenant: string; org: string }) {
         errors={errors.domain}
         data-testid="add-domain-input"
       />
-      <Button type="submit" disabled={add.isPending || domain.trim() === ""} data-testid="add-domain">
-        {add.isPending ? "Adding…" : "Add domain"}
-      </Button>
-      <StatusMessage message={status} />
+      <FormActions
+        submitLabel="Add domain"
+        pending={add.isPending}
+        disabled={domain.trim() === ""}
+        status={{ message: status }}
+        testId="add-domain"
+      />
     </form>
   );
 }
@@ -408,7 +417,10 @@ export function DomainPanel({ tenant, org }: { tenant: string; org: string }) {
       ) : domains.isError ? (
         <ProblemAlert error={domains.error} />
       ) : domains.data.items.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No domains yet.</p>
+        <EmptyState title="No domains yet" testId="domains-empty">
+          Add a domain above and publish its DNS record. Once verified, sign-ins with addresses on it can be routed to
+          the organization's SSO.
+        </EmptyState>
       ) : (
         domains.data.items.map((d) => (
           <DomainCard key={d.id} tenant={tenant} org={org} domain={d} connections={connections.data?.items ?? []} />

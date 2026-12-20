@@ -62,16 +62,22 @@ test('console: org SAML/OIDC connections, verified domain with routing, org bran
   const issuer = tenantIssuer(slug);
   const sectionNav = page.getByRole('navigation', { name: 'Organization sections' });
 
-  await test.step('the organization has Connections, Domains and Branding sections', async () => {
+  await test.step('the organization has SSO, Domains and Branding sections', async () => {
     await openTenantPage(page, slug, `organizations/${org.id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Acme Corp' })).toBeVisible();
-    for (const name of ['Connections', 'Domains', 'Branding']) {
+    for (const name of ['SSO', 'Domains', 'Branding']) {
       await expect(sectionNav.getByRole('link', { name, exact: true })).toBeVisible();
     }
-    await sectionNav.getByRole('link', { name: 'Connections', exact: true }).click();
+    await sectionNav.getByRole('link', { name: 'SSO', exact: true }).click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/organizations/${org.id}/connections`);
-    await expect(sectionNav.getByRole('link', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByText('No connections yet.')).toBeVisible();
+    await expect(sectionNav.getByRole('link', { name: 'SSO', exact: true })).toHaveAttribute('aria-current', 'page');
+    // One h1 per section, named for the section and the organization; breadcrumb back to both.
+    await expect(page.getByRole('heading', { level: 1, name: 'SSO · Acme Corp' })).toBeVisible();
+    await expect(page).toHaveTitle(/^SSO · Acme Corp · /);
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(crumbs.getByRole('link', { name: 'Organizations' })).toBeVisible();
+    await expect(crumbs.getByRole('link', { name: 'Acme Corp' })).toBeVisible();
+    await expect(page.getByTestId('org-connections-empty')).toContainText('No SSO connections yet');
     // The suite runs with ANVILID_SAML_EXPERIMENTAL=true: SAML is offered, marked experimental.
     await expect(page.getByTestId('org-connection-kind-saml')).toBeEnabled();
     await expect(page.getByTestId('saml-unavailable')).toHaveCount(0);
@@ -194,7 +200,7 @@ test('console: org SAML/OIDC connections, verified domain with routing, org bran
   await test.step('add a domain and verify it through the mock DNS', async () => {
     await sectionNav.getByRole('link', { name: 'Domains', exact: true }).click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/organizations/${org.id}/domains`);
-    await expect(page.getByText('No domains yet.')).toBeVisible();
+    await expect(page.getByTestId('domains-empty')).toContainText('No domains yet');
     await page.getByTestId('add-domain-input').fill(domain);
     await page.getByTestId('add-domain').click();
 
@@ -263,7 +269,7 @@ test('console: org SAML/OIDC connections, verified domain with routing, org bran
       redirectUri: mockIdpRedirectUri(anvilUrl(), slug, 'acme-oidc'),
     });
     const secret = randomPassword();
-    await sectionNav.getByRole('link', { name: 'Connections', exact: true }).click();
+    await sectionNav.getByRole('link', { name: 'SSO', exact: true }).click();
     await page.getByTestId('org-connection-kind-oidc').check();
     const form = page.getByTestId('connection-form');
     await form.getByLabel('Display name').fill('Acme OIDC');

@@ -1,24 +1,29 @@
 // Roles owned by an organization: create, edit and delete. Members get them (and tenant roles)
-// on the Members tab; `org:admin` makes holders administrators of the organization.
+// on the Members tab; `org:admin` makes holders administrators of the organization. The heading
+// ("Roles · <organization>") comes from the organization layout.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { createColumnHelper } from "@tanstack/react-table";
+import { useMemo, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { ConfirmDialog, Modal } from "@/components/ConfirmDialog";
+import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
 import { NEW_ORG_ROLE, OrgRoleForm, type OrgRoleSubmit } from "@/components/OrgForm";
 import { type OrgRoleView, orgRolesQueryKey, useOrgRoles } from "@/components/OrgRoleAssignments";
-import { ProblemAlert } from "@/components/ProblemAlert";
 import { StatusMessage } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useTenant } from "@/lib/tenant";
+
+const col = createColumnHelper<DataTableFeatures, OrgRoleView>();
 
 function OrgRolesPage() {
   const tenant = useTenant();
   const { orgId } = Route.useParams();
   const queryClient = useQueryClient();
   const query = useOrgRoles(tenant, orgId);
+  // The org roles endpoint returns every role at once; the pager stays on its only page.
+  const pager = useCursorPager();
   /** `new` for the create dialog, a role for the edit dialog. */
   const [editing, setEditing] = useState<OrgRoleView | "new" | null>(null);
   const [deleting, setDeleting] = useState<OrgRoleView | null>(null);
@@ -75,90 +80,88 @@ function OrgRolesPage() {
     save.reset();
     setEditing(target);
   };
-  const items = query.data?.items ?? [];
+  const openDelete = (role: OrgRoleView) => {
+    remove.reset();
+    setDeleting(role);
+  };
+
+  const columns = useMemo(
+    () =>
+      col.columns([
+        col.accessor("name", {
+          header: "Name",
+          cell: (info) => <span className="font-mono font-medium">{info.getValue()}</span>,
+        }),
+        col.accessor("description", {
+          header: "Description",
+          cell: (info) => <span className="max-w-xs break-words">{info.getValue() || "—"}</span>,
+        }),
+        col.accessor("permissions", {
+          header: "Permissions",
+          cell: (info) =>
+            info.getValue().length === 0 ? (
+              <span className="text-muted-foreground">None</span>
+            ) : (
+              <code className="text-xs break-all" data-testid={`org-role-${info.row.original.name}`}>
+                {info.getValue().join(" ")}
+              </code>
+            ),
+        }),
+        col.display({
+          id: "actions",
+          header: () => <span className="sr-only">Actions</span>,
+          cell: (info) => {
+            const r = info.row.original;
+            return (
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => openEditor(r)} aria-label={`Edit role ${r.name}`}>
+                  Edit
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => openDelete(r)} aria-label={`Delete role ${r.name}`}>
+                  Delete
+                </Button>
+              </div>
+            );
+          },
+        }),
+      ]),
+    // openEditor/openDelete only reset mutations and set state; their identity does not matter.
+    [],
+  );
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Organization roles</h2>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="text-muted-foreground max-w-prose text-sm">
+          Members can also hold the tenant's{" "}
+          <Link to="/t/$tenant/roles" params={{ tenant }} className="underline underline-offset-4">
+            roles
+          </Link>{" "}
+          within the organization; assign both on the Members tab.
+        </p>
         <Button size="sm" onClick={() => openEditor("new")} data-testid="new-org-role">
           New role
         </Button>
       </div>
-      <p className="text-muted-foreground text-sm">
-        Roles defined only for this organization. Members can also hold the tenant's{" "}
-        <Link to="/t/$tenant/roles" params={{ tenant }} className="underline underline-offset-4">
-          roles
-        </Link>{" "}
-        within the organization; assign both on the Members tab.
-      </p>
       <StatusMessage message={status} />
-      {query.isError ? (
-        <ProblemAlert error={query.error} />
-      ) : (
-        <div className="rounded-md border">
-          <Table aria-busy={query.isFetching}>
-            <TableCaption className="sr-only">Organization roles</TableCaption>
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">Name</TableHead>
-                <TableHead scope="col">Description</TableHead>
-                <TableHead scope="col">Permissions</TableHead>
-                <TableHead scope="col">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {query.isPending ? (
-                <TableRow>
-                  <TableCell colSpan={4}>
-                    <Skeleton className="h-5 w-full" />
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground h-20 text-center">
-                    No organization roles yet.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((r) => (
-                  <TableRow key={r.id} data-testid={`org-role-${r.name}`}>
-                    <TableCell className="font-mono font-medium">{r.name}</TableCell>
-                    <TableCell className="max-w-xs break-words">{r.description || "—"}</TableCell>
-                    <TableCell>
-                      {r.permissions.length === 0 ? (
-                        <span className="text-muted-foreground">None</span>
-                      ) : (
-                        <code className="text-xs break-all">{r.permissions.join(" ")}</code>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-2">
-                        <Button variant="outline" size="sm" onClick={() => openEditor(r)} aria-label={`Edit role ${r.name}`}>
-                          Edit
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            remove.reset();
-                            setDeleting(r);
-                          }}
-                          aria-label={`Delete role ${r.name}`}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+      <DataTable
+        caption="Organization roles"
+        columns={columns}
+        data={query.data?.items}
+        getRowId={(r) => r.id}
+        isPending={query.isPending}
+        isFetching={query.isFetching}
+        error={query.error}
+        empty={
+          <EmptyState title="No organization roles yet" testId="org-roles-empty">
+            Create roles that exist only in this organization, for example <code>billing</code> with{" "}
+            <code>invoices:pay</code>; <code>org:admin</code> makes holders administrators of the organization.
+          </EmptyState>
+        }
+        pager={pager}
+        nextCursor={null}
+        itemNoun="roles"
+      />
       <Modal
         open={editing !== null}
         onClose={() => setEditing(null)}

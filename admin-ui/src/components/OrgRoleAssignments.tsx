@@ -7,8 +7,8 @@ import { useId, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ProblemAlert } from "@/components/ProblemAlert";
-import { StatusMessage, controlClass } from "@/components/form";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/StatusBadge";
+import { Checkbox, Select, StatusMessage } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -80,9 +80,10 @@ export function useAssignableRoles(tenant: string, org: string) {
 
 export function ScopeBadge({ scope }: { scope: OrgRoleScope }) {
   return (
-    <Badge variant={scope === "org" ? "default" : "outline"} data-testid="role-scope">
-      {scope === "org" ? "Org role" : "Tenant role"}
-    </Badge>
+    // StatusBadge renders a span; the test id goes on a wrapper so the badge keeps one implementation.
+    <span data-testid="role-scope" className="inline-flex">
+      <StatusBadge tone={scope === "org" ? "info" : "neutral"}>{scope === "org" ? "Org role" : "Tenant role"}</StatusBadge>
+    </span>
   );
 }
 
@@ -126,9 +127,7 @@ export function RolePicker({
           {roles.map((r) => (
             <li key={r.id}>
               <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="size-4 rounded border focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                <Checkbox
                   checked={value.includes(r.id)}
                   onChange={(e) => onChange(e.target.checked ? [...value, r.id] : value.filter((v) => v !== r.id))}
                   data-role={`${r.scope}:${r.name}`}
@@ -232,9 +231,8 @@ export function OrgRoleAssignments({ tenant, org, userId }: { tenant: string; or
           Assign a role
         </label>
         <div className="flex gap-2">
-          <select
+          <Select
             id={selectId}
-            className={controlClass}
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
             disabled={assignable.isPending || options.length === 0}
@@ -246,7 +244,7 @@ export function OrgRoleAssignments({ tenant, org, userId }: { tenant: string; or
                 {r.name} ({r.scope === "org" ? "org role" : "tenant role"})
               </option>
             ))}
-          </select>
+          </Select>
           <Button type="button" onClick={assign} disabled={!selected || change.isPending} data-testid="org-assign-role">
             Assign
           </Button>

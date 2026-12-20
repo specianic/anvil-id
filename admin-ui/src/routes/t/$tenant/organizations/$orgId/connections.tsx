@@ -1,6 +1,8 @@
-// Enterprise connections of one organization: OpenID Connect (the Phase 4 form; write-only secret)
-// and SAML 2.0 (experimental; only offered while the operator flag is on). A connection opens in a
-// side panel with the values to register at the IdP, its settings and, for OIDC, the secret.
+// The SSO section of one organization (route /connections): its enterprise connections, OpenID
+// Connect (the Phase 4 form; write-only secret) and SAML 2.0 (experimental; only offered while the
+// operator flag is on). A connection opens in a side panel with the values to register at the IdP,
+// its settings and, for OIDC, the secret. The heading ("SSO · <organization>") and the intro come
+// from the organization layout.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
@@ -22,6 +24,7 @@ import {
   valuesFromConnection,
 } from "@/components/ConnectionForm";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import {
   ExperimentalBadge,
@@ -34,6 +37,7 @@ import {
   samlUpdateBody,
   samlValuesFromConnection,
 } from "@/components/SamlConnectionForm";
+import { StatusBadge } from "@/components/StatusBadge";
 import { StatusMessage } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,6 +47,10 @@ import { useTenant, useTenantView } from "@/lib/tenant";
 type OrgKind = (typeof ORG_KINDS)[number];
 
 const ORG_KIND_LABELS: Record<OrgKind, string> = { oidc: "OpenID Connect", saml: "SAML 2.0" };
+
+function ConnectionStatus({ enabled }: { enabled: boolean }) {
+  return enabled ? <StatusBadge tone="success">Enabled</StatusBadge> : <StatusBadge tone="neutral">Disabled</StatusBadge>;
+}
 
 function useInvalidateConnections(tenant: string, org: string) {
   const queryClient = useQueryClient();
@@ -141,7 +149,7 @@ function AddConnection({
     <Card>
       <CardHeader>
         <CardTitle>
-          <h3>Add a connection</h3>
+          <h2>Add a connection</h2>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -255,7 +263,7 @@ function ConnectionDetails({
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="secondary">{saml ? ORG_KIND_LABELS.saml : ORG_KIND_LABELS.oidc}</Badge>
         {saml && <ExperimentalBadge />}
-        {connection.enabled ? <Badge>Enabled</Badge> : <Badge variant="outline">Disabled</Badge>}
+        <ConnectionStatus enabled={connection.enabled} />
         <code className="text-xs">{connection.slug}</code>
       </div>
       {saml && connection.sp ? <SamlSpValues sp={connection.sp} /> : null}
@@ -363,7 +371,7 @@ function OrgConnectionsPage() {
         }),
         col.accessor("enabled", {
           header: "Status",
-          cell: (info) => (info.getValue() ? <Badge>Enabled</Badge> : <Badge variant="outline">Disabled</Badge>),
+          cell: (info) => <ConnectionStatus enabled={info.getValue()} />,
         }),
         col.display({
           id: "actions",
@@ -388,22 +396,27 @@ function OrgConnectionsPage() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Connections</h2>
       <p className="text-muted-foreground text-sm">
-        The organization's own identity providers. Users of a verified domain can be routed to one of them (see
-        Domains). These connections are listed under the tenant's Connections too, read-only.
+        Add the organization's identity provider as a connection, then route its email domains to it (see Domains).
+        These connections are also listed, read-only, under the tenant's Social &amp; enterprise login.
       </p>
       {tenantView.isError ? <ProblemAlert error={tenantView.error} /> : null}
       <StatusMessage message={status} />
       <DataTable
-        caption="Connections"
+        caption="SSO connections"
         columns={columns}
         data={query.data?.items}
         getRowId={(c) => c.id}
         isPending={query.isPending}
         isFetching={query.isFetching}
         error={query.error}
-        emptyMessage="No connections yet."
+        empty={
+          <EmptyState title="No SSO connections yet" testId="org-connections-empty">
+            Add one below with the values from the organization's identity provider. It starts disabled until you
+            turn it on.
+          </EmptyState>
+        }
+        itemNoun="connections"
         pager={pager}
         nextCursor={null}
       />

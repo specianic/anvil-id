@@ -1,6 +1,7 @@
 // Branding of one organization: overrides of the tenant theme on the sign-in pages of flows that
 // name the organization (tokens per field; the org's custom CSS follows the tenant's; a client's own
-// branding still wins). Same editor and live preview as the tenant and client branding.
+// branding still wins). Same editor and live preview as the tenant and client branding. The heading
+// ("Branding · <organization>") comes from the organization layout.
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMemo } from "react";
@@ -23,7 +24,6 @@ function OrgBrandingPage() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Branding</h2>
       <p className="text-muted-foreground text-sm">
         Overrides the{" "}
         <Link to="/t/$tenant/branding" params={{ tenant }} className="underline underline-offset-4">

@@ -1,6 +1,7 @@
 // Members of an organization: add a user of the tenant (found by email) with roles, manage a
-// member's roles within the org, remove a member (their sign-ins bound to the org end).
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+// member's roles within the org, remove a member (their sign-ins bound to the org end). The heading
+// ("Members · <organization>") comes from the organization layout.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { type FormEvent, useMemo, useState } from "react";
@@ -8,6 +9,9 @@ import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog, Modal } from "@/components/ConfirmDialog";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { FormActions } from "@/components/FormActions";
+import { orgMembersQueryKey, useOrgMembersPage } from "@/components/OrgForm";
 import { OrgRoleAssignments, RolePicker, useAssignableRoles } from "@/components/OrgRoleAssignments";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { type FieldErrors, StatusMessage, TextField, fieldErrors } from "@/components/form";
@@ -18,7 +22,6 @@ import { useTenant } from "@/lib/tenant";
 
 type MemberView = components["schemas"]["MemberView"];
 
-const PAGE_SIZE = 50;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Thrown when the email names no user of the tenant; shown next to the field. */
@@ -39,10 +42,6 @@ async function findUserId(tenant: string, input: string): Promise<string> {
   const match = result.items[0];
   if (!match) throw new UserLookupError("No user of this tenant has this email.");
   return match.id;
-}
-
-function membersQueryKey(tenant: string, org: string) {
-  return ["org-members", tenant, org] as const;
 }
 
 function AddMember({ tenant, org }: { tenant: string; org: string }) {
@@ -67,7 +66,7 @@ function AddMember({ tenant, org }: { tenant: string; org: string }) {
       setStatus(message);
       setEmail("");
       setRoleIds([]);
-      await queryClient.invalidateQueries({ queryKey: membersQueryKey(tenant, org) });
+      await queryClient.invalidateQueries({ queryKey: orgMembersQueryKey(tenant, org) });
       await queryClient.invalidateQueries({ queryKey: ["user-orgs", tenant] });
     },
   });
@@ -118,10 +117,13 @@ function AddMember({ tenant, org }: { tenant: string; org: string }) {
             error={assignable.error}
             testId="add-member-roles"
           />
-          <Button type="submit" disabled={add.isPending || email.trim() === ""} data-testid="add-member">
-            {add.isPending ? "Adding…" : "Add member"}
-          </Button>
-          <StatusMessage message={status} />
+          <FormActions
+            submitLabel="Add member"
+            pending={add.isPending}
+            disabled={email.trim() === ""}
+            status={{ message: status }}
+            testId="add-member"
+          />
         </form>
       </CardContent>
     </Card>
@@ -138,17 +140,7 @@ function MembersPage() {
   const [rolesOf, setRolesOf] = useState<MemberView | null>(null);
   const [removing, setRemoving] = useState<MemberView | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const query = useQuery({
-    queryKey: [...membersQueryKey(tenant, orgId), pager.after],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await api.GET("/api/admin/v1/tenants/{slug}/organizations/{org}/members", {
-          params: { path: { slug: tenant, org: orgId }, query: { limit: PAGE_SIZE, after: pager.after } },
-          signal,
-        }),
-      ),
-    placeholderData: keepPreviousData,
-  });
+  const query = useOrgMembersPage(tenant, orgId, pager.after);
 
   const remove = useMutation({
     mutationFn: async (member: MemberView) => {
@@ -161,7 +153,7 @@ function MembersPage() {
     onSuccess: async (message) => {
       setRemoving(null);
       setStatus(message);
-      await queryClient.invalidateQueries({ queryKey: membersQueryKey(tenant, orgId) });
+      await queryClient.invalidateQueries({ queryKey: orgMembersQueryKey(tenant, orgId) });
       await queryClient.invalidateQueries({ queryKey: ["user-orgs", tenant] });
     },
   });
@@ -206,7 +198,6 @@ function MembersPage() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Members</h2>
       <StatusMessage message={status} />
       <DataTable
         caption="Members"
@@ -216,9 +207,14 @@ function MembersPage() {
         isPending={query.isPending}
         isFetching={query.isFetching}
         error={query.error}
-        emptyMessage="No members yet."
+        empty={
+          <EmptyState title="No members yet" testId="members-empty">
+            Add an existing user of this tenant below, or send an invitation to someone without an account.
+          </EmptyState>
+        }
         pager={pager}
         nextCursor={query.data?.next_cursor}
+        itemNoun="members"
       />
       <AddMember tenant={tenant} org={orgId} />
       <Modal
