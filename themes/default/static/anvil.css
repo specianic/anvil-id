@@ -1194,7 +1194,7 @@ body.anvil-layout-account {
    was cut off). It shows Overview and the group holding the current section as wrapping pills;
    the other groups are hidden (every section stays reachable from the overview's section links).
    No JavaScript and no reordering: the server marks the current item with aria-current. The header
-   is compact: the brand on its own line, then the signed-in user and Sign out. */
+   is compact: the brand and Sign out on the first line, the signed-in user below. */
 @media (max-width: 47.99rem) {
   .anvil-layout-account .anvil-account-nav,
   .anvil-layout-account .anvil-account-nav:has(.anvil-account-nav-group) {
@@ -1226,17 +1226,28 @@ body.anvil-layout-account {
     box-shadow: inset 0 0 0 1px var(--anvil-link);
   }
 
+  /* Brand and Sign out share the first line; the signed-in line takes the full width below, so a
+     typical address stays on one line; back links follow. DOM (and focus) order is unchanged. */
   .anvil-layout-account .anvil-account-header {
-    row-gap: var(--anvil-space-1);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--anvil-space-1) var(--anvil-space-3);
     padding: var(--anvil-space-2) var(--anvil-space-4);
   }
 
-  .anvil-layout-account .anvil-account-brand {
-    flex-basis: 100%;
+  .anvil-layout-account .anvil-account-header > * {
+    grid-column: 1 / -1;
   }
 
-  .anvil-layout-account .anvil-account-header .anvil-account-identity {
-    flex: 1 1 10rem;
+  .anvil-layout-account .anvil-account-header > .anvil-account-brand {
+    grid-column: 1;
+    grid-row: 1;
+    margin: 0;
+  }
+
+  .anvil-layout-account .anvil-account-header > form {
+    grid-column: 2;
+    grid-row: 1;
   }
 }
 

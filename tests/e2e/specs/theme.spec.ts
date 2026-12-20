@@ -326,7 +326,10 @@ test('console theme editor: live preview, publish to the sign-in page, warnings,
 const DANGER = '#9f1239';
 const DANGER_RGB = 'rgb(159, 18, 57)';
 
-test('branded primary and danger colours reach the button variants on the account pages', async ({ page }) => {
+test('branded primary and danger colours reach the button variants on the account pages', async ({
+  page,
+  browser,
+}) => {
   const res = await fetch(`${anvilUrl()}/api/admin/v1/tenants/default/branding`, {
     method: 'PUT',
     headers: {
@@ -343,9 +346,17 @@ test('branded primary and danger colours reach the button variants on the accoun
     await createUser(await adminToken(creds), { email, password, email_verified: true });
     await signInDirect(page, email, password);
 
-    // Sessions: the per-session sign-out is the danger variant in the branded danger colour.
+    // Sessions: signing out another session is the danger variant in the branded danger colour
+    // (09.3-18: this device's own Sign out is secondary, so a second browser signs in first).
+    const other = await browser.newContext();
+    try {
+      await signInDirect(await other.newPage(), email, password);
+    } finally {
+      await other.close();
+    }
     await page.goto(`${anvilUrl()}/ui/account/sessions`);
-    const danger = page.locator('tr[data-current] button.anvil-button-danger');
+    await expect(page.locator('tr[data-current] button.anvil-button-secondary')).toBeVisible();
+    const danger = page.locator('tr:not([data-current]) button.anvil-button-danger');
     await expect(danger).toHaveCSS('color', DANGER_RGB);
     await expect(danger).toHaveCSS('border-top-color', DANGER_RGB);
     // Sign out in the header is secondary: outlined, never the primary fill.

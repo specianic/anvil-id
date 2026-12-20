@@ -77,7 +77,11 @@ test('every account page shows who is signed in and signs out with a POST', asyn
   for (const path of ['profile', 'email', 'password', 'security', 'sessions', 'apps', 'linked']) {
     await page.goto(account(path));
     await expectNoHorizontalOverflow(page, 390);
-    await expectCurrentNavItemVisible(page);
+    // Linked accounts and Attributes have no navigation entry (so no current item) when the
+    // tenant has no connections or no user-editable attributes.
+    if (!['linked', 'attributes'].includes(path) || (await page.locator('#account-nav [aria-current="page"]').count()) > 0) {
+      await expectCurrentNavItemVisible(page);
+    }
     await expect(page.locator('main #page-heading')).toBeVisible();
     await expect(page.locator('main #account-content')).toHaveCount(1);
   }
@@ -312,7 +316,11 @@ test('phone account frame: current item visible, compact header, whole emails, n
   for (const path of ACCOUNT_PAGES) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(account(path));
-    await expectCurrentNavItemVisible(page);
+    // Linked accounts and Attributes have no navigation entry (so no current item) when the
+    // tenant has no connections or no user-editable attributes.
+    if (!['linked', 'attributes'].includes(path) || (await page.locator('#account-nav [aria-current="page"]').count()) > 0) {
+      await expectCurrentNavItemVisible(page);
+    }
     await expectNoHorizontalOverflow(page, 390);
     // Overview and the current group only; the others are hidden on a phone.
     await expect(page.locator('#account-nav-overview')).toBeVisible();

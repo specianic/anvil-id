@@ -188,7 +188,11 @@ test('on a phone the current account section is visible without JavaScript', asy
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of ['', 'profile', 'email', 'password', 'security', 'sessions', 'apps', 'linked', 'attributes']) {
     await page.goto(account(path));
-    await expectCurrentNavItemVisible(page);
+    // Linked accounts and Attributes have no navigation entry (so no current item) when the
+    // tenant has no connections or no user-editable attributes.
+    if (!['linked', 'attributes'].includes(path) || (await page.locator('#account-nav [aria-current="page"]').count()) > 0) {
+      await expectCurrentNavItemVisible(page);
+    }
     await expectNoHorizontalOverflow(page, 390);
   }
   // The other sections stay one tap away through the overview's section links.

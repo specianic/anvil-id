@@ -331,8 +331,8 @@ Release 0.2 pages:
   (signing out this device); the other sessions keep `anvil-button-danger`.
 - Account header (1.3.0): the monogram `brand-monogram` and the tenant name in the same
   `anvil-brand-row` as the sign-in card, inside `anvil-account-brand`; the signed-in line is
-  `anvil-account-identity`. On a phone the brand takes the first line and the signed-in user and
-  Sign out the second.
+  `anvil-account-identity`. On a phone the brand and Sign out share the first line and the signed-in
+  user takes the full second line (the DOM and focus order are unchanged).
 
 Release 0.3 pages:
 
