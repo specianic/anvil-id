@@ -133,12 +133,15 @@ main {
 
 /* Page title. The sign-in card is narrow, so the title uses the 24/30 px section size of the type
    scale rather than the 40 px page-title size meant for wide pages. */
+/* Headings can hold user values (the logout confirmation names the account's email): long
+   addresses wrap instead of scrolling a 320 px screen sideways. */
 h1 {
   margin: 0 0 var(--anvil-space-6);
   font-size: 1.5rem;
   line-height: 1.875rem;
   font-weight: 500;
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 form {
