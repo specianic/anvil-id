@@ -1,22 +1,104 @@
-// Tenant settings: the tenant's identity (display name and slug, read-only here) and deleting the
-// tenant in the Danger zone (C-M13). The slug is immutable; `system` and `default` are part of the
-// installation and cannot be deleted (the API answers 403), the page says so instead.
+// Tenant settings: the tenant's identity (display name and custom host, editable; the slug,
+// read-only) and deleting the tenant in the Danger zone (C-M13). The slug is immutable; `system` and
+// `default` are part of the installation and cannot be deleted (the API answers 403), the page says
+// so instead. Saving sends only what changed (`UpdateTenant`; `host: null` clears the host). A host
+// change moves the tenant's issuer, so it asks first.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { api } from "@/api/client";
+import { type FormEvent, useState } from "react";
+import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { CopyField } from "@/components/CopyField";
 import { DangerZone } from "@/components/DangerZone";
+import { FormActions } from "@/components/FormActions";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ProblemAlert } from "@/components/ProblemAlert";
+import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
+import { type FieldErrors, TextField, fieldErrors } from "@/components/form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFormState } from "@/lib/formState";
 import { UNDELETABLE_TENANTS, forgetTenant, labelFor, tenantQueryKey, useTenant, useTenantView } from "@/lib/tenant";
+import { useUnsavedChanges } from "@/lib/unsaved";
 
 type TenantView = components["schemas"]["TenantView"];
+type UpdateTenant = components["schemas"]["UpdateTenant"];
 
-/** Display name and slug of the tenant. */
+interface IdentityValues {
+  displayName: string;
+  host: string;
+}
+
+const identityValues = (t: TenantView): IdentityValues => ({ displayName: t.display_name, host: t.host ?? "" });
+
+/** Only the changed fields; an empty host clears it (`null`). */
+function identityPatch(saved: IdentityValues, values: IdentityValues): UpdateTenant {
+  const patch: UpdateTenant = {};
+  const name = values.displayName.trim();
+  if (name !== saved.displayName) patch.display_name = name;
+  const host = values.host.trim().toLowerCase();
+  if (host !== saved.host) patch.host = host === "" ? null : host;
+  return patch;
+}
+
+/** Display name and custom host (editable) and the slug (read-only) of the tenant. */
 function TenantIdentity({ tenant }: { tenant: TenantView }) {
+  const queryClient = useQueryClient();
+  const saved = identityValues(tenant);
+  const form = useFormState<IdentityValues>(saved);
+  const { values, setValues } = form;
+  const [status, setStatus] = useState<string | null>(null);
+  const [local, setLocal] = useState<FieldErrors>({});
+  const [confirmHost, setConfirmHost] = useState(false);
+
+  const save = useMutation({
+    mutationFn: async (body: UpdateTenant) =>
+      unwrap(await api.PATCH("/api/admin/v1/tenants/{slug}", { params: { path: { slug: tenant.slug } }, body })),
+    onMutate: () => setStatus(null),
+    onSuccess: async (updated) => {
+      setConfirmHost(false);
+      queryClient.setQueryData(tenantQueryKey(tenant.slug), updated);
+      setStatus("Tenant saved.");
+      await queryClient.invalidateQueries({ queryKey: ["tenants"] });
+      await queryClient.invalidateQueries({ queryKey: ["tenant"] });
+    },
+    onError: () => setConfirmHost(false),
+  });
+  const blocker = useUnsavedChanges(form.isDirty && !save.isPending);
+
+  const patch = identityPatch(saved, values);
+  const hostChanges = "host" in patch;
+  const api422 = fieldErrors(save.error);
+  const errors: FieldErrors = { ...api422, ...local };
+  const otherError = save.error && !("display_name" in api422 || "host" in api422) ? save.error : null;
+
+  const run = () => {
+    form.markSubmitted();
+    save.mutate(patch);
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const errs: FieldErrors = {};
+    if (!values.displayName.trim()) errs.display_name = [{ message: "Enter a display name." }];
+    setLocal(errs);
+    if (Object.keys(errs).length > 0) return;
+    if (Object.keys(patch).length === 0) {
+      setStatus("Nothing changed.");
+      return;
+    }
+    if (hostChanges) {
+      save.reset();
+      setConfirmHost(true);
+      return;
+    }
+    run();
+  };
+
+  const newHost = values.host.trim().toLowerCase();
+
   return (
     <Card>
       <CardHeader>
@@ -25,15 +107,92 @@ function TenantIdentity({ tenant }: { tenant: TenantView }) {
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
-          <dt className="text-muted-foreground">Display name</dt>
-          <dd data-testid="tenant-display-name">{tenant.display_name}</dd>
-          <dt className="text-muted-foreground">URL name</dt>
-          <dd>
-            <code data-testid="tenant-slug">{tenant.slug}</code>{" "}
-            <span className="text-muted-foreground">(used in its URLs; cannot be changed)</span>
-          </dd>
-        </dl>
+        <UnsavedChangesGuard blocker={blocker} />
+        <form className="max-w-xl space-y-4" onSubmit={submit} noValidate data-testid="tenant-identity-form">
+          {otherError && !confirmHost ? <ProblemAlert error={otherError} /> : null}
+          <TextField
+            label="Display name"
+            name="display_name"
+            value={values.displayName}
+            onChange={(e) => setValues((v) => ({ ...v, displayName: e.target.value }))}
+            hint="Shown in the console and on this tenant's sign-in pages."
+            errors={errors.display_name}
+            autoComplete="off"
+            data-testid="tenant-display-name"
+          />
+          <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+            <dt className="text-muted-foreground">URL name</dt>
+            <dd>
+              <code data-testid="tenant-slug">{tenant.slug}</code>{" "}
+              <span className="text-muted-foreground">(used in its URLs; cannot be changed)</span>
+            </dd>
+          </dl>
+          <TextField
+            label="Custom host"
+            name="host"
+            optional
+            value={values.host}
+            placeholder="login.example.com"
+            onChange={(e) => setValues((v) => ({ ...v, host: e.target.value }))}
+            hint={
+              <>
+                Serve this tenant on a domain of its own instead of under <code>/t/{tenant.slug}</code>. Point the
+                domain's DNS (and TLS) at this AnvilID server; requests for that host then reach this tenant, and its
+                issuer becomes the host. A host name with an optional port, without <code>https://</code> or a path.
+                Empty: no custom host.
+              </>
+            }
+            errors={errors.host}
+            autoComplete="off"
+            spellCheck={false}
+            data-testid="tenant-host"
+          />
+          <CopyField label="Issuer" value={tenant.issuer} mono />
+          {hostChanges && (
+            <p className="text-sm" role="note" data-testid="tenant-host-warning">
+              Changing the host changes this tenant's issuer. Apps that check the issuer or use the old discovery
+              URL must be updated, and tokens issued so far no longer match the new issuer.
+            </p>
+          )}
+          <FormActions
+            submitLabel="Save changes"
+            pending={save.isPending}
+            status={{ message: status }}
+            testId="save-tenant"
+          />
+        </form>
+        <ConfirmDialog
+          open={confirmHost}
+          title="Change the tenant's host?"
+          description={
+            <div className="space-y-2" data-testid="tenant-host-confirm">
+              <p>
+                {newHost === "" ? (
+                  <>
+                    The custom host <code>{saved.host}</code> is removed. The tenant is served under{" "}
+                    <code>/t/{tenant.slug}</code> again.
+                  </>
+                ) : (
+                  <>
+                    The tenant is served at <code>{newHost}</code>.
+                  </>
+                )}
+              </p>
+              <p>
+                Its issuer changes, so apps configured with the current issuer (<code>{tenant.issuer}</code>) must be
+                updated.
+              </p>
+            </div>
+          }
+          confirmLabel="Change host"
+          onConfirm={run}
+          onCancel={() => {
+            save.reset();
+            setConfirmHost(false);
+          }}
+          pending={save.isPending}
+          error={confirmHost ? save.error : null}
+        />
       </CardContent>
     </Card>
   );
