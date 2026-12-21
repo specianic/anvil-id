@@ -101,6 +101,7 @@ export interface OrgView {
   display_name: string;
   mfa_policy?: 'off' | 'optional' | 'required' | null;
   default_role_ids: string[];
+  metadata?: Record<string, unknown>;
 }
 
 /** An invitation as the admin API lists it (06-12 InvitationView: never a token or hash). */

@@ -1,5 +1,5 @@
-// Organization forms (06-12 API): the organization itself (slug, display name, MFA policy and, once
-// it exists, the default roles for just-in-time members) and an org-owned role. Client-side rules
+// Organization forms (06-12 API): the organization itself (slug, display name, MFA policy, metadata
+// and, once it exists, the default roles for just-in-time members) and an org-owned role. Client-side rules
 // mirror the API's; the API decides.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
@@ -70,9 +70,40 @@ export interface OrgFormValues {
   /** `inherit` = no organization requirement (tenant and client policy apply). */
   mfa_policy: MfaPolicy | "inherit";
   default_role_ids: string[];
+  /** The metadata JSON object as edited text; empty means `{}`. */
+  metadata: string;
 }
 
-export const NEW_ORG: OrgFormValues = { slug: "", display_name: "", mfa_policy: "inherit", default_role_ids: [] };
+export const NEW_ORG: OrgFormValues = { slug: "", display_name: "", mfa_policy: "inherit", default_role_ids: [], metadata: "" };
+
+type Metadata = OrganizationView["metadata"];
+
+/** Pretty-printed metadata for the editor; an empty object is an empty field. */
+function metadataText(metadata: Metadata): string {
+  return Object.keys(metadata).length === 0 ? "" : JSON.stringify(metadata, null, 2);
+}
+
+/** The metadata object of the editor's text, or an error message (the API wants a JSON object). */
+export function parseMetadata(text: string): { value: Metadata } | { error: string } {
+  if (text.trim() === "") return { value: {} };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { error: "Not valid JSON." };
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { error: 'Must be a JSON object, for example {"plan": "enterprise"}.' };
+  }
+  return { value: parsed as Metadata };
+}
+
+/** The validated metadata (OrgForm checks it before submitting). */
+function metadataValue(text: string): Metadata {
+  const parsed = parseMetadata(text);
+  if ("error" in parsed) throw new Error(parsed.error);
+  return parsed.value;
+}
 
 export function valuesFromOrg(org: OrganizationView): OrgFormValues {
   return {
@@ -80,6 +111,7 @@ export function valuesFromOrg(org: OrganizationView): OrgFormValues {
     display_name: org.display_name,
     mfa_policy: org.mfa_policy ?? "inherit",
     default_role_ids: [...org.default_role_ids],
+    metadata: metadataText(org.metadata),
   };
 }
 
@@ -88,6 +120,7 @@ export function createOrgBody(values: OrgFormValues): NewOrganization {
     slug: values.slug.trim(),
     display_name: values.display_name.trim(),
     mfa_policy: values.mfa_policy === "inherit" ? null : values.mfa_policy,
+    metadata: metadataValue(values.metadata),
   };
 }
 
@@ -98,6 +131,8 @@ export function patchOrgBody(values: OrgFormValues): OrganizationPatch {
     // `null` removes the organization's MFA requirement.
     mfa_policy: values.mfa_policy === "inherit" ? null : values.mfa_policy,
     default_role_ids: values.default_role_ids,
+    // Replaces the whole object.
+    metadata: metadataValue(values.metadata),
   };
 }
 
@@ -181,6 +216,8 @@ export function OrgForm({ editing, initial, submitLabel, pending, error, onSubmi
     }
     const name = values.display_name.trim();
     if (name.length < 1 || name.length > 200) issues.display_name = [{ message: "1-200 characters." }];
+    const metadata = parseMetadata(values.metadata);
+    if ("error" in metadata) issues.metadata = [{ message: metadata.error }];
     setLocal(issues);
     if (Object.keys(issues).length > 0) return;
     form.markSubmitted();
@@ -233,6 +270,19 @@ export function OrgForm({ editing, initial, submitLabel, pending, error, onSubmi
           hint="Applies when a member signs in to this organization; the strictest policy wins."
           errors={server.mfa_policy}
           data-testid="org-mfa-policy"
+        />
+        <TextareaField
+          label="Metadata"
+          name="metadata"
+          optional
+          rows={4}
+          value={values.metadata}
+          onChange={(e) => set("metadata", e.target.value)}
+          placeholder='{"plan": "enterprise"}'
+          hint="A JSON object for your own integration, for example a billing id, read back through the admin API. Saving replaces the whole object."
+          errors={local.metadata ?? server.metadata}
+          spellCheck={false}
+          data-testid="org-metadata"
         />
         {editing ? (
           <>
