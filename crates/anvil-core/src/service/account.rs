@@ -107,7 +107,8 @@ pub enum AccountFailure {
     PasswordBreached,
     /// Hashing or the breach check is overloaded: try again shortly.
     Overloaded,
-    /// Disconnecting this identity would leave the account without any way to sign in.
+    /// Disconnecting this identity, or removing this passkey, would leave the account without
+    /// any way to sign in.
     LastSignInMethod,
     /// No such linked identity of this user.
     LinkNotFound,
@@ -623,6 +624,13 @@ impl AccountService {
     }
 
     /// Removes one of the user's passkeys or the TOTP credential (with its recovery codes).
+    ///
+    /// A passkey is a sign-in method: removing the last one is refused with
+    /// [`AccountFailure::LastSignInMethod`] under the rule of [`Self::unlink`] (no password, no
+    /// other passkey, no linked identity and no email sign-in), checked and deleted as one
+    /// storage intent ([`crate::ports::UserRepo::delete_passkey_unless_last`]). The TOTP
+    /// credential is a second factor, not a sign-in method, so its removal is never refused by
+    /// that rule.
     pub async fn remove_credential(
         &self,
         tenant: &Tenant,
@@ -632,15 +640,21 @@ impl AccountService {
         ctx: &RequestContext,
     ) -> Result<CredentialKind, AccountError> {
         self.open(tenant.id, session, binding).await?;
-        self.remove(
-            tenant.id,
-            session.user_id,
-            id,
-            AuditActor::user(session.user_id),
-            ctx,
-        )
-        .await?
-        .ok_or_else(|| AccountFailure::CredentialNotFound.into())
+        match self
+            .remove(
+                tenant.id,
+                session.user_id,
+                id,
+                AuditActor::user(session.user_id),
+                Some(email_sign_in(tenant)),
+                ctx,
+            )
+            .await?
+        {
+            Removal::Removed(kind) => Ok(kind),
+            Removal::NotFound => Err(AccountFailure::CredentialNotFound.into()),
+            Removal::LastSignInMethod => Err(AccountFailure::LastSignInMethod.into()),
+        }
     }
 
     /// Renames one of the user's passkeys, audited `passkey_renamed`. The label follows the
@@ -707,21 +721,29 @@ impl AccountService {
         admin: &str,
         ctx: &RequestContext,
     ) -> Result<CredentialKind, CoreError> {
-        self.remove(tenant, user, id, AuditActor::admin(admin), ctx)
+        // No sign-in method guard: an administrator may leave the account to recovery or a new
+        // enrolment.
+        match self
+            .remove(tenant, user, id, AuditActor::admin(admin), None, ctx)
             .await?
-            .ok_or(CoreError::NotFound)
+        {
+            Removal::Removed(kind) => Ok(kind),
+            Removal::NotFound | Removal::LastSignInMethod => Err(CoreError::NotFound),
+        }
     }
 
-    /// Deletes a passkey or TOTP credential of `user` and audits it. `None` if there is no such
-    /// removable credential.
+    /// Deletes a passkey or TOTP credential of `user` and audits it. With
+    /// `guard = Some(email_sign_in)` a passkey is deleted only if it is not the last sign-in
+    /// method; `None` deletes without the guard (administrators). TOTP is never guarded.
     async fn remove(
         &self,
         tenant: TenantId,
         user: UserId,
         id: CredentialId,
         actor: AuditActor,
+        guard: Option<bool>,
         ctx: &RequestContext,
-    ) -> Result<Option<CredentialKind>, CoreError> {
+    ) -> Result<Removal, CoreError> {
         let users = self.storage.users();
         let Some(kind) = users
             .list_credentials(tenant, user)
@@ -730,10 +752,24 @@ impl AccountService {
             .find(|c| c.id == id && c.kind != CredentialKind::Password)
             .map(|c| c.kind)
         else {
-            return Ok(None);
+            return Ok(Removal::NotFound);
         };
-        if !users.delete_credential(tenant, user, id).await? {
-            return Ok(None);
+        match (kind, guard) {
+            (CredentialKind::Webauthn, Some(email_sign_in)) => {
+                match users
+                    .delete_passkey_unless_last(tenant, user, id, email_sign_in)
+                    .await?
+                {
+                    DeleteLinkOutcome::Deleted => {}
+                    DeleteLinkOutcome::NotFound => return Ok(Removal::NotFound),
+                    DeleteLinkOutcome::LastSignInMethod => return Ok(Removal::LastSignInMethod),
+                }
+            }
+            _ => {
+                if !users.delete_credential(tenant, user, id).await? {
+                    return Ok(Removal::NotFound);
+                }
+            }
         }
         let action = match kind {
             CredentialKind::Totp => AuditAction::TotpRemoved,
@@ -750,8 +786,21 @@ impl AccountService {
                 AuditDetails::credential(kind),
             )
             .await?;
-        Ok(Some(kind))
+        Ok(Removal::Removed(kind))
     }
+}
+
+/// Outcome of [`AccountService::remove`].
+enum Removal {
+    Removed(CredentialKind),
+    NotFound,
+    LastSignInMethod,
+}
+
+/// Whether the tenant lets a user with a verified email sign in by email (one-time codes or
+/// magic links): part of the last-sign-in-method rule of unlinking and passkey removal.
+fn email_sign_in(tenant: &Tenant) -> bool {
+    tenant.settings.email_otp || tenant.settings.magic_link
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1272,7 +1321,8 @@ impl AccountService {
     ///
     /// Refused with [`AccountFailure::LastSignInMethod`] when the account would be left without
     /// a way to sign in: no password, no passkey, no other link, and no email sign-in (the tenant
-    /// offers email codes or magic links *and* the user's email is verified). The check and the
+    /// offers email codes or magic links *and* the user's email is verified). The same rule
+    /// guards self-service passkey removal ([`Self::remove_credential`]). The check and the
     /// delete are one storage intent ([`crate::ports::ConnectionRepo::delete_link`]), so
     /// concurrent unlinks cannot remove the last method. Another user's link (or an unknown id)
     /// is [`AccountFailure::LinkNotFound`]; it is never deleted.
@@ -1296,9 +1346,8 @@ impl AccountService {
             .await?
             .map(|c| c.slug)
             .unwrap_or_default();
-        let email_sign_in = tenant.settings.email_otp || tenant.settings.magic_link;
         match connections
-            .delete_link(tenant.id, user, link, email_sign_in)
+            .delete_link(tenant.id, user, link, email_sign_in(tenant))
             .await?
         {
             DeleteLinkOutcome::Deleted => {}

@@ -1,7 +1,7 @@
 # Linked accounts page (plan 04-25, AUTH-11), German.
 title-account_linked = Verknüpfte Konten
 account_nav-linked = Verknüpfte Konten
-account-last_sign_in_method = Dies ist Ihre einzige Anmeldemethode. Legen Sie ein Passwort fest oder fügen Sie einen Passkey hinzu, bevor Sie die Verbindung trennen.
+account-last_sign_in_method = Dies ist Ihre einzige Anmeldemethode. Legen Sie zuerst ein Passwort fest oder fügen Sie einen weiteren Passkey oder ein weiteres Konto hinzu.
 account-link_not_found = Dieses verknüpfte Konto existiert nicht mehr.
 linked-unlinked = Die Verbindung zum Konto wurde getrennt.
 linked-heading = Konten, mit denen Sie sich anmelden

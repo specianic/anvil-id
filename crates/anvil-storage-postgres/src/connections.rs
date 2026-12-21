@@ -18,6 +18,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::convert::{enum_from, from_json, map_err, to_json};
+use crate::credentials::{keeps_sign_in_method, lock_user};
 use crate::organizations::{fk_conflict, insert_membership};
 use crate::outbox::enqueue_email;
 use crate::users::{insert_self_service_token, insert_user, user_from_new};
@@ -464,44 +465,9 @@ impl ConnectionRepo for PgConnections {
         email_sign_in: bool,
     ) -> Result<DeleteLinkOutcome, StorageError> {
         let mut tx = self.pool.begin().await.map_err(map_err)?;
-        // Serialise unlinks of the same user: a second call waits on this row lock until the
-        // first commits. READ COMMITTED takes a fresh snapshot per statement, so its guarded
-        // DELETE below then sees the first call's delete.
-        let locked = sqlx::query_scalar!(
-            r#"SELECT 1 AS "one!" FROM "user" WHERE tenant_id = $1 AND id = $2 FOR UPDATE"#,
-            tenant.0,
-            user.0,
-        )
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(map_err)?;
-        if locked.is_none() {
+        // Serialise guarded removals (unlinks, passkey removals) of the same user.
+        if !lock_user(&mut tx, tenant, user).await? {
             return Ok(DeleteLinkOutcome::NotFound);
-        }
-        // The guard: the user keeps a password, a passkey, another link, or a verified email the
-        // tenant lets them sign in with. TOTP is a second factor, never a sign-in method.
-        let done = sqlx::query!(
-            r#"DELETE FROM identity_link
-                WHERE tenant_id = $1 AND user_id = $2 AND id = $3
-                  AND (EXISTS (SELECT 1 FROM credential c
-                                WHERE c.tenant_id = $1 AND c.user_id = $2
-                                  AND c.kind IN ('password', 'webauthn'))
-                       OR EXISTS (SELECT 1 FROM identity_link o
-                                   WHERE o.tenant_id = $1 AND o.user_id = $2 AND o.id <> $3)
-                       OR ($4 AND EXISTS (SELECT 1 FROM "user" u
-                                           WHERE u.tenant_id = $1 AND u.id = $2
-                                             AND u.email_verified)))"#,
-            tenant.0,
-            user.0,
-            id.0,
-            email_sign_in,
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(map_err)?;
-        if done.rows_affected() > 0 {
-            tx.commit().await.map_err(map_err)?;
-            return Ok(DeleteLinkOutcome::Deleted);
         }
         let exists = sqlx::query_scalar!(
             r#"SELECT 1 AS "one!" FROM identity_link
@@ -514,12 +480,24 @@ impl ConnectionRepo for PgConnections {
         .await
         .map_err(map_err)?
         .is_some();
+        if !exists {
+            return Ok(DeleteLinkOutcome::NotFound);
+        }
+        // The guard shared with passkey removal (TOTP is never a sign-in method).
+        if !keeps_sign_in_method(&mut tx, tenant, user, None, Some(id), email_sign_in).await? {
+            return Ok(DeleteLinkOutcome::LastSignInMethod);
+        }
+        sqlx::query!(
+            "DELETE FROM identity_link WHERE tenant_id = $1 AND user_id = $2 AND id = $3",
+            tenant.0,
+            user.0,
+            id.0,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(map_err)?;
         tx.commit().await.map_err(map_err)?;
-        Ok(if exists {
-            DeleteLinkOutcome::LastSignInMethod
-        } else {
-            DeleteLinkOutcome::NotFound
-        })
+        Ok(DeleteLinkOutcome::Deleted)
     }
 
     async fn create_user_with_link(

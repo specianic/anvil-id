@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM credential\n          WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND kind = 'webauthn'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "038c41bed6faf4e13f424418d92c9b2d2bf5b579d1514446f07babd61c32097c"
+}

@@ -17,6 +17,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 use time::OffsetDateTime;
 
 use crate::convert::{from_json, map_err, ms_to_odt, odt_to_ms, opt_ms_to_odt, to_json};
+use crate::credentials::keeps_sign_in_method;
 use crate::organizations::{insert_membership_on, map_fk_err};
 use crate::outbox::insert_email;
 use crate::users::{insert_self_service_token, insert_user};
@@ -470,31 +471,6 @@ impl ConnectionRepo for SqliteConnections {
         // concurrent unlink of the user's other link runs entirely before or after this one and
         // the guard below sees its result.
         let mut tx = self.writer.begin().await.map_err(map_err)?;
-        // The guard: the user keeps a password, a passkey, another link, or a verified email the
-        // tenant lets them sign in with. TOTP is a second factor, never a sign-in method.
-        let done = sqlx::query!(
-            "DELETE FROM identity_link
-              WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3
-                AND (EXISTS (SELECT 1 FROM credential c
-                              WHERE c.tenant_id = ?1 AND c.user_id = ?2
-                                AND c.kind IN ('password', 'webauthn'))
-                     OR EXISTS (SELECT 1 FROM identity_link o
-                                 WHERE o.tenant_id = ?1 AND o.user_id = ?2 AND o.id <> ?3)
-                     OR (?4 AND EXISTS (SELECT 1 FROM user u
-                                         WHERE u.tenant_id = ?1 AND u.id = ?2
-                                           AND u.email_verified = 1)))",
-            tenant.0,
-            user.0,
-            id.0,
-            email_sign_in,
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(map_err)?;
-        if done.rows_affected() > 0 {
-            tx.commit().await.map_err(map_err)?;
-            return Ok(DeleteLinkOutcome::Deleted);
-        }
         let exists = sqlx::query_scalar!(
             r#"SELECT 1 AS "one!: i64" FROM identity_link
                 WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3"#,
@@ -506,12 +482,26 @@ impl ConnectionRepo for SqliteConnections {
         .await
         .map_err(map_err)?
         .is_some();
+        if !exists {
+            tx.rollback().await.map_err(map_err)?;
+            return Ok(DeleteLinkOutcome::NotFound);
+        }
+        // The guard shared with passkey removal (TOTP is never a sign-in method).
+        if !keeps_sign_in_method(&mut tx, tenant, user, None, Some(id), email_sign_in).await? {
+            tx.rollback().await.map_err(map_err)?;
+            return Ok(DeleteLinkOutcome::LastSignInMethod);
+        }
+        sqlx::query!(
+            "DELETE FROM identity_link WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3",
+            tenant.0,
+            user.0,
+            id.0,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(map_err)?;
         tx.commit().await.map_err(map_err)?;
-        Ok(if exists {
-            DeleteLinkOutcome::LastSignInMethod
-        } else {
-            DeleteLinkOutcome::NotFound
-        })
+        Ok(DeleteLinkOutcome::Deleted)
     }
 
     async fn create_user_with_link(

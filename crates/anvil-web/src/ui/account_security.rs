@@ -570,6 +570,13 @@ async fn refused(
             .await
         }
         AccountError::Failure(f) => {
+            // Removing the last way to sign in conflicts with the account's state (as on the
+            // linked accounts page); every other refusal is a bad request.
+            let status = if matches!(f, AccountFailure::LastSignInMethod) {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::BAD_REQUEST
+            };
             render_overview(
                 state,
                 tenant,
@@ -579,7 +586,7 @@ async fn refused(
                 sub.flow_id,
                 &sub.csrf,
                 vec![PageMessage::error(f.key())],
-                StatusCode::BAD_REQUEST,
+                status,
                 CookieJar::new(),
             )
             .await

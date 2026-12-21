@@ -9,10 +9,10 @@
 //! replacement) run in one transaction.
 
 use anvil_core::model::{
-    CounterOutcome, CredentialId, CredentialKind, CredentialSummary, NewEmail, NewPasskey, NewTotp,
-    PasskeyCredential, RecoveryCodeHash, TenantId, TotpCredential, UserId,
+    CounterOutcome, CredentialId, CredentialKind, CredentialSummary, IdentityLinkId, NewEmail,
+    NewPasskey, NewTotp, PasskeyCredential, RecoveryCodeHash, TenantId, TotpCredential, UserId,
 };
-use anvil_core::ports::StorageError;
+use anvil_core::ports::{DeleteLinkOutcome, StorageError};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -350,6 +350,105 @@ pub(crate) async fn rename_passkey(
     .await
     .map_err(map_err)?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Locks the user row `FOR UPDATE` so that guarded removals of the same user's sign-in methods
+/// (unlink, passkey removal) serialise; `false` if the user does not exist in the tenant. Under
+/// READ COMMITTED each later statement takes a fresh snapshot, so the guard of a waiting call
+/// sees the first call's delete.
+pub(crate) async fn lock_user(
+    conn: &mut sqlx::PgConnection,
+    tenant: TenantId,
+    user: UserId,
+) -> Result<bool, StorageError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT 1 AS "one!" FROM "user" WHERE tenant_id = $1 AND id = $2 FOR UPDATE"#,
+        tenant.0,
+        user.0,
+    )
+    .fetch_optional(conn)
+    .await
+    .map_err(map_err)?
+    .is_some())
+}
+
+/// The last-sign-in-method guard, the one copy shared by unlinking and passkey removal: whether
+/// `user` keeps a way to sign in once the credential `without_credential` or the identity link
+/// `without_link` is gone. A way to sign in is a password, a passkey, an identity link, or a
+/// verified email when the tenant offers email sign-in (`email_sign_in`). TOTP is a second
+/// factor, never a sign-in method. Run it after [`lock_user`], in the transaction that deletes.
+pub(crate) async fn keeps_sign_in_method(
+    conn: &mut sqlx::PgConnection,
+    tenant: TenantId,
+    user: UserId,
+    without_credential: Option<CredentialId>,
+    without_link: Option<IdentityLinkId>,
+    email_sign_in: bool,
+) -> Result<bool, StorageError> {
+    sqlx::query_scalar!(
+        r#"SELECT (EXISTS (SELECT 1 FROM credential c
+                            WHERE c.tenant_id = $1 AND c.user_id = $2
+                              AND c.kind IN ('password', 'webauthn')
+                              AND c.id IS DISTINCT FROM $3)
+                   OR EXISTS (SELECT 1 FROM identity_link o
+                               WHERE o.tenant_id = $1 AND o.user_id = $2
+                                 AND o.id IS DISTINCT FROM $4)
+                   OR ($5 AND EXISTS (SELECT 1 FROM "user" u
+                                       WHERE u.tenant_id = $1 AND u.id = $2
+                                         AND u.email_verified))) AS "keeps!""#,
+        tenant.0,
+        user.0,
+        without_credential.map(|c| c.0) as Option<Uuid>,
+        without_link.map(|l| l.0) as Option<Uuid>,
+        email_sign_in,
+    )
+    .fetch_one(conn)
+    .await
+    .map_err(map_err)
+}
+
+/// Deletes a passkey of `user` unless it is the last sign-in method ([`keeps_sign_in_method`]),
+/// in one transaction under the user row lock.
+pub(crate) async fn delete_passkey_unless_last(
+    pool: &PgPool,
+    tenant: TenantId,
+    user: UserId,
+    id: CredentialId,
+    email_sign_in: bool,
+) -> Result<DeleteLinkOutcome, StorageError> {
+    let mut tx = pool.begin().await.map_err(map_err)?;
+    if !lock_user(&mut tx, tenant, user).await? {
+        return Ok(DeleteLinkOutcome::NotFound);
+    }
+    let exists = sqlx::query_scalar!(
+        r#"SELECT 1 AS "one!" FROM credential
+            WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND kind = 'webauthn'"#,
+        tenant.0,
+        user.0,
+        id.0,
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_err)?
+    .is_some();
+    if !exists {
+        return Ok(DeleteLinkOutcome::NotFound);
+    }
+    if !keeps_sign_in_method(&mut tx, tenant, user, Some(id), None, email_sign_in).await? {
+        return Ok(DeleteLinkOutcome::LastSignInMethod);
+    }
+    sqlx::query!(
+        "DELETE FROM credential
+          WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND kind = 'webauthn'",
+        tenant.0,
+        user.0,
+        id.0,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(map_err)?;
+    tx.commit().await.map_err(map_err)?;
+    Ok(DeleteLinkOutcome::Deleted)
 }
 
 pub(crate) async fn delete_credential(

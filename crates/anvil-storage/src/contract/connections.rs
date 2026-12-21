@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use anvil_core::model::{
-    ConnectionId, ConnectionUpdate, IdentityLinkId, NewConnection, NewIdentityLink, NewUser,
-    SelfServiceKind, TenantId, User, UserId,
+    ConnectionId, ConnectionUpdate, CredentialId, CredentialKind, IdentityLinkId, NewConnection,
+    NewIdentityLink, NewUser, SelfServiceKind, TenantId, User, UserId,
 };
 use anvil_core::ports::{DeleteLinkOutcome, StorageError};
 use time::Duration;
@@ -962,4 +962,195 @@ pub async fn create_user_with_link_with_membership(s: &TestStorage) {
             .expect("find"),
         None
     );
+}
+
+/// The ids of `user`'s passkeys.
+async fn passkey_ids(s: &TestStorage, tenant: TenantId, user: UserId) -> Vec<CredentialId> {
+    s.storage
+        .users()
+        .passkeys(tenant, user)
+        .await
+        .expect("passkeys")
+        .into_iter()
+        .map(|p| p.id)
+        .collect()
+}
+
+async fn seed_bare_passkey(s: &TestStorage, tenant: TenantId, user: UserId) -> CredentialId {
+    let p = new_passkey();
+    s.storage
+        .users()
+        .create_passkey(tenant, user, &p)
+        .await
+        .expect("create_passkey");
+    p.id
+}
+
+pub async fn delete_passkey_keeps_a_sign_in_method(s: &TestStorage) {
+    let tenant = seed_tenant(s).await;
+    let other_tenant = seed_tenant(s).await;
+    let users = s.storage.users();
+
+    // The only method is one passkey: refused, also with TOTP and with email sign-in while the
+    // email is unverified.
+    let only = seed_bare_user(s, tenant, false).await;
+    let key = seed_bare_passkey(s, tenant, only.id).await;
+    let totp = new_totp();
+    users
+        .create_totp(tenant, only.id, &totp, &recovery_codes(2), now_ms())
+        .await
+        .expect("create_totp");
+    for email_sign_in in [false, true] {
+        assert_eq!(
+            users
+                .delete_passkey_unless_last(tenant, only.id, key, email_sign_in)
+                .await
+                .expect("delete_passkey_unless_last"),
+            DeleteLinkOutcome::LastSignInMethod,
+            "TOTP and an unverified email never count (email_sign_in = {email_sign_in})"
+        );
+        assert_eq!(passkey_ids(s, tenant, only.id).await, vec![key]);
+    }
+    // The TOTP credential, an unknown id, another tenant or user: NotFound, nothing deleted.
+    for (t, u, id) in [
+        (tenant, only.id, totp.id),
+        (tenant, only.id, CredentialId::new_v7()),
+        (other_tenant, only.id, key),
+        (tenant, UserId::new_v7(), key),
+    ] {
+        assert_eq!(
+            users
+                .delete_passkey_unless_last(t, u, id, true)
+                .await
+                .expect("delete_passkey_unless_last"),
+            DeleteLinkOutcome::NotFound
+        );
+    }
+    assert!(users.totp(tenant, only.id).await.expect("totp").is_some());
+    assert_eq!(passkey_ids(s, tenant, only.id).await, vec![key]);
+
+    // A password is never deletable here, even when another method remains.
+    let with_password = seed_user(s, tenant).await;
+    let password = users
+        .list_credentials(tenant, with_password.id)
+        .await
+        .expect("list_credentials")
+        .into_iter()
+        .find(|c| c.kind == CredentialKind::Password)
+        .expect("password")
+        .id;
+    seed_bare_passkey(s, tenant, with_password.id).await;
+    assert_eq!(
+        users
+            .delete_passkey_unless_last(tenant, with_password.id, password, true)
+            .await
+            .expect("delete_passkey_unless_last"),
+        DeleteLinkOutcome::NotFound
+    );
+    // With the password left, the passkey goes.
+    let pk = passkey_ids(s, tenant, with_password.id).await[0];
+    assert_eq!(
+        users
+            .delete_passkey_unless_last(tenant, with_password.id, pk, false)
+            .await
+            .expect("delete_passkey_unless_last"),
+        DeleteLinkOutcome::Deleted
+    );
+
+    // Another passkey, a link, or a verified email with email sign-in each keep a way in.
+    let two = seed_bare_user(s, tenant, false).await;
+    let first = seed_bare_passkey(s, tenant, two.id).await;
+    let second = seed_bare_passkey(s, tenant, two.id).await;
+    assert_eq!(
+        users
+            .delete_passkey_unless_last(tenant, two.id, first, false)
+            .await
+            .expect("delete"),
+        DeleteLinkOutcome::Deleted
+    );
+    assert_eq!(
+        users
+            .delete_passkey_unless_last(tenant, two.id, second, false)
+            .await
+            .expect("delete"),
+        DeleteLinkOutcome::LastSignInMethod
+    );
+    let linked = seed_bare_user(s, tenant, false).await;
+    let key = seed_bare_passkey(s, tenant, linked.id).await;
+    seed_link(s, tenant, linked.id).await;
+    assert_eq!(
+        users
+            .delete_passkey_unless_last(tenant, linked.id, key, false)
+            .await
+            .expect("delete"),
+        DeleteLinkOutcome::Deleted
+    );
+    let verified = seed_bare_user(s, tenant, true).await;
+    let key = seed_bare_passkey(s, tenant, verified.id).await;
+    assert_eq!(
+        users
+            .delete_passkey_unless_last(tenant, verified.id, key, false)
+            .await
+            .expect("delete"),
+        DeleteLinkOutcome::LastSignInMethod
+    );
+    assert_eq!(
+        users
+            .delete_passkey_unless_last(tenant, verified.id, key, true)
+            .await
+            .expect("delete"),
+        DeleteLinkOutcome::Deleted
+    );
+    assert!(passkey_ids(s, tenant, verified.id).await.is_empty());
+}
+
+/// A passkey removal and an unlink race on a user whose only methods are that passkey and that
+/// link: they share one guard and serialise, so exactly one wins.
+pub async fn delete_passkey_and_unlink_concurrent_never_remove_the_last_method(s: &TestStorage) {
+    let tenant = seed_tenant(s).await;
+    for round in 0..10 {
+        let user = seed_bare_user(s, tenant, false).await;
+        let key = seed_bare_passkey(s, tenant, user.id).await;
+        let link = seed_link(s, tenant, user.id).await.id;
+        let storage = Arc::clone(&s.storage);
+        let outcomes = race(2, move |i| {
+            let storage = Arc::clone(&storage);
+            async move {
+                if i == 0 {
+                    storage
+                        .users()
+                        .delete_passkey_unless_last(tenant, user.id, key, false)
+                        .await
+                } else {
+                    storage
+                        .connections()
+                        .delete_link(tenant, user.id, link, false)
+                        .await
+                }
+            }
+        })
+        .await;
+        let outcomes: Vec<DeleteLinkOutcome> = outcomes
+            .into_iter()
+            .map(|r| r.expect("no storage error under contention"))
+            .collect();
+        let mut sorted = outcomes.clone();
+        sorted.sort_by_key(|o| *o == DeleteLinkOutcome::Deleted);
+        assert_eq!(
+            sorted,
+            [
+                DeleteLinkOutcome::LastSignInMethod,
+                DeleteLinkOutcome::Deleted
+            ],
+            "round {round}: exactly one removal wins ({outcomes:?})"
+        );
+        let left = passkey_ids(s, tenant, user.id).await.len()
+            + s.storage
+                .connections()
+                .links_for_user(tenant, user.id)
+                .await
+                .expect("links")
+                .len();
+        assert_eq!(left, 1, "round {round}: exactly one method is left");
+    }
 }

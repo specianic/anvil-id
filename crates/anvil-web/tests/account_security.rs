@@ -14,9 +14,9 @@ use std::time::Duration;
 
 use anvil_core::error::CoreError;
 use anvil_core::model::{
-    ActorKind, AuditAction, AuditQuery, BrowserSession, CounterOutcome, CredentialKind, FlowId,
-    MfaPolicy, NewPasskey, RecoveryCodeHash, RequestContext, SecretHash, TOTP_SEED_PURPOSE, Tenant,
-    TenantSettings, UserId, credential_aad,
+    ActorKind, AuditAction, AuditQuery, BrowserSession, CounterOutcome, CredentialId,
+    CredentialKind, FlowId, MfaPolicy, NewPasskey, RecoveryCodeHash, RequestContext, SecretHash,
+    TOTP_SEED_PURPOSE, Tenant, TenantSettings, UserId, credential_aad,
 };
 use anvil_core::ports::{
     Challenge, Clock as _, PasskeyCeremonies, PasskeyError, PasskeyUser, RegisteredPasskey,
@@ -2152,4 +2152,281 @@ async fn renaming_a_passkey_works_without_javascript_and_only_for_its_owner() {
             .collect::<Vec<_>>(),
         vec![(AuditAction::PasskeyRenamed, ActorKind::User)]
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Last sign-in method guard on self-service passkey removal
+// ---------------------------------------------------------------------------------------------
+
+/// A user without a password (verified email) who is signed in through a session row created in
+/// storage. Returns the user and the session cookie as `name=value`; requests for this user go
+/// through [`as_carol`] (the jar keeps the flow cookie, the session cookie is sent explicitly).
+async fn passwordless_signed_in(app: &TestApp) -> (UserId, String) {
+    // The session cookie's name, from an ordinary sign-in that is then dropped.
+    let (name, _) = session_cookie(app).expect("session cookie");
+    app.clear_cookies();
+    let tenant = default_tenant(app);
+    let now = app.clock().now();
+    let user = app
+        .storage()
+        .users()
+        .create(
+            tenant.id,
+            &anvil_core::model::NewUser {
+                id: UserId::new_v7(),
+                email: "carol@example.com".into(),
+                email_verified: true,
+                username: None,
+                claims: anvil_core::model::StandardClaims::default(),
+                status: anvil_core::model::UserStatus::Active,
+                created_at: now,
+            },
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect("create user");
+    let token = anvil_jose::encoding::random_token();
+    app.storage()
+        .sessions()
+        .create(
+            tenant.id,
+            &anvil_core::model::NewBrowserSession {
+                id: anvil_core::model::SessionId::new_v7(),
+                user_id: user.id,
+                token_hash: SecretHash(secret_hash(&token)),
+                auth_time: now,
+                acr: "0".into(),
+                amr: vec!["hwk".into()],
+                created_at: now,
+                expires_at: now + time::Duration::hours(8),
+                idle_expires_at: now + time::Duration::hours(1),
+                ip: None,
+                user_agent: None,
+            },
+        )
+        .await
+        .expect("create session");
+    (user.id, format!("{name}={token}"))
+}
+
+/// Sends `req` with the jar's cookies (minus any session cookie) and Carol's session cookie.
+async fn as_carol(app: &TestApp, cookie: &str, mut req: Request<Body>) -> TestResponse {
+    let mut cookies: Vec<String> = app
+        .cookies()
+        .into_iter()
+        .filter(|(k, _)| !k.contains("anvil_session_"))
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect();
+    cookies.push(cookie.to_owned());
+    req.headers_mut().insert(
+        header::COOKIE,
+        cookies.join("; ").parse().expect("cookie header"),
+    );
+    app.send(req).await
+}
+
+async fn carol_page(app: &TestApp, cookie: &str) -> String {
+    let resp = as_carol(
+        app,
+        cookie,
+        Request::get(PAGE).body(Body::empty()).expect("request"),
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    resp.html()
+}
+
+/// Confirms the removal of credential `id` from the security page as Carol.
+async fn carol_removes(app: &TestApp, cookie: &str, id: CredentialId) -> TestResponse {
+    let html = carol_page(app, cookie).await;
+    let csrf = csrf_from(&html);
+    let action = action_of(app, &html, &format!("credential-delete-{id}"));
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs([("csrf_token", csrf.as_str()), ("confirm", "yes")])
+        .finish();
+    as_carol(
+        app,
+        cookie,
+        Request::builder()
+            .method(Method::POST)
+            .uri(action)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::from(body))
+            .expect("request"),
+    )
+    .await
+}
+
+async fn passkey_ids(app: &TestApp, user: UserId) -> Vec<CredentialId> {
+    app.storage()
+        .users()
+        .passkeys(default_tenant(app).id, user)
+        .await
+        .expect("passkeys")
+        .into_iter()
+        .map(|p| p.id)
+        .collect()
+}
+
+async fn removals(app: &TestApp) -> usize {
+    audit_actions(app)
+        .await
+        .iter()
+        .filter(|(a, _)| *a == AuditAction::PasskeyRemoved)
+        .count()
+}
+
+async fn email_sign_in(app: &TestApp, on: bool) {
+    let tenant = default_tenant(app);
+    set_settings(
+        app,
+        tenant.id,
+        TenantSettings {
+            email_otp: on,
+            magic_link: false,
+            ..tenant.settings.clone()
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn the_last_passkey_of_a_passwordless_account_cannot_be_removed() {
+    let app = signed_in().await;
+    email_sign_in(&app, false).await;
+    let (carol, cookie) = passwordless_signed_in(&app).await;
+    let tenant = default_tenant(&app).id;
+    let first = fake_passkey(b"carol-1", "Laptop");
+    let second = fake_passkey(b"carol-2", "Phone");
+    for pk in [&first, &second] {
+        app.storage()
+            .users()
+            .create_passkey(tenant, carol, pk)
+            .await
+            .expect("store");
+    }
+    // A TOTP credential does not count as a way to sign in.
+    let totp_id = CredentialId::new_v7();
+    app.storage()
+        .users()
+        .create_totp(
+            tenant,
+            carol,
+            &anvil_core::model::NewTotp {
+                id: totp_id,
+                secret_enc: vec![0x5A; 48],
+                created_at: app.clock().now(),
+            },
+            &[],
+            app.clock().now(),
+        )
+        .await
+        .expect("store totp");
+
+    // With another passkey left, one may go.
+    let resp = carol_removes(&app, &cookie, first.id).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(
+        message_keys(&resp.html()),
+        vec!["account.passkey_removed".to_owned()]
+    );
+    assert_eq!(passkey_ids(&app, carol).await, vec![second.id]);
+    assert_eq!(removals(&app).await, 1);
+
+    // The last one is refused (TOTP is a second factor, no email sign-in): nothing deleted.
+    let resp = carol_removes(&app, &cookie, second.id).await;
+    assert_eq!(resp.status, 409, "{}", resp.text());
+    assert_eq!(
+        message_keys(&resp.html()),
+        vec!["account.last_sign_in_method".to_owned()]
+    );
+    assert_eq!(passkey_ids(&app, carol).await, vec![second.id]);
+    assert!(
+        app.storage()
+            .users()
+            .totp(tenant, carol)
+            .await
+            .expect("totp")
+            .is_some()
+    );
+    assert_eq!(removals(&app).await, 1, "a refusal is not audited");
+
+    // Removing the TOTP credential is not a sign-in method removal: allowed.
+    let resp = carol_removes(&app, &cookie, totp_id).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(
+        message_keys(&resp.html()),
+        vec!["account.totp_removed".to_owned()]
+    );
+    let resp = carol_removes(&app, &cookie, second.id).await;
+    assert_eq!(resp.status, 409, "{}", resp.text());
+    assert_eq!(passkey_ids(&app, carol).await, vec![second.id]);
+
+    // Once the tenant offers email sign-in (her email is verified), the passkey may go.
+    email_sign_in(&app, true).await;
+    let resp = carol_removes(&app, &cookie, second.id).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert!(passkey_ids(&app, carol).await.is_empty());
+    assert_eq!(removals(&app).await, 2);
+}
+
+#[tokio::test]
+async fn an_unverified_email_does_not_keep_the_last_passkey_removable() {
+    let app = signed_in().await;
+    let (carol, cookie) = passwordless_signed_in(&app).await;
+    let tenant = default_tenant(&app).id;
+    app.storage()
+        .users()
+        .update(
+            tenant,
+            carol,
+            &anvil_core::model::UserUpdate {
+                email_verified: Some(false),
+                ..anvil_core::model::UserUpdate::default()
+            },
+            app.clock().now(),
+        )
+        .await
+        .expect("update")
+        .expect("user");
+    email_sign_in(&app, true).await;
+    let pk = fake_passkey(b"carol-only", "Only");
+    app.storage()
+        .users()
+        .create_passkey(tenant, carol, &pk)
+        .await
+        .expect("store");
+    let resp = carol_removes(&app, &cookie, pk.id).await;
+    assert_eq!(resp.status, 409, "{}", resp.text());
+    assert_eq!(passkey_ids(&app, carol).await, vec![pk.id]);
+    assert_eq!(removals(&app).await, 0);
+}
+
+#[tokio::test]
+async fn an_administrator_may_remove_the_last_passkey() {
+    let app = signed_in().await;
+    email_sign_in(&app, false).await;
+    let (carol, _) = passwordless_signed_in(&app).await;
+    let tenant = default_tenant(&app).id;
+    let pk = fake_passkey(b"carol-admin", "Only");
+    app.storage()
+        .users()
+        .create_passkey(tenant, carol, &pk)
+        .await
+        .expect("store");
+    let service = AccountService {
+        storage: app.storage_arc(),
+        clock: Arc::new(SharedClock(app.clock().now())),
+        kek: app.kek_arc(),
+        passkeys: Arc::new(FakeCeremonies::default()),
+    };
+    let kind = service
+        .admin_remove(tenant, carol, pk.id, "admin-1", &RequestContext::system())
+        .await
+        .expect("admin removal is not guarded");
+    assert_eq!(kind, CredentialKind::Webauthn);
+    assert!(passkey_ids(&app, carol).await.is_empty());
 }

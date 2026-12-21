@@ -1,7 +1,7 @@
 # Linked accounts page (plan 04-25, AUTH-11).
 title-account_linked = Linked accounts
 account_nav-linked = Linked accounts
-account-last_sign_in_method = This is your only way to sign in. Set a password or add a passkey before you disconnect it.
+account-last_sign_in_method = This is your only way to sign in. Set a password or add another passkey or account first.
 account-link_not_found = That linked account no longer exists.
 linked-unlinked = The account was disconnected.
 linked-heading = Accounts you sign in with

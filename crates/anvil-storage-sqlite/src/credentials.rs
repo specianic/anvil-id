@@ -8,10 +8,10 @@
 //! move them backwards or accept a step twice.
 
 use anvil_core::model::{
-    CounterOutcome, CredentialId, CredentialKind, CredentialSummary, NewEmail, NewPasskey, NewTotp,
-    PasskeyCredential, RecoveryCodeHash, TenantId, TotpCredential, UserId,
+    CounterOutcome, CredentialId, CredentialKind, CredentialSummary, IdentityLinkId, NewEmail,
+    NewPasskey, NewTotp, PasskeyCredential, RecoveryCodeHash, TenantId, TotpCredential, UserId,
 };
-use anvil_core::ports::StorageError;
+use anvil_core::ports::{DeleteLinkOutcome, StorageError};
 use sqlx::{SqliteConnection, SqlitePool};
 use time::OffsetDateTime;
 
@@ -355,6 +355,85 @@ pub(crate) async fn rename_passkey(
     .await
     .map_err(map_err)?;
     Ok(done.rows_affected() == 1)
+}
+
+/// The last-sign-in-method guard, the one copy shared by unlinking and passkey removal: whether
+/// `user` keeps a way to sign in once the credential `without_credential` or the identity link
+/// `without_link` is gone. A way to sign in is a password, a passkey, an identity link, or a
+/// verified email when the tenant offers email sign-in (`email_sign_in`). TOTP is a second
+/// factor, never a sign-in method. Run it inside the writer transaction that deletes.
+pub(crate) async fn keeps_sign_in_method(
+    conn: &mut SqliteConnection,
+    tenant: TenantId,
+    user: UserId,
+    without_credential: Option<CredentialId>,
+    without_link: Option<IdentityLinkId>,
+    email_sign_in: bool,
+) -> Result<bool, StorageError> {
+    let without_credential = without_credential.map(|c| c.0);
+    let without_link = without_link.map(|l| l.0);
+    sqlx::query_scalar!(
+        r#"SELECT (EXISTS (SELECT 1 FROM credential c
+                            WHERE c.tenant_id = ?1 AND c.user_id = ?2
+                              AND c.kind IN ('password', 'webauthn') AND c.id IS NOT ?3)
+                   OR EXISTS (SELECT 1 FROM identity_link o
+                               WHERE o.tenant_id = ?1 AND o.user_id = ?2 AND o.id IS NOT ?4)
+                   OR (?5 AND EXISTS (SELECT 1 FROM user u
+                                       WHERE u.tenant_id = ?1 AND u.id = ?2
+                                         AND u.email_verified = 1))) AS "keeps!: bool""#,
+        tenant.0,
+        user.0,
+        without_credential,
+        without_link,
+        email_sign_in,
+    )
+    .fetch_one(conn)
+    .await
+    .map_err(map_err)
+}
+
+/// Deletes a passkey of `user` unless it is the last sign-in method ([`keeps_sign_in_method`]),
+/// in one writer transaction (SQLite serialises writers, so a concurrent removal or unlink runs
+/// entirely before or after this one).
+pub(crate) async fn delete_passkey_unless_last(
+    writer: &SqlitePool,
+    tenant: TenantId,
+    user: UserId,
+    id: CredentialId,
+    email_sign_in: bool,
+) -> Result<DeleteLinkOutcome, StorageError> {
+    let mut tx = writer.begin().await.map_err(map_err)?;
+    let exists = sqlx::query_scalar!(
+        r#"SELECT 1 AS "one!: i64" FROM credential
+            WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3 AND kind = 'webauthn'"#,
+        tenant.0,
+        user.0,
+        id.0,
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(map_err)?
+    .is_some();
+    if !exists {
+        tx.rollback().await.map_err(map_err)?;
+        return Ok(DeleteLinkOutcome::NotFound);
+    }
+    if !keeps_sign_in_method(&mut tx, tenant, user, Some(id), None, email_sign_in).await? {
+        tx.rollback().await.map_err(map_err)?;
+        return Ok(DeleteLinkOutcome::LastSignInMethod);
+    }
+    sqlx::query!(
+        "DELETE FROM credential
+          WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3 AND kind = 'webauthn'",
+        tenant.0,
+        user.0,
+        id.0,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(map_err)?;
+    tx.commit().await.map_err(map_err)?;
+    Ok(DeleteLinkOutcome::Deleted)
 }
 
 /// Deletes a passkey or TOTP credential of `user` (never a password); deleting the TOTP also

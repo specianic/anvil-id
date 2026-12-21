@@ -417,9 +417,27 @@ pub trait UserRepo: Send + Sync {
         now: OffsetDateTime,
     ) -> Result<bool, StorageError>;
 
+    /// Deletes one passkey of `user` unless it is the user's last sign-in method, in **one
+    /// transaction**, with the guard of [`ConnectionRepo::delete_link`]: the passkey is deleted
+    /// only if afterwards the user still has a password credential, another passkey, an identity
+    /// link, or `email_sign_in && user.email_verified` (TOTP never counts). Both methods share the
+    /// backend's one guard and serialise on the same user (Postgres: the user row `FOR UPDATE`;
+    /// SQLite: the single writer), so concurrent removals and unlinks can never remove the last
+    /// method. A TOTP credential, a password, another user's passkey or an unknown id is
+    /// [`DeleteLinkOutcome::NotFound`] and nothing is deleted.
+    async fn delete_passkey_unless_last(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        id: CredentialId,
+        email_sign_in: bool,
+    ) -> Result<DeleteLinkOutcome, StorageError>;
+
     /// Deletes one passkey or TOTP credential of `user`. Deleting the TOTP credential also
     /// deletes the user's recovery codes in the same transaction. Passwords cannot be deleted
-    /// through this method. `false` if no such credential of this user exists.
+    /// through this method. `false` if no such credential of this user exists. No sign-in method
+    /// guard: administrators may remove any passkey (self-service removal of a passkey uses
+    /// [`Self::delete_passkey_unless_last`]).
     async fn delete_credential(
         &self,
         tenant: TenantId,
@@ -2050,14 +2068,15 @@ pub enum ConsumeOutcome {
     NotFound,
 }
 
-/// Result of [`ConnectionRepo::delete_link`].
+/// Result of a guarded sign-in method removal: [`ConnectionRepo::delete_link`] and
+/// [`UserRepo::delete_passkey_unless_last`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteLinkOutcome {
-    /// The link was deleted.
+    /// The link (or passkey) was deleted.
     Deleted,
-    /// No such link of this user in this tenant.
+    /// No such link (or passkey) of this user in this tenant.
     NotFound,
-    /// The link exists but is the user's last sign-in method; it was kept.
+    /// The link (or passkey) exists but is the user's last sign-in method; it was kept.
     LastSignInMethod,
 }
 
