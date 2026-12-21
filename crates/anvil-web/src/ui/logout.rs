@@ -16,6 +16,18 @@
 //! home (`initiate_login_uri`, else `client_uri`; never a DCR or CIMD client's URL), else to the
 //! account page. All pages work without JavaScript and are `Cache-Control: no-store`.
 //!
+//! # Returning to the page that asked for the sign-out
+//!
+//! A page whose next step needs another account (the invitation's "this invitation is for a
+//! different account") links to `/ui/logout?return_to=…`. The value is validated by the same
+//! exact allowlist as the sign-in's (`policy::return_to::parse_return_target`); anything else is
+//! ignored (a repeated value too). An accepted target goes on the confirmation form's action,
+//! is validated again by the POST, and replaces the signed-out page: after the sign-out (or
+//! without a session) the browser is sent to that page of this tenant. A validated post-logout
+//! URI of an RP-initiated logout always wins. "Stay signed in" goes back to the target as well.
+//! The confirmation page then carries `Referrer-Policy: no-referrer` (an invitation target
+//! carries its token).
+//!
 //! No dead ends: every link onward is built by [`NavContext`] (`ui::nav`). The signed-out page
 //! offers "Back to &lt;app&gt;" (the logout client's static home, carried as `client_id` and
 //! looked up again, never a URL from the request) and sign-in; the error pages offer the same
@@ -28,13 +40,14 @@
 use anvil_core::error::CoreError;
 use anvil_core::model::BrowserSession;
 use anvil_core::oauth::logout::{LogoutError, PostLogoutRedirect};
+use anvil_core::policy::return_to::{ReturnTarget, parse_return_target};
 use anvil_core::service::logout::{
     ConfirmResult, ConfirmationStart, LogoutBinding, LogoutService, RawEndSession,
 };
 use axum::Router;
 use axum::extract::rejection::FormRejection;
 use axum::extract::{Form, Query, State};
-use axum::http::{StatusCode, Uri, header};
+use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum_extra::extract::cookie::CookieJar;
@@ -240,6 +253,35 @@ pub(crate) fn signed_out_url(
     carry_ui_locales(&url, loc)
 }
 
+/// The single `return_to` of a request, if it is an allowlisted target (module docs). Absent,
+/// repeated or not allowlisted: `None`.
+fn return_target_of(uri: &Uri) -> Option<ReturnTarget> {
+    let mut values = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+        .filter(|(k, _)| k == "return_to")
+        .map(|(_, v)| v.into_owned());
+    match (values.next(), values.next()) {
+        (Some(v), None) => parse_return_target(&v),
+        _ => None,
+    }
+}
+
+/// `&return_to=…` (percent-encoded) for the confirmation form's action, or nothing.
+fn return_to_tail(target: Option<&ReturnTarget>) -> String {
+    match target {
+        Some(t) => {
+            let encoded: String =
+                url::form_urlencoded::byte_serialize(t.as_path().as_bytes()).collect();
+            format!("&return_to={encoded}")
+        }
+        None => String::new(),
+    }
+}
+
+/// The tenant's own URL of a validated return target (host and scheme from the issuer).
+fn return_url(tenant: &ResolvedTenant, loc: &Locale, target: &ReturnTarget) -> String {
+    carry_ui_locales(&tenant.ui_url(target.as_path()), loc)
+}
+
 fn see_other(jar: CookieJar, location: &str) -> Response {
     no_store(
         (
@@ -265,6 +307,7 @@ async fn confirm_page(
     loc: &Locale,
     raw: &RawEndSession,
     session: Option<&BrowserSession>,
+    return_to: Option<&ReturnTarget>,
 ) -> Response {
     let (flow, client_name, client_id) = match state
         .ui_logout_service()
@@ -282,6 +325,7 @@ async fn confirm_page(
         }) => {
             // Nothing was revoked, so no session cookie needs clearing; clearing it anyway is
             // harmless and drops a stale one.
+            let redirect = redirect.or_else(|| return_to.map(|t| return_url(tenant, loc, t)));
             return state
                 .logout_finished(
                     tenant,
@@ -303,9 +347,10 @@ async fn confirm_page(
     };
     // "Stay signed in": the static client's own home, else the account page.
     let nav = state.logout_nav(tenant, client_id.as_deref()).await;
-    let cancel_url = match nav.app_home() {
-        Some(home) => home.href,
-        None => nav.url(tenant, loc, UiPage::Account(AccountSection::Sessions)),
+    let cancel_url = match (nav.app_home(), return_to) {
+        (Some(home), _) => home.href,
+        (None, Some(t)) => return_url(tenant, loc, t),
+        (None, None) => nav.url(tenant, loc, UiPage::Account(AccountSection::Sessions)),
     };
     // The account being signed out, named in the heading. The confirmation only starts with a
     // session; a user that cannot be loaded leaves the plain heading (the sign-out still works).
@@ -334,13 +379,22 @@ async fn confirm_page(
         client_name => client_name,
         csrf_token => flow.csrf_token.expose_secret(),
         action => carry_ui_locales(
-            &tenant.ui_url(&format!("{PAGE}?flow={}", flow.flow_id)),
+            &tenant.ui_url(&format!("{PAGE}?flow={}{}", flow.flow_id, return_to_tail(return_to))),
             loc,
         ),
         cancel_url => cancel_url,
     };
     match state.renderer().page("logout_confirm.html", ctx) {
-        Ok(html) => no_store((jar, html).into_response()),
+        Ok(html) => {
+            let mut resp = no_store((jar, html).into_response());
+            if return_to.is_some() {
+                resp.headers_mut().insert(
+                    header::REFERRER_POLICY,
+                    HeaderValue::from_static("no-referrer"),
+                );
+            }
+            resp
+        }
         Err(e) => {
             tracing::error!(error = %e, "rendering the logout confirmation page failed");
             no_store(core_error_page_in(
@@ -369,7 +423,16 @@ async fn show(
         Ok(s) => s,
         Err(e) => return no_store(core_error_page_in(&state, Some(&tenant), &loc, &e)),
     };
-    confirm_page(&state, &tenant, &loc, &raw, session.as_ref()).await
+    let return_to = return_target_of(&uri);
+    confirm_page(
+        &state,
+        &tenant,
+        &loc,
+        &raw,
+        session.as_ref(),
+        return_to.as_ref(),
+    )
+    .await
 }
 
 /// `POST /ui/logout?flow=`: the user confirmed.
@@ -413,6 +476,9 @@ async fn confirm(
             client_id,
         }) => {
             let jar = CookieJar::new().add(state.cookies().clear_flow(&tenant.tenant));
+            // A validated post-logout URI wins; else the page that asked for the sign-out.
+            let redirect =
+                redirect.or_else(|| q.return_target().map(|t| return_url(&tenant, &loc, &t)));
             state
                 .logout_finished(
                     &tenant,

@@ -1568,3 +1568,253 @@ async fn invitation_registration_failures_set_no_session() {
             .is_none()
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Decline, the way onward from verify_email, and the sign-out that returns (UX dead ends)
+// ---------------------------------------------------------------------------------------------
+
+async fn post_decline(app: &TestApp, inv: &Invitation, csrf: &str) -> TestResponse {
+    app.post_form(
+        "/ui/invitation/decline",
+        &[("csrf_token", csrf), ("token", &inv.token)],
+    )
+    .await
+}
+
+#[tokio::test]
+async fn invitation_decline_by_the_invited_user_closes_it() {
+    let app = app().await;
+    let tenant = default_tenant(&app);
+    let org = create_org(&app, tenant.id, "globex").await;
+    let invitee = user(&app, &tenant, INVITED, true).await;
+    let inv = invite(&app, &tenant, &org, INVITED, &[]).await;
+
+    sign_in(&app, INVITED).await;
+    let csrf = open(&app, &inv).await;
+    let offer = app.get(&page_path(&inv.token)).await.html();
+    assert!(offer.contains("id=\"invitation-decline\""), "{offer}");
+    let resp = post_decline(&app, &inv, &csrf).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(view_key(&resp), "invitation.declined");
+    assert!(resp.html().contains("id=\"invitation-continue\""));
+    assert!(!is_open(&app, &tenant, &inv).await);
+    assert!(!is_member(&app, &tenant, &org, invitee).await);
+    assert_eq!(
+        audited(&app, &tenant, AuditAction::OrgInvitationDeclined).await,
+        vec![inv.id.to_string()]
+    );
+
+    // The link is used up: neither the page nor accept nor a second decline works.
+    let resp = app.get(&page_path(&inv.token)).await;
+    assert_eq!(view_key(&resp), "invitation.invalid");
+    assert_eq!(
+        view_key(&post_accept(&app, &inv, &csrf).await),
+        "invitation.invalid"
+    );
+    assert_eq!(
+        view_key(&post_decline(&app, &inv, &csrf).await),
+        "invitation.invalid"
+    );
+    assert_eq!(
+        audited(&app, &tenant, AuditAction::OrgInvitationDeclined)
+            .await
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn invitation_decline_refused_for_another_user_and_without_binding() {
+    let app = app().await;
+    let tenant = default_tenant(&app);
+    let org = create_org(&app, tenant.id, "globex").await;
+    user(&app, &tenant, INVITED, false).await;
+    user(&app, &tenant, OTHER, true).await;
+    let inv = invite(&app, &tenant, &org, INVITED, &[]).await;
+
+    // Another account: the different-account view, the invitation stays open.
+    sign_in(&app, OTHER).await;
+    let csrf = open(&app, &inv).await;
+    let resp = post_decline(&app, &inv, &csrf).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(view_key(&resp), "invitation.wrong_account");
+    assert!(is_open(&app, &tenant, &inv).await);
+
+    // The invited address, not verified yet: not the invited account either.
+    sign_in(&app, INVITED).await;
+    let csrf = open(&app, &inv).await;
+    let resp = post_decline(&app, &inv, &csrf).await;
+    assert_eq!(view_key(&resp), "invitation.wrong_account");
+    assert!(is_open(&app, &tenant, &inv).await);
+
+    // No CSRF token, a wrong one: the csrf page.
+    for pairs in [
+        vec![("token", inv.token.as_str())],
+        vec![("csrf_token", "wrong"), ("token", inv.token.as_str())],
+    ] {
+        let resp = app.post_form("/ui/invitation/decline", &pairs).await;
+        assert_eq!(resp.status, 403, "{}", resp.text());
+    }
+
+    // Signed out: the sign-in offer, nothing closed.
+    app.clear_cookies();
+    let csrf = open(&app, &inv).await;
+    let resp = post_decline(&app, &inv, &csrf).await;
+    assert_eq!(view_key(&resp), "invitation.signed_out");
+
+    assert!(is_open(&app, &tenant, &inv).await);
+    assert!(
+        audited(&app, &tenant, AuditAction::OrgInvitationDeclined)
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn invitation_verify_email_view_offers_a_new_email_and_a_retry() {
+    let app = app().await;
+    let tenant = default_tenant(&app);
+    let org = create_org(&app, tenant.id, "globex").await;
+    let invitee = user(&app, &tenant, INVITED, false).await;
+    let inv = invite(&app, &tenant, &org, INVITED, &[]).await;
+
+    sign_in(&app, INVITED).await;
+    let csrf = open(&app, &inv).await;
+    let resp = post_accept(&app, &inv, &csrf).await;
+    assert_eq!(view_key(&resp), "invitation.verify_email");
+    let html = resp.html();
+    assert_eq!(
+        href_of(&app, &html, "invitation-verify-email"),
+        "/ui/account/email"
+    );
+    // The email page offers the resend for this account.
+    let email_page = app.get("/ui/account/email").await.html();
+    assert!(
+        email_page.contains("id=\"email-verify-resend\""),
+        "{email_page}"
+    );
+
+    // Once verified, the retry form on the same page accepts.
+    assert!(html.contains("id=\"invitation-retry\""), "{html}");
+    let retry_csrf = hidden_csrf(&html, "invitation-retry");
+    app.storage()
+        .users()
+        .update(
+            tenant.id,
+            invitee,
+            &UserUpdate {
+                email_verified: Some(true),
+                ..UserUpdate::default()
+            },
+            app.clock().now(),
+        )
+        .await
+        .unwrap();
+    let resp = post_accept(&app, &inv, &retry_csrf).await;
+    assert_eq!(view_key(&resp), "invitation.accepted");
+    assert!(is_member(&app, &tenant, &org, invitee).await);
+}
+
+/// The `csrf_token` hidden input inside the form with `id`.
+fn hidden_csrf(html: &str, form_id: &str) -> String {
+    let start = html
+        .find(&format!("<form id=\"{form_id}\""))
+        .unwrap_or_else(|| panic!("#{form_id} in {html}"));
+    let end = html[start..].find("</form>").expect("closed") + start;
+    csrf_from(&html[start..end])
+}
+
+#[tokio::test]
+async fn invitation_wrong_account_sign_out_returns_to_the_invitation() {
+    let app = app().await;
+    let tenant = default_tenant(&app);
+    let org = create_org(&app, tenant.id, "globex").await;
+    user(&app, &tenant, OTHER, true).await;
+    let inv = invite(&app, &tenant, &org, INVITED, &[]).await;
+
+    sign_in(&app, OTHER).await;
+    let csrf = open(&app, &inv).await;
+    let resp = post_accept(&app, &inv, &csrf).await;
+    assert_eq!(view_key(&resp), "invitation.wrong_account");
+    let link = href_of(&app, &resp.html(), "invitation-sign-out");
+    let encoded: String =
+        url::form_urlencoded::byte_serialize(page_path(&inv.token).as_bytes()).collect();
+    assert_eq!(link, format!("/ui/logout?return_to={encoded}"));
+
+    // The confirmation page: "Stay signed in" goes back to the invitation, the form keeps it.
+    let page = app.get(&link).await;
+    assert_eq!(page.status, 200, "{}", page.text());
+    assert_eq!(
+        page.headers
+            .get(header::REFERRER_POLICY)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-referrer")
+    );
+    let html = page.html();
+    let cancel = html.find("id=\"logout-cancel\"").expect("Stay signed in");
+    let href = html[cancel..].find("href=\"").expect("href") + cancel + 6;
+    let end = html[href..].find('"').expect("quoted") + href;
+    let cancel_href = html[href..end].replace("&#x2f;", "/").replace("&amp;", "&");
+    assert_eq!(
+        ui_helpers::to_path(&app, &cancel_href),
+        page_path(&inv.token)
+    );
+    let action = ui_helpers::form_action(&app, &html);
+    assert!(action.contains(&format!("return_to={encoded}")), "{action}");
+    let resp = app
+        .post_form(&action, &[("csrf_token", &csrf_from(&html))])
+        .await;
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    assert_eq!(location(&resp), invitation_url(&app, &inv));
+    // Signed out, back on the invitation: the offer to sign in with the invited account.
+    let resp = app.get(&page_path(&inv.token)).await;
+    assert_eq!(view_key(&resp), "invitation.offer");
+    let csrf = csrf_from(&resp.html());
+    let resp = post_accept(&app, &inv, &csrf).await;
+    assert_eq!(view_key(&resp), "invitation.signed_out");
+}
+
+#[tokio::test]
+async fn sign_out_return_to_rejects_everything_but_allowlisted_targets() {
+    let app = app().await;
+    let tenant = default_tenant(&app);
+    user(&app, &tenant, OTHER, true).await;
+    for bad in [
+        "https://evil.example/ui/invitation?token=abc",
+        "//evil.example/ui/invitation?token=abc",
+        "/ui/invitation?token=abc&next=https://evil.example",
+        "/ui/invitation?token=a/b",
+        "/ui/login",
+        "/%2F%2Fevil.example",
+    ] {
+        sign_in(&app, OTHER).await;
+        let encoded: String = url::form_urlencoded::byte_serialize(bad.as_bytes()).collect();
+        let page = app.get(&format!("/ui/logout?return_to={encoded}")).await;
+        assert_eq!(page.status, 200, "{bad}: {}", page.text());
+        let html = page.html();
+        let action = ui_helpers::form_action(&app, &html);
+        assert!(!action.contains("return_to"), "{bad}: {action}");
+        // Even posted directly, an unlisted target is ignored: the signed-out page.
+        let resp = app
+            .post_form(
+                &format!("{action}&return_to={encoded}"),
+                &[("csrf_token", &csrf_from(&html))],
+            )
+            .await;
+        assert_eq!(resp.status, 303, "{bad}");
+        assert_eq!(
+            location(&resp),
+            format!("{}/ui/signed-out", app.issuer(None)),
+            "{bad}"
+        );
+    }
+    // A repeated return_to is no target either.
+    sign_in(&app, OTHER).await;
+    let target: String =
+        url::form_urlencoded::byte_serialize(b"/ui/invitation?token=abc").collect();
+    let page = app
+        .get(&format!("/ui/logout?return_to={target}&return_to={target}"))
+        .await;
+    let action = ui_helpers::form_action(&app, &page.html());
+    assert!(!action.contains("return_to"), "{action}");
+}

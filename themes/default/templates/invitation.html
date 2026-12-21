@@ -3,21 +3,26 @@
     organization name and an accept button: nothing is used until the button is pressed, so link
     scanners cannot accept. Variables besides `page`:
     - `view`: `offer`, `invalid`, `signed_out`, `wrong_account`, `verify_email`, `already_member`,
-      `accepted`, `registered`, `email_taken`;
+      `accepted`, `registered`, `email_taken`, `declined`;
     - `message_key`: the message of the view (`invitation.*`), shown in `#invitation-message`
       with `data-message-key`;
     - `org` (organization display name), `email` (the invited address, signed-out view only);
-    - `action` (accept POST), `register_action` (registration POST), `csrf_token`, `token`;
+    - `action` (accept POST), `register_action` (registration POST), `decline_action` (decline
+      POST), `csrf_token`, `token`;
     - `registration_allowed`, `password_error` (`{key, text}` or none), `name` (echoed);
     - `login_url`: the sign-in page; on the `signed_out` and `email_taken` views it carries
       `return_to` (this invitation), so signing in comes back here to accept;
-    - `logout_url`; `continue_url` (the account page, `registered` view: the new account is
-      signed in).
+    - `logout_url` (on the `wrong_account` view it carries `return_to`: the sign-out comes back
+      to this invitation); `verify_url` (the account email page with "Send a new verification
+      email", `verify_email` view); `continue_url` (the account page, `registered` and `declined`
+      views).
     Selectors: `#invitation-message`, form `invitation-accept` / button `invitation-accept-submit`,
+    form `invitation-decline` / button `invitation-decline-submit`, form `invitation-retry` /
+    button `invitation-retry-submit` (`verify_email`: accept again),
     form `invitation-register-form` (inputs `invitation-email` read-only, `password`, `name`) /
     button `invitation-register-submit`, `#invitation-password-error`, links
-    `invitation-sign-in`, `invitation-sign-out` and `invitation-continue`. Works without
-    JavaScript. -#}
+    `invitation-sign-in`, `invitation-sign-out`, `invitation-verify-email` and
+    `invitation-continue`. Works without JavaScript. -#}
 {% block heading %}{{ page.title }}{% endblock %}
 {% block content %}
 <p class="anvil-lead" id="invitation-message" data-message-key="{{ message_key }}">{{ t(message_key, org=org | default("")) }}</p>
@@ -26,6 +31,11 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <input type="hidden" id="token" name="token" value="{{ token }}">
 <button type="submit" id="invitation-accept-submit">{{ t("invitation.accept") }}</button>
+</form>
+<form id="invitation-decline" method="post" action="{{ decline_action }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<input type="hidden" name="token" value="{{ token }}">
+<button type="submit" id="invitation-decline-submit" class="anvil-secondary">{{ t("invitation.decline") }}</button>
 </form>
 {% elif view == "signed_out" or view == "email_taken" %}
 {% if login_url %}
@@ -64,7 +74,18 @@
 <nav class="anvil-links" aria-label="{{ t("nav.other_options") }}">
 <a id="invitation-sign-out" href="{{ logout_url }}">{{ t("invitation.sign_out") }}</a>
 </nav>
-{% elif view == "registered" %}
+{% elif view == "verify_email" %}
+<nav class="anvil-links" aria-label="{{ t("nav.next_steps") }}">
+<a id="invitation-verify-email" href="{{ verify_url }}">{{ t("invitation.verify_email_resend") }}</a>
+</nav>
+{% if token %}
+<form id="invitation-retry" method="post" action="{{ action }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<input type="hidden" name="token" value="{{ token }}">
+<button type="submit" id="invitation-retry-submit" class="anvil-secondary">{{ t("invitation.verify_email_retry") }}</button>
+</form>
+{% endif %}
+{% elif view == "registered" or view == "declined" %}
 <nav class="anvil-links" aria-label="{{ t("nav.next_steps") }}">
 <a id="invitation-continue" href="{{ continue_url }}">{{ t("invitation.continue") }}</a>
 </nav>

@@ -42,6 +42,9 @@
 //!   [`RegisterOutcome::EmailTaken`] (sign in instead): only the holder of a valid invitation for
 //!   that address learns it, so no other address can be probed.
 //!
+//! [`OrgInvitationService::decline`] lets the invited, signed-in user (the same account check as
+//! accept) close the invitation; it is audited `org_invitation_declined`.
+//!
 //! An acceptance is audited `org_invitation_accepted` (target = invitation id) and
 //! `org_member_added` (target = user, so the `organization.member_added` webhook fires), with
 //! the user as actor; a registration also `user_registered`.
@@ -133,6 +136,18 @@ pub enum AcceptOutcome {
     VerifyEmailFirst,
     /// The user already belongs to the organization. The token is kept.
     AlreadyMember { org_name: String },
+}
+
+/// The result of declining while signed in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclineOutcome {
+    /// The invitation is closed; its link no longer works.
+    Declined { org_name: String },
+    /// Unknown, used, revoked or expired: one outcome.
+    Invalid,
+    /// The signed-in account is not the invited one (another address, or the invited address
+    /// not verified yet). The token is kept.
+    WrongAccount,
 }
 
 /// The result of registering through an invitation.
@@ -473,6 +488,64 @@ impl OrgInvitationService {
             InvitationAccept::AlreadyMember => AcceptOutcome::AlreadyMember {
                 org_name: org.display_name,
             },
+        })
+    }
+
+    /// Declines the invitation behind `token` for the signed-in `user`: only the invited
+    /// account (active, verified email equal to the invited address, as for [`Self::accept`])
+    /// may close it. The invitation is closed through the same storage intent as an
+    /// administrator's revoke (`OrgInvitationRepo::revoke_invitation`, open invitations only, so
+    /// of concurrent declines and accepts one wins) and audited `org_invitation_declined` (actor
+    /// the user, target the invitation, org in the details). Any other account gets
+    /// [`DeclineOutcome::WrongAccount`] and changes nothing.
+    pub async fn decline(
+        &self,
+        tenant: &Tenant,
+        token: &str,
+        user: UserId,
+        ctx: &RequestContext,
+    ) -> Result<DeclineOutcome, CoreError> {
+        let Some(hash) = presented_hash(token) else {
+            return Ok(DeclineOutcome::Invalid);
+        };
+        let Some((inv, org)) = self.open_invitation(tenant.id, &hash).await? else {
+            return Ok(DeclineOutcome::Invalid);
+        };
+        let invited = self
+            .storage
+            .users()
+            .get(tenant.id, user)
+            .await?
+            .is_some_and(|a| {
+                a.status == UserStatus::Active && a.email_verified && a.email == inv.email
+            });
+        if !invited {
+            return Ok(DeclineOutcome::WrongAccount);
+        }
+        let closed = self
+            .storage
+            .organizations()
+            .revoke_invitation(tenant.id, org.id, inv.id, self.clock.now())
+            .await?;
+        if !closed {
+            return Ok(DeclineOutcome::Invalid);
+        }
+        AuditService {
+            storage: self.storage.clone(),
+            clock: self.clock.clone(),
+        }
+        .record(
+            tenant.id,
+            AuditActor::user(user),
+            AuditAction::OrgInvitationDeclined,
+            Some(inv.id.to_string()),
+            AuditOutcome::Success,
+            ctx,
+            AuditDetails::org(org.id, &org.slug),
+        )
+        .await?;
+        Ok(DeclineOutcome::Declined {
+            org_name: org.display_name,
         })
     }
 

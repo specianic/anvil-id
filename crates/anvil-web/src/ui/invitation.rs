@@ -5,6 +5,7 @@
 //! | `GET  /ui/invitation?token=` | the emailed link: the organization name and an "Accept invitation" button. Consumes nothing |
 //! | `POST /ui/invitation` | `token` plus `csrf_token`: accept as the signed-in user, or (signed out) the sign-in / registration offer |
 //! | `POST /ui/invitation/register` | `token`, `password`, optional `name`, `csrf_token`: create an account for the invited address and join |
+//! | `POST /ui/invitation/decline` | `token` plus `csrf_token`: the invited, signed-in user declines (signed out: the sign-in / registration offer) |
 //!
 //! The decisions live in `OrgInvitationService` (core): only an open invitation is described;
 //! unknown, used, revoked and expired tokens all get the same "invitation not valid" page (400).
@@ -12,9 +13,15 @@
 //! - **Signed in** (session cookie): the invitation is accepted for that user if their verified
 //!   email is the invited address; the token is consumed and the membership created in one
 //!   storage intent (one winner among concurrent posts). Any other account gets "this invitation
-//!   is for a different account" with a sign-out link; neither the invited nor the current address
-//!   is named. An unverified account for the invited address is asked to confirm its email first.
-//!   The token stays usable in all of these cases.
+//!   is for a different account" with a sign-out link that comes back to this invitation
+//!   (`/ui/logout?return_to=/ui/invitation?token=…`, the sign-out's allowlisted return); neither
+//!   the invited nor the current address is named. An unverified account for the invited address
+//!   is asked to confirm its email first, with a link to the account email page (its "Send a new
+//!   verification email") and a button that tries to accept again. The token stays usable in all
+//!   of these cases.
+//! - **Declining** (offer view, signed in): the invited account (the same check as accepting)
+//!   closes the invitation (`OrgInvitationService::decline`); any other account gets the
+//!   different-account view and changes nothing.
 //! - **Signed out**: a sign-in link and, unless the tenant's registration is `disabled`, a
 //!   registration form whose address is the invited one, shown read-only and never read from the
 //!   form. The sign-in link is `/ui/login?return_to=/ui/invitation?token=…` (percent-encoded):
@@ -45,7 +52,8 @@ use anvil_core::error::CoreError;
 use anvil_core::model::{RegistrationMode, TenantId};
 use anvil_core::service::flow::FlowContext;
 use anvil_core::service::org_invitation::{
-    AcceptOutcome, MAX_TOKEN_LEN, OrgInvitationService, RegisterOutcome, RegistrationChecks,
+    AcceptOutcome, DeclineOutcome, MAX_TOKEN_LEN, OrgInvitationService, RegisterOutcome,
+    RegistrationChecks,
 };
 use anvil_jose::encoding::{b64url, ct_eq, random_token};
 use anvil_jose::hmac::hmac_sha256;
@@ -93,6 +101,7 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/ui/invitation", get(show).post(accept))
         .route("/ui/invitation/register", post(register))
+        .route("/ui/invitation/decline", post(decline))
 }
 
 /// The fields the invitation forms post.
@@ -186,6 +195,7 @@ enum View {
     Accepted,
     Registered,
     EmailTaken,
+    Declined,
 }
 
 impl View {
@@ -200,6 +210,7 @@ impl View {
             Self::Accepted => "accepted",
             Self::Registered => "registered",
             Self::EmailTaken => "email_taken",
+            Self::Declined => "declined",
         }
     }
 
@@ -266,11 +277,14 @@ fn render(
         csrf_token => p.csrf.clone().unwrap_or_default(),
         action => carry_ui_locales(&format!("{base}/invitation"), loc),
         register_action => carry_ui_locales(&format!("{base}/invitation/register"), loc),
+        decline_action => carry_ui_locales(&format!("{base}/invitation/decline"), loc),
         registration_allowed => p.registration_allowed,
         password_error => minijinja::Value::from(minijinja::value::Serde(&password_error)),
         name => p.name.unwrap_or_default(),
         login_url => carry_ui_locales(&login_url(&base, p.token), loc),
-        logout_url => carry_ui_locales(&format!("{base}/logout"), loc),
+        logout_url => carry_ui_locales(&logout_url(&base, p.token), loc),
+        // Verify email first: the account email page offers a new verification email.
+        verify_url => NavContext::none().url(tenant, loc, UiPage::Account(AccountSection::Email)),
         // Accepted: on to the account overview (/ui/account/).
         continue_url => NavContext::none().url(tenant, loc, UiPage::Account(AccountSection::Overview)),
     };
@@ -300,6 +314,45 @@ fn login_url(base: &str, token: Option<&str>) -> String {
         }
         None => format!("{base}/login"),
     }
+}
+
+/// The sign-out link: with the invitation token, the sign-out comes back to this page
+/// (`return_to`, allowlisted by the sign-out page).
+fn logout_url(base: &str, token: Option<&str>) -> String {
+    match token {
+        Some(token) => {
+            let target = format!("/ui/invitation?token={token}");
+            let encoded: String = url::form_urlencoded::byte_serialize(target.as_bytes()).collect();
+            format!("{base}/logout?return_to={encoded}")
+        }
+        None => format!("{base}/logout"),
+    }
+}
+
+/// A view that keeps the invitation: its token and the posted CSRF token (already checked), so
+/// its links and forms lead back to it.
+fn keeping(
+    state: &AppState,
+    tenant: &ResolvedTenant,
+    loc: &Locale,
+    view: View,
+    token: &str,
+    form: &InvitationForm,
+) -> Response {
+    let p = Page {
+        token: Some(token),
+        csrf: form.csrf_token.clone(),
+        ..Page::default()
+    };
+    render(
+        state,
+        tenant,
+        loc,
+        view,
+        &p,
+        view.status(),
+        CookieJar::new(),
+    )
 }
 
 /// A view that shows only its message (and its links).
@@ -486,10 +539,68 @@ async fn accept(
             simple(&state, &tenant, &loc, View::Accepted, Some(&org_name))
         }
         AcceptOutcome::Invalid => invalid(&state, &tenant, &loc),
-        AcceptOutcome::WrongAccount => simple(&state, &tenant, &loc, View::WrongAccount, None),
-        AcceptOutcome::VerifyEmailFirst => simple(&state, &tenant, &loc, View::VerifyEmail, None),
+        AcceptOutcome::WrongAccount => {
+            keeping(&state, &tenant, &loc, View::WrongAccount, &token, &form)
+        }
+        AcceptOutcome::VerifyEmailFirst => {
+            keeping(&state, &tenant, &loc, View::VerifyEmail, &token, &form)
+        }
         AcceptOutcome::AlreadyMember { org_name } => {
             simple(&state, &tenant, &loc, View::AlreadyMember, Some(&org_name))
+        }
+    }
+}
+
+/// `POST /ui/invitation/decline`: the invited, signed-in user declines (signed out: the offer to
+/// sign in or register, like accepting).
+async fn decline(
+    State(state): State<AppState>,
+    tenant: ResolvedTenant,
+    RequestLocale(loc, _): RequestLocale,
+    AuditContext(ctx): AuditContext,
+    jar: CookieJar,
+    form: Result<Form<InvitationForm>, FormRejection>,
+) -> Response {
+    let form = match form {
+        Ok(Form(form)) => form,
+        Err(e) => return private(rejected_form(&state, Some(&tenant), &loc, &e)),
+    };
+    let token = match checked_token(&state, &tenant, &loc, &jar, &form) {
+        Ok(t) => t,
+        Err(resp) => return *resp,
+    };
+    let session = match current_browser_session(&state, &tenant, &jar).await {
+        Ok(s) => s,
+        Err(e) => return error_page(&state, &tenant, &loc, &e),
+    };
+    let Some(session) = session else {
+        return signed_out_page(
+            &state,
+            &tenant,
+            &loc,
+            &jar,
+            &form,
+            &token,
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    };
+    let outcome = match state
+        .ui_org_invitations()
+        .decline(&tenant.tenant, &token, session.user_id, &ctx)
+        .await
+    {
+        Ok(o) => o,
+        Err(e) => return error_page(&state, &tenant, &loc, &e),
+    };
+    match outcome {
+        DeclineOutcome::Declined { org_name } => {
+            simple(&state, &tenant, &loc, View::Declined, Some(&org_name))
+        }
+        DeclineOutcome::Invalid => invalid(&state, &tenant, &loc),
+        DeclineOutcome::WrongAccount => {
+            keeping(&state, &tenant, &loc, View::WrongAccount, &token, &form)
         }
     }
 }
@@ -651,6 +762,7 @@ mod tests {
             View::Accepted,
             View::Registered,
             View::EmailTaken,
+            View::Declined,
         ];
         let keys: std::collections::BTreeSet<String> =
             all.iter().map(|v| v.message_key()).collect();
