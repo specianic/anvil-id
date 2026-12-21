@@ -500,6 +500,7 @@ Plans:
 - [ ] 09.3-21-PLAN.md — Gap closure gate: account nav gate check, handoffs, `just ci` + full e2e, tour re-run (sticky-bar gap), CHANGELOG/UPGRADING, stop for re-review and owner checkpoint (wave 2)
 - [x] 09.3-22-PLAN.md — Second re-review polish, end-user: passkey row layout (R1), one-line CTA (R2), one rule above "or" (R3), empty status (R7), measure and card links (R8), console name (R9), 404 states it once, phone nav wayfinding ("All settings", group label) (wave 1)
 - [x] 09.3-23-PLAN.md — Second re-review polish, console: readable truncated cells (N10), phone card roles (N11), not-found states, consistent breadcrumbs (wave 1)
+- [x] 09.3-24-PLAN.md — Close the 22/23 handoffs, finish the 1.3.0 release notes, full local gate and tour (wave 2; stops at the owner checkpoint for push and tag)
 
 ## Progress
 
@@ -520,7 +521,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 7.1 (
 | 8. Release 1.x "Certified" | 0/3 | Owner-gated (hosted conformance test run clean and Okta SAML checklist done 2026-12-19) |  |
 | 9.1 ID token claims option (1.1.x) | 7/7 | Complete (v1.1.1) | 2026-12-11 |
 | 9.2 Operator UX (1.2.0) | 8/8 | Complete (v1.2.0) | 2026-12-19 |
-| 9.3 UI/UX overhaul (1.3.0) | 19/21 | Gap closure: awaiting re-review and owner checkpoint | - |
+| 9.3 UI/UX overhaul (1.3.0) | 23/24 | Gap closure: awaiting re-review and owner checkpoint | - |
 
 ---
 *Roadmap created: 2026-11-25*
