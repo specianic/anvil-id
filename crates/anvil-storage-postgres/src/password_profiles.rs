@@ -137,6 +137,29 @@ impl PasswordProfileRepo for PgPasswordProfiles {
         .collect()
     }
 
+    async fn rename(
+        &self,
+        tenant: TenantId,
+        id: Uuid,
+        name: &str,
+    ) -> Result<Option<PasswordHashProfile>, StorageError> {
+        sqlx::query_as!(
+            ProfileRow,
+            "UPDATE password_hash_profile SET name = $3
+              WHERE tenant_id = $1 AND id = $2
+              RETURNING id, tenant_id, name, kind, salt_separator, rounds, mem_cost,
+                        signer_key_enc, created_at",
+            tenant.0,
+            id,
+            name,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_err)?
+        .map(ProfileRow::into_model)
+        .transpose()
+    }
+
     async fn delete(&self, tenant: TenantId, id: Uuid) -> Result<bool, StorageError> {
         let done = sqlx::query!(
             "DELETE FROM password_hash_profile WHERE tenant_id = $1 AND id = $2",

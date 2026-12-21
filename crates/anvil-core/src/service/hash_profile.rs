@@ -12,9 +12,11 @@
 //! unseals the key for the one consumer that needs it, password verification at sign-in.
 //!
 //! Deleting a profile that stored credentials still reference is refused with `Conflict`
-//! (verification of those users would fail closed). Creation and deletion are audited
-//! (`password_profile_created`, `password_profile_deleted`; target = profile id, details = name
-//! and kind only).
+//! (verification of those users would fail closed). The name can always be changed
+//! ([`HashProfileService::rename`]): imported hashes reference the id, never the name. The scrypt
+//! parameters and the signer key are immutable. Creation, renaming and deletion are audited
+//! (`password_profile_created`, `password_profile_renamed`, `password_profile_deleted`; target =
+//! profile id, details = name and kind only, plus the previous name on a rename).
 
 use std::sync::Arc;
 
@@ -88,9 +90,9 @@ fn invalid(field: &'static str, message: &str) -> CoreError {
     }
 }
 
-/// Validates the parameters of a new profile (pure).
-pub fn check_new_profile(input: &NewHashProfile) -> Result<String, CoreError> {
-    let name = input.name.trim();
+/// Validates a profile name (pure): trimmed, 1-64 characters, no control characters.
+pub fn check_profile_name(raw: &str) -> Result<String, CoreError> {
+    let name = raw.trim();
     if name.is_empty()
         || name.chars().count() > MAX_PROFILE_NAME_LEN
         || name.chars().any(char::is_control)
@@ -100,6 +102,12 @@ pub fn check_new_profile(input: &NewHashProfile) -> Result<String, CoreError> {
             "must be 1-64 characters without control characters",
         ));
     }
+    Ok(name.to_owned())
+}
+
+/// Validates the parameters of a new profile (pure).
+pub fn check_new_profile(input: &NewHashProfile) -> Result<String, CoreError> {
+    let name = check_profile_name(&input.name)?;
     let key = input.signer_key.expose_secret();
     if key.is_empty() || key.len() > MAX_SIGNER_KEY_BYTES {
         return Err(invalid("signer_key", "must be 1-256 bytes"));
@@ -121,7 +129,17 @@ pub fn check_new_profile(input: &NewHashProfile) -> Result<String, CoreError> {
             })?;
         }
     }
-    Ok(name.to_owned())
+    Ok(name)
+}
+
+/// The `Conflict` of a duplicate profile name.
+fn name_taken(e: StorageError) -> CoreError {
+    match e {
+        StorageError::Conflict(_) => {
+            CoreError::Conflict("a hash profile with this name already exists".into())
+        }
+        other => other.into(),
+    }
 }
 
 /// Seals a signer key for `profile` in `tenant`.
@@ -170,9 +188,10 @@ impl HashProfileService {
         actor: AuditActor,
         action: AuditAction,
         profile: &PasswordHashProfile,
+        previous_name: Option<&str>,
         ctx: &RequestContext,
     ) -> Result<(), CoreError> {
-        let details = AuditDetails::from_stored(serde_json::Map::from_iter([
+        let mut details = serde_json::Map::from_iter([
             (
                 "name".to_owned(),
                 serde_json::Value::from(profile.name.clone()),
@@ -181,7 +200,14 @@ impl HashProfileService {
                 "kind".to_owned(),
                 serde_json::Value::from(profile.kind.as_str()),
             ),
-        ]));
+        ]);
+        if let Some(previous) = previous_name {
+            details.insert(
+                "previous_name".to_owned(),
+                serde_json::Value::from(previous),
+            );
+        }
+        let details = AuditDetails::from_stored(details);
         AuditService {
             storage: Arc::clone(&self.storage),
             clock: Arc::clone(&self.clock),
@@ -225,17 +251,13 @@ impl HashProfileService {
             .password_profiles()
             .create(tenant, &new)
             .await
-            .map_err(|e| match e {
-                StorageError::Conflict(_) => {
-                    CoreError::Conflict("a hash profile with this name already exists".into())
-                }
-                other => other.into(),
-            })?;
+            .map_err(name_taken)?;
         self.audit(
             tenant,
             actor,
             AuditAction::PasswordProfileCreated,
             &stored,
+            None,
             ctx,
         )
         .await?;
@@ -274,6 +296,41 @@ impl HashProfileService {
             .is_some())
     }
 
+    /// Renames a profile; nothing else about it changes. Allowed while imported hashes reference
+    /// it (they name the id). `NotFound` if unknown in the tenant, `Conflict` if another profile
+    /// of the tenant has the name, `Validation` for a bad name. Renaming to the current name
+    /// changes nothing and is not audited; otherwise audited `password_profile_renamed`.
+    pub async fn rename(
+        &self,
+        tenant: TenantId,
+        id: Uuid,
+        name: &str,
+        actor: AuditActor,
+        ctx: &RequestContext,
+    ) -> Result<HashProfileSummary, CoreError> {
+        let name = check_profile_name(name)?;
+        let repo = self.storage.password_profiles();
+        let current = repo.get(tenant, id).await?.ok_or(CoreError::NotFound)?;
+        if current.name == name {
+            return Ok(current.into());
+        }
+        let renamed = repo
+            .rename(tenant, id, &name)
+            .await
+            .map_err(name_taken)?
+            .ok_or(CoreError::NotFound)?;
+        self.audit(
+            tenant,
+            actor,
+            AuditAction::PasswordProfileRenamed,
+            &renamed,
+            Some(&current.name),
+            ctx,
+        )
+        .await?;
+        Ok(renamed.into())
+    }
+
     /// Deletes a profile. `NotFound` if unknown; `Conflict` while stored credentials reference
     /// it. Audited `password_profile_deleted`.
     pub async fn delete(
@@ -299,6 +356,7 @@ impl HashProfileService {
             actor,
             AuditAction::PasswordProfileDeleted,
             &profile,
+            None,
             ctx,
         )
         .await
@@ -392,6 +450,21 @@ mod tests {
         let mut i = input();
         i.salt_separator = vec![0; 65];
         assert!(check_new_profile(&i).is_err());
+    }
+
+    #[test]
+    fn profile_name_validation() {
+        assert_eq!(check_profile_name("  fb prod ").unwrap(), "fb prod");
+        for bad in ["", "   ", "a\tb", &"x".repeat(MAX_PROFILE_NAME_LEN + 1)] {
+            assert!(
+                matches!(
+                    check_profile_name(bad),
+                    Err(CoreError::Validation { field: "name", .. })
+                ),
+                "{bad:?}"
+            );
+        }
+        assert!(check_profile_name(&"x".repeat(MAX_PROFILE_NAME_LEN)).is_ok());
     }
 
     #[test]

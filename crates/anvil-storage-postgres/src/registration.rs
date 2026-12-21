@@ -123,6 +123,29 @@ impl RegistrationRepo for PgRegistration {
         Ok(done.rows_affected() > 0)
     }
 
+    async fn update_iat_description(
+        &self,
+        tenant: TenantId,
+        id: InitialAccessTokenId,
+        description: &str,
+    ) -> Result<Option<InitialAccessToken>, StorageError> {
+        sqlx::query_as!(
+            IatRow,
+            "UPDATE initial_access_token SET description = $3
+              WHERE tenant_id = $1 AND id = $2
+          RETURNING id, tenant_id, description, token_hash, expires_at, uses_remaining,
+                    created_at, revoked_at",
+            tenant.0,
+            id.0,
+            description,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_err)?
+        .map(IatRow::into_model)
+        .transpose()
+    }
+
     async fn consume_iat(
         &self,
         tenant: TenantId,

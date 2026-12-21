@@ -8,7 +8,7 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { type FormEvent, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ConfirmDialog, Modal } from "@/components/ConfirmDialog";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { FormActions } from "@/components/FormActions";
@@ -301,7 +301,7 @@ const EXPIRY_OPTIONS = [
 
 const tokenCol = createColumnHelper<DataTableFeatures, InitialAccessToken>();
 
-function tokenColumns(revoke: (t: InitialAccessToken) => void) {
+function tokenColumns(edit: (t: InitialAccessToken) => void, revoke: (t: InitialAccessToken) => void) {
   return tokenCol.columns([
     tokenCol.accessor("description", { header: "Description", cell: (info) => <span className="break-words">{info.getValue() || "—"}</span> }),
     tokenCol.accessor("created_at", { header: "Created", cell: (info) => formatDateTime(info.getValue()) }),
@@ -320,19 +320,75 @@ function tokenColumns(revoke: (t: InitialAccessToken) => void) {
       header: () => <span className="sr-only">Actions</span>,
       cell: (info) => {
         const t = info.row.original;
-        return t.revoked_at ? null : (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => revoke(t)}
-            aria-label={`Revoke token ${t.description || formatDateTime(t.created_at)}`}
-          >
-            Revoke
-          </Button>
+        const name = t.description || formatDateTime(t.created_at);
+        return (
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => edit(t)} aria-label={`Edit description of token ${name}`} data-testid="iat-edit">
+              Edit
+            </Button>
+            {t.revoked_at ? null : (
+              <Button variant="outline" size="sm" onClick={() => revoke(t)} aria-label={`Revoke token ${name}`}>
+                Revoke
+              </Button>
+            )}
+          </div>
         );
       },
     }),
   ]);
+}
+
+/** Edits a token's description, its only editable field. The expiry and the use count are fixed when
+ * the token is issued: for other limits, revoke it and create a new one. */
+function EditTokenDialog({ slug, token, onClose, onSaved }: { slug: string; token: InitialAccessToken | null; onClose: () => void; onSaved: () => void }) {
+  const [description, setDescription] = useState("");
+  const [shownFor, setShownFor] = useState<string | null>(null);
+  if (token && shownFor !== token.id) {
+    setShownFor(token.id);
+    setDescription(token.description);
+  }
+  const save = useMutation({
+    mutationFn: async (vars: { id: string; description: string }) =>
+      unwrap(
+        await api.PATCH("/api/admin/v1/tenants/{slug}/initial-access-tokens/{id}", {
+          params: { path: { slug, id: vars.id } },
+          body: { description: vars.description },
+        }),
+      ),
+    onSuccess: () => onSaved(),
+  });
+  const close = () => {
+    setShownFor(null);
+    save.reset();
+    onClose();
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (token) save.mutate({ id: token.id, description: description.trim() });
+  };
+  const errors = save.error instanceof ApiError ? settingsErrors(save.error) : {};
+  return (
+    <Modal open={token !== null} onClose={close} title="Edit token description">
+      <form onSubmit={submit} noValidate className="space-y-4" aria-label="Edit token description" data-testid="iat-edit-form">
+        <p className="text-muted-foreground text-sm">
+          Only the description can change. To give a token a different expiry or number of uses, revoke it and create a new
+          one.
+        </p>
+        {save.error && Object.keys(errors).length === 0 ? <ProblemAlert error={save.error} /> : null}
+        <TextField
+          label="Description"
+          optional
+          maxLength={200}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          errors={errors.description}
+          autoComplete="off"
+          data-testid="iat-edit-description"
+        />
+        <FormActions submitLabel="Save description" pending={save.isPending} cancel={{ onClick: close }} testId="iat-edit-submit" />
+      </form>
+    </Modal>
+  );
 }
 
 function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
@@ -345,6 +401,7 @@ function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
   const [usesIssue, setUsesIssue] = useState<string | null>(null);
   const [issued, setIssued] = useState<string | null>(null);
   const [target, setTarget] = useState<InitialAccessToken | null>(null);
+  const [editing, setEditing] = useState<InitialAccessToken | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const key = ["initial-access-tokens", slug] as const;
 
@@ -461,7 +518,13 @@ function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
         <StatusMessage message={status} />
         <DataTable
           caption="Initial access tokens"
-          columns={tokenColumns((t) => setTarget(t))}
+          columns={tokenColumns(
+            (t) => {
+              setStatus(null);
+              setEditing(t);
+            },
+            (t) => setTarget(t),
+          )}
           data={query.data?.items}
           getRowId={(t) => t.id}
           rowAttributes={(t) => ({ "data-testid": `iat-${t.id}` })}
@@ -476,6 +539,16 @@ function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
           pager={pager}
           nextCursor={null}
           itemNoun="tokens"
+        />
+        <EditTokenDialog
+          slug={slug}
+          token={editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            setStatus("Description saved.");
+            await queryClient.invalidateQueries({ queryKey: key });
+          }}
         />
         <ConfirmDialog
           open={target !== null}

@@ -1110,6 +1110,14 @@ mod service_tests {
             ) -> Result<bool, StorageError> {
                 unsupported("fake: registration")
             }
+            async fn update_iat_description(
+                &self,
+                _t: TenantId,
+                _id: InitialAccessTokenId,
+                _description: &str,
+            ) -> Result<Option<InitialAccessToken>, StorageError> {
+                unsupported("fake: registration")
+            }
             async fn consume_iat(
                 &self,
                 _t: TenantId,

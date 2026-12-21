@@ -948,6 +948,16 @@ pub trait PasswordProfileRepo: Send + Sync {
     /// Every profile of the tenant, in name order.
     async fn list(&self, tenant: TenantId) -> Result<Vec<PasswordHashProfile>, StorageError>;
 
+    /// Sets the profile's `name` and returns the updated profile. The scrypt parameters and the
+    /// sealed signer key never change. `None` if unknown in the tenant; `Conflict` (nothing
+    /// changed) if another profile of the tenant has that name.
+    async fn rename(
+        &self,
+        tenant: TenantId,
+        id: uuid::Uuid,
+        name: &str,
+    ) -> Result<Option<PasswordHashProfile>, StorageError>;
+
     /// Deletes the profile. `false` if unknown. Callers check [`Self::count_references`] first;
     /// storage does not refuse a referenced profile (the reference lives inside the PHC string).
     async fn delete(&self, tenant: TenantId, id: uuid::Uuid) -> Result<bool, StorageError>;
@@ -1984,6 +1994,16 @@ pub trait RegistrationRepo: Send + Sync {
         id: InitialAccessTokenId,
         now: OffsetDateTime,
     ) -> Result<bool, StorageError>;
+
+    /// Sets the description of a token (any state) and returns the updated token. Only the
+    /// description is editable: `expires_at` and `uses_remaining` are changed by revoking and
+    /// issuing a new token, never in place. `None` if unknown in the tenant.
+    async fn update_iat_description(
+        &self,
+        tenant: TenantId,
+        id: InitialAccessTokenId,
+        description: &str,
+    ) -> Result<Option<InitialAccessToken>, StorageError>;
 
     /// Consumes one use with a **single conditional UPDATE**: matches the token by hash if it is
     /// unrevoked, unexpired (`expires_at` null or `> now`) and `uses_remaining` is null or `> 0`,

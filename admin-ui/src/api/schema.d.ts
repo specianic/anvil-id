@@ -567,7 +567,11 @@ export interface paths {
         delete: operations["revokeInitialAccessToken"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change the description of an initial access token (in any state). `expires_at` and
+         *     `uses_remaining` are not editable: revoke the token and issue a new one instead.
+         */
+        patch: operations["updateInitialAccessToken"];
         trace?: never;
     };
     "/api/admin/v1/tenants/{slug}/keys": {
@@ -1080,7 +1084,8 @@ export interface paths {
         delete: operations["deletePasswordHashProfile"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Rename a hash profile. Only the name changes; the hash parameters are immutable. */
+        patch: operations["renamePasswordHashProfile"];
         trace?: never;
     };
     "/api/admin/v1/tenants/{slug}/roles": {
@@ -1658,7 +1663,7 @@ export interface components {
          * @description An audited action.
          * @enum {string}
          */
-        AuditAction: "login_succeeded" | "login_failed" | "second_factor_failed" | "passkey_registered" | "passkey_removed" | "passkey_renamed" | "passkey_clone_suspected" | "totp_enrolled" | "totp_removed" | "recovery_code_used" | "recovery_codes_regenerated" | "password_changed" | "user_registered" | "email_verified" | "consent_granted" | "consent_revoked" | "session_revoked" | "sessions_revoked_all" | "token_revoked" | "refresh_reuse_detected" | "code_reuse_detected" | "key_generated" | "key_activated" | "key_retired" | "key_rotation_requested" | "rate_limit_lockout" | "captcha_failed" | "user_created" | "user_updated" | "user_deleted" | "client_created" | "client_updated" | "client_deleted" | "client_secret_rotated" | "tenant_created" | "tenant_updated" | "tenant_deleted" | "email_template_updated" | "email_template_reset" | "smtp_settings_updated" | "smtp_test_sent" | "admin_setup_completed" | "identity_linked" | "identity_unlinked" | "upstream_login_failed" | "connection_created" | "connection_updated" | "connection_deleted" | "connection_secret_rotated" | "branding_updated" | "logout" | "backchannel_logout_failed" | "email_change_requested" | "email_changed" | "profile_updated" | "step_up_completed" | "email_code_sent" | "role_created" | "role_updated" | "role_deleted" | "role_assigned" | "role_unassigned" | "attribute_defined" | "attribute_deleted" | "user_attributes_updated" | "webhook_endpoint_created" | "webhook_endpoint_updated" | "webhook_endpoint_deleted" | "webhook_secret_rotated" | "webhook_endpoint_disabled" | "webhook_delivery_failed" | "webhook_test_sent" | "webhook_redelivered" | "client_registered" | "client_registration_updated" | "client_registration_deleted" | "cimd_client_refreshed" | "initial_access_token_created" | "initial_access_token_revoked" | "tenant_config_applied" | "admin_recovery_issued" | "organization_created" | "organization_updated" | "organization_deleted" | "org_member_added" | "org_member_removed" | "org_role_assigned" | "org_role_unassigned" | "org_invitation_created" | "org_invitation_revoked" | "org_invitation_accepted" | "org_domain_created" | "org_domain_verified" | "org_domain_verification_failed" | "org_domain_unverified" | "org_domain_updated" | "org_domain_deleted" | "saml_login_succeeded" | "saml_login_failed" | "users_imported" | "user_exported" | "password_profile_created" | "password_profile_deleted" | "user_recovery_sent" | "verification_email_sent" | "org_invitation_declined";
+        AuditAction: "login_succeeded" | "login_failed" | "second_factor_failed" | "passkey_registered" | "passkey_removed" | "passkey_renamed" | "passkey_clone_suspected" | "totp_enrolled" | "totp_removed" | "recovery_code_used" | "recovery_codes_regenerated" | "password_changed" | "user_registered" | "email_verified" | "consent_granted" | "consent_revoked" | "session_revoked" | "sessions_revoked_all" | "token_revoked" | "refresh_reuse_detected" | "code_reuse_detected" | "key_generated" | "key_activated" | "key_retired" | "key_rotation_requested" | "rate_limit_lockout" | "captcha_failed" | "user_created" | "user_updated" | "user_deleted" | "client_created" | "client_updated" | "client_deleted" | "client_secret_rotated" | "tenant_created" | "tenant_updated" | "tenant_deleted" | "email_template_updated" | "email_template_reset" | "smtp_settings_updated" | "smtp_test_sent" | "admin_setup_completed" | "identity_linked" | "identity_unlinked" | "upstream_login_failed" | "connection_created" | "connection_updated" | "connection_deleted" | "connection_secret_rotated" | "branding_updated" | "logout" | "backchannel_logout_failed" | "email_change_requested" | "email_changed" | "profile_updated" | "step_up_completed" | "email_code_sent" | "role_created" | "role_updated" | "role_deleted" | "role_assigned" | "role_unassigned" | "attribute_defined" | "attribute_deleted" | "user_attributes_updated" | "webhook_endpoint_created" | "webhook_endpoint_updated" | "webhook_endpoint_deleted" | "webhook_secret_rotated" | "webhook_endpoint_disabled" | "webhook_delivery_failed" | "webhook_test_sent" | "webhook_redelivered" | "client_registered" | "client_registration_updated" | "client_registration_deleted" | "cimd_client_refreshed" | "initial_access_token_created" | "initial_access_token_revoked" | "initial_access_token_updated" | "tenant_config_applied" | "admin_recovery_issued" | "organization_created" | "organization_updated" | "organization_deleted" | "org_member_added" | "org_member_removed" | "org_role_assigned" | "org_role_unassigned" | "org_invitation_created" | "org_invitation_revoked" | "org_invitation_accepted" | "org_domain_created" | "org_domain_verified" | "org_domain_verification_failed" | "org_domain_unverified" | "org_domain_updated" | "org_domain_deleted" | "saml_login_succeeded" | "saml_login_failed" | "users_imported" | "user_exported" | "password_profile_created" | "password_profile_deleted" | "password_profile_renamed" | "user_recovery_sent" | "verification_email_sent" | "org_invitation_declined";
         /** @description Who performed an audited action. */
         AuditActorView: {
             id?: string | null;
@@ -2502,6 +2507,14 @@ export interface components {
         InitialAccessTokenList: {
             items: components["schemas"]["InitialAccessTokenDto"][];
         };
+        /**
+         * @description Body of `PATCH /tenants/{slug}/initial-access-tokens/{id}`. Only the description is editable;
+         *     the lifetime and use count are changed by revoking and issuing a new token.
+         */
+        InitialAccessTokenPatch: {
+            /** @description At most 200 characters, no control characters (may be empty). */
+            description: string;
+        };
         /** @description Invitations, newest first. */
         InvitationList: {
             items: components["schemas"]["InvitationView"][];
@@ -3008,6 +3021,11 @@ export interface components {
          * @enum {string}
          */
         RegistrationMode: "open" | "invite_only" | "disabled";
+        /** @description Body of `PATCH …/password-hash-profiles/{id}`: the new name. Nothing else is editable. */
+        RenameHashProfile: {
+            /** @description Unique name in the tenant (1-64 characters). */
+            name: string;
+        };
         /** @description Result of revoking all sessions of a user. */
         RevokedSessions: {
             /**
@@ -6570,6 +6588,71 @@ export interface operations {
             };
         };
     };
+    updateInitialAccessToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant slug */
+                slug: string;
+                /** @description Token id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InitialAccessTokenPatch"];
+            };
+        };
+        responses: {
+            /** @description The updated token (never its value) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InitialAccessTokenDto"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Insufficient scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown tenant or token */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid description, or a field other than `description` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listKeys: {
         parameters: {
             query?: never;
@@ -9298,6 +9381,80 @@ export interface operations {
             };
             /** @description Imported password hashes still reference the profile */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    renamePasswordHashProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant slug */
+                slug: string;
+                /** @description Profile id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameHashProfile"];
+            };
+        };
+        responses: {
+            /** @description The renamed profile (without the signer key) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HashProfileView"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Insufficient scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown tenant or profile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another profile has this name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid name, or a field other than `name` (the hash parameters are immutable) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

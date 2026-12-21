@@ -4595,6 +4595,108 @@
             ]
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "registration"
+        ],
+        "summary": "Change the description of an initial access token (in any state). `expires_at` and\n`uses_remaining` are not editable: revoke the token and issue a new one instead.",
+        "operationId": "updateInitialAccessToken",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Tenant slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Token id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitialAccessTokenPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated token (never its value)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitialAccessTokenDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown tenant or token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid description, or a field other than `description`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "admin:clients:write"
+            ]
+          },
+          {
+            "oauth2": [
+              "admin:write"
+            ]
+          }
+        ]
       }
     },
     "/api/admin/v1/tenants/{slug}/keys": {
@@ -9079,6 +9181,118 @@
             ]
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Rename a hash profile. Only the name changes; the hash parameters are immutable.",
+        "operationId": "renamePasswordHashProfile",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Tenant slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Profile id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameHashProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The renamed profile (without the signer key)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HashProfileView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown tenant or profile",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another profile has this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid name, or a field other than `name` (the hash parameters are immutable)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "admin:settings:write"
+            ]
+          },
+          {
+            "oauth2": [
+              "admin:write"
+            ]
+          }
+        ]
       }
     },
     "/api/admin/v1/tenants/{slug}/roles": {
@@ -13229,6 +13443,7 @@
           "cimd_client_refreshed",
           "initial_access_token_created",
           "initial_access_token_revoked",
+          "initial_access_token_updated",
           "tenant_config_applied",
           "admin_recovery_issued",
           "organization_created",
@@ -13253,6 +13468,7 @@
           "user_exported",
           "password_profile_created",
           "password_profile_deleted",
+          "password_profile_renamed",
           "user_recovery_sent",
           "verification_email_sent",
           "org_invitation_declined"
@@ -15399,6 +15615,20 @@
           }
         }
       },
+      "InitialAccessTokenPatch": {
+        "type": "object",
+        "description": "Body of `PATCH /tenants/{slug}/initial-access-tokens/{id}`. Only the description is editable;\nthe lifetime and use count are changed by revoking and issuing a new token.",
+        "required": [
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "At most 200 characters, no control characters (may be empty)."
+          }
+        },
+        "additionalProperties": false
+      },
       "InvitationList": {
         "type": "object",
         "description": "Invitations, newest first.",
@@ -16526,6 +16756,20 @@
           "invite_only",
           "disabled"
         ]
+      },
+      "RenameHashProfile": {
+        "type": "object",
+        "description": "Body of `PATCH …/password-hash-profiles/{id}`: the new name. Nothing else is editable.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Unique name in the tenant (1-64 characters)."
+          }
+        },
+        "additionalProperties": false
       },
       "RevokedSessions": {
         "type": "object",

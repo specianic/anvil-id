@@ -316,6 +316,7 @@ macro_rules! storage_contract_tests {
             audit_append_without_webhook_enqueues_nothing,
             // dynamic client registration and CIMD clients
             iat_create_list_revoke,
+            iat_update_description_only,
             iat_consume_decrements_and_stops_at_zero,
             iat_expired_or_revoked_not_consumed,
             iat_single_use_concurrent_single_winner,
@@ -400,6 +401,7 @@ macro_rules! storage_contract_tests {
             password_profile_name_unique_per_tenant,
             password_profile_tenant_isolation,
             password_profile_count_references,
+            password_profile_rename_only_the_name,
             // users: password compare-and-swap, export reads
             password_replace_if_swaps_only_matching,
             password_replace_if_wrong_expected_is_noop,

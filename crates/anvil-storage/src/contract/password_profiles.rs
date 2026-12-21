@@ -220,3 +220,65 @@ pub async fn password_profile_count_references(s: &TestStorage) {
         0
     );
 }
+
+pub async fn password_profile_rename_only_the_name(s: &TestStorage) {
+    let tenant = seed_tenant(s).await;
+    let other = seed_tenant(s).await;
+    let repo = s.storage.password_profiles();
+    let p = new_profile();
+    let q = new_profile();
+    create(s, tenant, &p).await;
+    create(s, tenant, &q).await;
+
+    let renamed = repo
+        .rename(tenant, p.id, "renamed")
+        .await
+        .expect("rename")
+        .expect("the profile exists");
+    let mut expected = expected_profile(tenant, &p);
+    expected.name = "renamed".into();
+    assert_eq!(renamed, expected, "only the name changes");
+    assert_eq!(
+        repo.get(tenant, p.id).await.expect("get"),
+        Some(expected.clone())
+    );
+
+    // A name another profile of the tenant has: Conflict, nothing changes.
+    match repo.rename(tenant, p.id, &q.name).await {
+        Err(StorageError::Conflict(_)) => {}
+        other => panic!("a duplicate name must be Conflict, got {other:?}"),
+    }
+    assert_eq!(
+        repo.get(tenant, p.id).await.expect("get"),
+        Some(expected.clone())
+    );
+    assert_eq!(
+        repo.get(tenant, q.id).await.expect("get"),
+        Some(expected_profile(tenant, &q))
+    );
+
+    // Unknown id, or another tenant's profile: None, nothing changes.
+    assert_eq!(
+        repo.rename(tenant, Uuid::now_v7(), "x")
+            .await
+            .expect("rename"),
+        None
+    );
+    assert_eq!(
+        repo.rename(other, p.id, "stolen").await.expect("rename"),
+        None,
+        "another tenant cannot rename the profile"
+    );
+    assert_eq!(repo.get(tenant, p.id).await.expect("get"), Some(expected));
+
+    // The same name in another tenant is fine.
+    let r = new_profile();
+    create(s, other, &r).await;
+    assert_eq!(
+        repo.rename(other, r.id, "renamed")
+            .await
+            .expect("rename")
+            .map(|p| p.name),
+        Some("renamed".to_owned())
+    );
+}

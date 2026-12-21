@@ -448,6 +448,112 @@ async fn initial_access_tokens_issue_list_and_revoke() {
 }
 
 #[tokio::test]
+async fn initial_access_token_description_is_editable_and_nothing_else() {
+    let app = dcr_support::app().await;
+    let token = admin_token(&app, "admin:clients:write").await;
+    let read_only = admin_token(&app, "admin:clients:read").await;
+    let iats = format!("{API}/tenants/default/initial-access-tokens");
+    let resp = call(
+        &app,
+        Method::POST,
+        &iats,
+        Some(&token),
+        Some(json!({"description": "partnr", "expires_in": 3600, "uses": 2})),
+    )
+    .await;
+    assert_eq!(resp.status, 201, "{}", resp.text());
+    let issued = body_json(&resp)["token"].clone();
+    let id = issued["id"].as_str().unwrap().to_owned();
+    let one = format!("{iats}/{id}");
+
+    // Refused: read-only scope, bad descriptions, the limits, unknown and malformed ids.
+    let resp = call(
+        &app,
+        Method::PATCH,
+        &one,
+        Some(&read_only),
+        Some(json!({"description": "x"})),
+    )
+    .await;
+    assert_problem(&resp, 403);
+    for (body, field) in [
+        (json!({"description": "x".repeat(201)}), "description"),
+        (json!({"description": "a\u{7}b"}), "description"),
+        (json!({"description": "x", "uses": 100}), "body"),
+        (json!({"description": "x", "expires_in": 600}), "body"),
+        (json!({"uses": 100}), "body"),
+    ] {
+        let resp = call(&app, Method::PATCH, &one, Some(&token), Some(body.clone())).await;
+        assert_field_error(&resp, field);
+    }
+    for bad in ["0192f0c2-7d6a-7b1e-9a40-5f2d1c3b4a99", "nope"] {
+        let resp = call(
+            &app,
+            Method::PATCH,
+            &format!("{iats}/{bad}"),
+            Some(&token),
+            Some(json!({"description": "x"})),
+        )
+        .await;
+        assert_problem(&resp, 404);
+    }
+    let resp = call(&app, Method::GET, &iats, Some(&token), None).await;
+    assert_eq!(
+        body_json(&resp)["items"][0],
+        issued,
+        "refused edits change nothing"
+    );
+
+    // The description changes; expiry and uses stay.
+    let resp = call(
+        &app,
+        Method::PATCH,
+        &one,
+        Some(&token),
+        Some(json!({"description": "  partner onboarding "})),
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let updated = body_json(&resp);
+    assert_eq!(updated["description"], "partner onboarding");
+    assert_eq!(updated["expires_at"], issued["expires_at"]);
+    assert_eq!(updated["uses_remaining"], 2);
+    assert!(updated.get("value").is_none());
+
+    // A revoked token can still be relabelled (it stays in the list).
+    let resp = call(&app, Method::DELETE, &one, Some(&token), None).await;
+    assert_eq!(resp.status, 204);
+    let resp = call(
+        &app,
+        Method::PATCH,
+        &one,
+        Some(&token),
+        Some(json!({"description": "old partner"})),
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(body_json(&resp)["usable"], false);
+
+    let tenant = dcr_support::tenant(&app, None).await;
+    let log = app
+        .storage()
+        .audit()
+        .query(
+            tenant.id,
+            &AuditQuery {
+                action: Some(AuditAction::InitialAccessTokenUpdated),
+                limit: 50,
+                ..AuditQuery::default()
+            },
+        )
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(log.len(), 2);
+    assert!(log.iter().all(|e| e.target.as_deref() == Some(id.as_str())));
+}
+
+#[tokio::test]
 async fn cimd_clients_are_listed_deleted_and_blocked_by_the_allow_list() {
     let app = TestApp::dev().await;
     let token = admin_token(&app, "admin:clients:write admin:tenants:write").await;

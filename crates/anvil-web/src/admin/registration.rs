@@ -2,6 +2,9 @@
 //!
 //! - `GET|POST …/tenants/{slug}/initial-access-tokens`: list (values never shown) and issue (the
 //!   value is returned **once**);
+//! - `PATCH …/initial-access-tokens/{id}`: change the description, the only editable field. The
+//!   lifetime and the remaining uses are fixed at issuance on purpose: to change them, revoke the
+//!   token and issue a new one;
 //! - `DELETE …/initial-access-tokens/{id}`: revoke.
 //!
 //! The registration and Client ID Metadata Document policies themselves are tenant settings
@@ -9,11 +12,11 @@
 //! tenant. Dynamic and CIMD clients appear in the client list with their `registration_source`
 //! and are deleted like any client.
 //!
-//! Scopes: `admin:clients:write` issues and revokes, `admin:clients:read` lists (or `admin:write`
+//! Scopes: `admin:clients:write` issues, edits and revokes, `admin:clients:read` lists (or `admin:write`
 //! / `admin:read`). Tokens are stored hashed, always expire (default 24 hours, 1 minute to 365
-//! days), may be limited to 1-100000 uses, and are never issued for the system tenant. Issuing
-//! and revoking are audited by `RegistrationService` (`initial_access_token_created`,
-//! `initial_access_token_revoked`, target = the token id).
+//! days), may be limited to 1-100000 uses, and are never issued for the system tenant. Issuing,
+//! editing and revoking are audited by `RegistrationService` (`initial_access_token_created`,
+//! `initial_access_token_updated`, `initial_access_token_revoked`, target = the token id).
 
 use anvil_core::error::CoreError;
 use anvil_core::model::{InitialAccessToken, InitialAccessTokenId, Tenant};
@@ -42,7 +45,10 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
             list_initial_access_tokens,
             create_initial_access_token
         ))
-        .routes(routes!(revoke_initial_access_token))
+        .routes(routes!(
+            update_initial_access_token,
+            revoke_initial_access_token
+        ))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -121,6 +127,15 @@ pub struct NewInitialAccessToken {
     /// Number of registrations it authorizes, 1 to 100000; `null` = unlimited until expiry.
     #[serde(default)]
     pub uses: Option<u32>,
+}
+
+/// Body of `PATCH /tenants/{slug}/initial-access-tokens/{id}`. Only the description is editable;
+/// the lifetime and use count are changed by revoking and issuing a new token.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InitialAccessTokenPatch {
+    /// At most 200 characters, no control characters (may be empty).
+    pub description: String,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -242,6 +257,56 @@ pub(crate) async fn create_initial_access_token(
             value: issued.value.expose_secret().to_owned(),
             token: InitialAccessTokenDto::new(issued.token, now),
         },
+    ))
+}
+
+/// Change the description of an initial access token (in any state). `expires_at` and
+/// `uses_remaining` are not editable: revoke the token and issue a new one instead.
+#[utoipa::path(
+    patch,
+    path = "/api/admin/v1/tenants/{slug}/initial-access-tokens/{id}",
+    tag = "registration",
+    operation_id = "updateInitialAccessToken",
+    params(
+        ("slug" = String, Path, description = "Tenant slug"),
+        ("id" = uuid::Uuid, Path, description = "Token id"),
+    ),
+    request_body = InitialAccessTokenPatch,
+    responses(
+        (status = 200, description = "The updated token (never its value)", body = InitialAccessTokenDto),
+        (status = 401, description = "Missing or invalid access token", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Insufficient scope", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "Unknown tenant or token", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Invalid description, or a field other than `description`", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(
+        ("oauth2" = ["admin:clients:write"]),
+        ("oauth2" = ["admin:write"]),
+    )
+)]
+pub(crate) async fn update_initial_access_token(
+    auth: AdminAuth,
+    State(state): State<AppState>,
+    AuditContext(ctx): AuditContext,
+    Path((slug, id)): Path<(String, String)>,
+    AdminJson(body): AdminJson<InitialAccessTokenPatch>,
+) -> AdminResult<Response> {
+    let tenant = authorize(&state, &auth, &slug, Access::Write).await?;
+    let id = Uuid::parse_str(&id).map_err(|_| CoreError::NotFound)?;
+    let token = state
+        .registration_service()
+        .update_iat_description(
+            tenant.id,
+            InitialAccessTokenId(id),
+            &body.description,
+            auth.actor(),
+            &ctx,
+        )
+        .await?;
+    let now = state.clock().now();
+    Ok(json(
+        StatusCode::OK,
+        &InitialAccessTokenDto::new(token, now),
     ))
 }
 

@@ -6,11 +6,15 @@
 //!   from the project's hash parameters (`signer_key` and `salt_separator` as standard base64,
 //!   as Firebase shows them). The signer key is write-only: it is sealed with the KEK by
 //!   [`HashProfileService`] and never appears in any response, log or OpenAPI response schema.
+//! - `PATCH …/password-hash-profiles/{id}` (`admin:settings:write`): renames the profile, also
+//!   while imported hashes reference it (they name the id). Only `name` can change; the scrypt
+//!   parameters and the signer key are immutable, and any other field is refused.
 //! - `DELETE …/password-hash-profiles/{id}` (`admin:settings:write`): 409 while imported
 //!   password hashes still reference the profile.
 //!
-//! Imported Firebase records name the profile by its `id` (docs/IMPORT-EXPORT.md). Creation and
-//! deletion are audited by the service (`password_profile_created`, `password_profile_deleted`).
+//! Imported Firebase records name the profile by its `id` (docs/IMPORT-EXPORT.md). Creation,
+//! renaming and deletion are audited by the service (`password_profile_created`,
+//! `password_profile_renamed`, `password_profile_deleted`).
 
 use std::fmt;
 
@@ -50,7 +54,7 @@ impl AppState {
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_hash_profiles, create_hash_profile))
-        .routes(routes!(delete_hash_profile))
+        .routes(routes!(rename_hash_profile, delete_hash_profile))
 }
 
 /// A new hash profile. `Debug` never prints the signer key.
@@ -90,6 +94,14 @@ impl Drop for CreateHashProfile {
     fn drop(&mut self) {
         self.signer_key.zeroize();
     }
+}
+
+/// Body of `PATCH …/password-hash-profiles/{id}`: the new name. Nothing else is editable.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenameHashProfile {
+    /// Unique name in the tenant (1-64 characters).
+    pub name: String,
 }
 
 /// A hash profile: public parameters only (the signer key is never returned).
@@ -241,6 +253,46 @@ pub(crate) async fn create_hash_profile(
         tenant.slug, profile.id
     );
     Ok(created(&location, &HashProfileView::from(profile)))
+}
+
+/// Rename a hash profile. Only the name changes; the hash parameters are immutable.
+#[utoipa::path(
+    patch,
+    path = "/api/admin/v1/tenants/{slug}/password-hash-profiles/{id}",
+    tag = "users",
+    operation_id = "renamePasswordHashProfile",
+    params(
+        ("slug" = String, Path, description = "Tenant slug"),
+        ("id" = uuid::Uuid, Path, description = "Profile id"),
+    ),
+    request_body = RenameHashProfile,
+    responses(
+        (status = 200, description = "The renamed profile (without the signer key)", body = HashProfileView),
+        (status = 401, description = "Missing or invalid access token", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Insufficient scope", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "Unknown tenant or profile", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Another profile has this name", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "Invalid name, or a field other than `name` (the hash parameters are immutable)", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(
+        ("oauth2" = ["admin:settings:write"]),
+        ("oauth2" = ["admin:write"]),
+    )
+)]
+pub(crate) async fn rename_hash_profile(
+    auth: AdminAuth,
+    State(state): State<AppState>,
+    AuditContext(ctx): AuditContext,
+    Path((slug, id)): Path<(String, String)>,
+    AdminJson(body): AdminJson<RenameHashProfile>,
+) -> AdminResult<Response> {
+    let tenant = authorize(&state, &auth, &slug, Access::Write).await?;
+    let id = profile_id(&id)?;
+    let profile = state
+        .admin_hash_profiles()
+        .rename(tenant.id, id, &body.name, auth.actor(), &ctx)
+        .await?;
+    Ok(json(StatusCode::OK, &HashProfileView::from(profile)))
 }
 
 /// Delete a hash profile (409 while imported password hashes reference it).

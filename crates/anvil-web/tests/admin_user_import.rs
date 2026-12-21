@@ -181,6 +181,123 @@ async fn import_over_http_then_login_with_old_passwords() {
     assert!(text.contains("legacy-app"), "{text}");
 }
 
+/// Creates a Firebase profile named `name` through the API; its id.
+async fn create_profile(app: &TestApp, token: &str, name: &str) -> String {
+    let resp = call(
+        app,
+        Method::POST,
+        &format!("{API}/tenants/default/password-hash-profiles"),
+        Some(token),
+        Some(json!({"name": name, "kind": "firebase_scrypt",
+                    "signer_key": FB_SIGNER_KEY, "salt_separator": FB_SEPARATOR,
+                    "rounds": 8, "mem_cost": 14})),
+    )
+    .await;
+    assert_eq!(resp.status, StatusCode::CREATED, "{}", resp.text());
+    body_json(&resp)["id"].as_str().expect("id").to_owned()
+}
+
+#[tokio::test]
+async fn referenced_profile_can_be_renamed_but_not_reparameterised() {
+    let app = TestApp::new().await;
+    let settings = admin_token(&app, "admin:settings:write").await;
+    let read_only = admin_token(&app, "admin:settings:read").await;
+    let users = admin_token(&app, "admin:users:write").await;
+    let profiles = format!("{API}/tenants/default/password-hash-profiles");
+    let id = create_profile(&app, &settings, "firebse-prod").await;
+    create_profile(&app, &settings, "firebase-staging").await;
+    let one = format!("{profiles}/{id}");
+
+    // An import references the profile, so it can no longer be deleted.
+    let body = format!("{}\n", firebase_record("firebase@example.com", &id));
+    let resp = import(&app, &users, "", &body).await;
+    assert_eq!(counts(&body_json(&resp)), (1, 0, 0, 0));
+    let resp = call(&app, Method::DELETE, &one, Some(&settings), None).await;
+    assert_eq!(resp.status, StatusCode::CONFLICT, "{}", resp.text());
+
+    // Refused: read-only scope, a taken name, a bad name, any hash parameter, unknown ids.
+    let rename = |token: &str, body: Value| {
+        let (token, one, app) = (token.to_owned(), one.clone(), &app);
+        async move { call(app, Method::PATCH, &one, Some(&token), Some(body)).await }
+    };
+    let resp = rename(&read_only, json!({"name": "firebase-prod"})).await;
+    assert_eq!(resp.status, StatusCode::FORBIDDEN, "{}", resp.text());
+    let resp = rename(&settings, json!({"name": " firebase-staging "})).await;
+    assert_eq!(resp.status, StatusCode::CONFLICT, "{}", resp.text());
+    for body in [
+        json!({"name": ""}),
+        json!({"name": "x".repeat(65)}),
+        json!({"name": "a\u{7}b"}),
+        json!({"name": "firebase-prod", "rounds": 9}),
+        json!({"name": "firebase-prod", "signer_key": FB_SIGNER_KEY}),
+        json!({"mem_cost": 13}),
+    ] {
+        let resp = rename(&settings, body.clone()).await;
+        assert_eq!(
+            resp.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{body}: {}",
+            resp.text()
+        );
+    }
+    for bad in ["0192f0c2-7d6a-7b1e-9a40-5f2d1c3b4a99", "nope"] {
+        let resp = call(
+            &app,
+            Method::PATCH,
+            &format!("{profiles}/{bad}"),
+            Some(&settings),
+            Some(json!({"name": "firebase-prod"})),
+        )
+        .await;
+        assert_eq!(resp.status, StatusCode::NOT_FOUND, "{}", resp.text());
+    }
+    let resp = call(&app, Method::GET, &profiles, Some(&settings), None).await;
+    let names: Vec<Value> = body_json(&resp)["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].clone())
+        .collect();
+    assert_eq!(names, [json!("firebase-staging"), json!("firebse-prod")]);
+
+    // The rename succeeds; parameters and the reference stay, the user still signs in.
+    let resp = rename(&settings, json!({"name": "  firebase-prod "})).await;
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    let renamed = body_json(&resp);
+    assert_eq!(renamed["id"], id.as_str());
+    assert_eq!(renamed["name"], "firebase-prod");
+    assert_eq!(renamed["rounds"], 8);
+    assert_eq!(renamed["mem_cost"], 14);
+    assert_eq!(renamed["salt_separator"], FB_SEPARATOR);
+    assert!(renamed.get("signer_key").is_none());
+    assert!(ui_login(&app, "firebase@example.com", FB_PW).await);
+
+    let tenant = default_tenant(&app);
+    let page = app
+        .storage()
+        .audit()
+        .query(
+            tenant.id,
+            &AuditQuery {
+                from: None,
+                to: None,
+                actor_id: None,
+                action: Some(AuditAction::PasswordProfileRenamed),
+                outcome: None,
+                target: None,
+                before: None,
+                limit: 50,
+            },
+        )
+        .await
+        .expect("audit");
+    assert_eq!(page.items.len(), 1, "only the successful rename is audited");
+    let details = page.items[0].details.as_map();
+    assert_eq!(page.items[0].target.as_deref(), Some(id.as_str()));
+    assert_eq!(details["name"], "firebase-prod");
+    assert_eq!(details["previous_name"], "firebse-prod");
+}
+
 #[tokio::test]
 async fn import_reports_bad_lines_by_number_without_echoing_them() {
     let app = TestApp::new().await;

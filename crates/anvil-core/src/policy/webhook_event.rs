@@ -140,6 +140,7 @@ fn classify(action: AuditAction) -> Option<(WebhookEventType, Subject)> {
         | A::CimdClientRefreshed
         | A::InitialAccessTokenCreated
         | A::InitialAccessTokenRevoked
+        | A::InitialAccessTokenUpdated
         | A::TenantConfigApplied
         | A::AdminRecoveryIssued
         | A::OrganizationUpdated
@@ -160,6 +161,7 @@ fn classify(action: AuditAction) -> Option<(WebhookEventType, Subject)> {
         | A::UserExported
         | A::PasswordProfileCreated
         | A::PasswordProfileDeleted
+        | A::PasswordProfileRenamed
         // An administrator-triggered password reset email: audited, not a lifecycle event.
         | A::UserRecoverySent
         // A self-service verification resend and a declined invitation: audited only.
@@ -585,6 +587,8 @@ mod tests {
             AuditAction::UserExported,
             AuditAction::PasswordProfileCreated,
             AuditAction::PasswordProfileDeleted,
+            AuditAction::PasswordProfileRenamed,
+            AuditAction::InitialAccessTokenUpdated,
             AuditAction::UserRecoverySent,
             AuditAction::VerificationEmailSent,
             AuditAction::OrgInvitationDeclined,

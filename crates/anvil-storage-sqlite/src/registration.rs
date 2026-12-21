@@ -128,6 +128,31 @@ impl RegistrationRepo for SqliteRegistration {
         Ok(done.rows_affected() > 0)
     }
 
+    async fn update_iat_description(
+        &self,
+        tenant: TenantId,
+        id: InitialAccessTokenId,
+        description: &str,
+    ) -> Result<Option<InitialAccessToken>, StorageError> {
+        sqlx::query_as!(
+            IatRow,
+            r#"UPDATE initial_access_token SET description = ?3
+                WHERE tenant_id = ?1 AND id = ?2
+            RETURNING id AS "id!: uuid::Uuid", tenant_id AS "tenant_id!: uuid::Uuid",
+                      description AS "description!", token_hash AS "token_hash!",
+                      expires_at AS "expires_at?", uses_remaining AS "uses_remaining?",
+                      created_at AS "created_at!", revoked_at AS "revoked_at?""#,
+            tenant.0,
+            id.0,
+            description,
+        )
+        .fetch_optional(&self.writer)
+        .await
+        .map_err(map_err)?
+        .map(InitialAccessToken::try_from)
+        .transpose()
+    }
+
     async fn consume_iat(
         &self,
         tenant: TenantId,

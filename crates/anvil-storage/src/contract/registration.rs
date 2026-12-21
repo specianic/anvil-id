@@ -266,3 +266,55 @@ pub async fn count_clients_by_source(s: &TestStorage) {
         0
     );
 }
+
+pub async fn iat_update_description_only(s: &TestStorage) {
+    let tenant = seed_tenant(s).await;
+    let other = seed_tenant(s).await;
+    let repo = s.storage.registration();
+    let token = new_iat(Some(5), Some(Duration::days(1)));
+    repo.create_iat(tenant, &token).await.expect("create");
+
+    let updated = repo
+        .update_iat_description(tenant, token.id, "CI pipeline")
+        .await
+        .expect("update")
+        .expect("the token exists");
+    let mut expected = expected_iat(tenant, &token);
+    expected.description = "CI pipeline".into();
+    assert_eq!(updated, expected, "only the description changes");
+    assert_eq!(
+        repo.list_iats(tenant).await.expect("list"),
+        vec![expected.clone()]
+    );
+
+    // Unknown id, or another tenant's token: None, nothing changes.
+    assert_eq!(
+        repo.update_iat_description(tenant, InitialAccessTokenId::new_v7(), "x")
+            .await
+            .expect("update"),
+        None
+    );
+    assert_eq!(
+        repo.update_iat_description(other, token.id, "stolen")
+            .await
+            .expect("update"),
+        None,
+        "another tenant cannot edit the token"
+    );
+    assert_eq!(
+        repo.list_iats(tenant).await.expect("list"),
+        vec![expected.clone()]
+    );
+
+    // A revoked token can still be relabelled; it stays revoked.
+    let at = now_ms() + Duration::seconds(1);
+    assert!(repo.revoke_iat(tenant, token.id, at).await.expect("revoke"));
+    let relabelled = repo
+        .update_iat_description(tenant, token.id, "")
+        .await
+        .expect("update")
+        .expect("revoked tokens stay editable");
+    assert_eq!(relabelled.description, "");
+    assert_eq!(relabelled.revoked_at, Some(at));
+    assert_eq!(relabelled.uses_remaining, Some(5));
+}

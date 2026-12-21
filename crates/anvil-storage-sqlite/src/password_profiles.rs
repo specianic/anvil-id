@@ -140,6 +140,31 @@ impl PasswordProfileRepo for SqlitePasswordProfiles {
         .collect()
     }
 
+    async fn rename(
+        &self,
+        tenant: TenantId,
+        id: uuid::Uuid,
+        name: &str,
+    ) -> Result<Option<PasswordHashProfile>, StorageError> {
+        sqlx::query_as!(
+            ProfileRow,
+            r#"UPDATE password_hash_profile SET name = ?3
+                WHERE tenant_id = ?1 AND id = ?2
+            RETURNING id AS "id!: uuid::Uuid", tenant_id AS "tenant_id!: uuid::Uuid",
+                      name AS "name!", kind AS "kind!", salt_separator AS "salt_separator!",
+                      rounds AS "rounds!", mem_cost AS "mem_cost!",
+                      signer_key_enc AS "signer_key_enc!", created_at AS "created_at!""#,
+            tenant.0,
+            id,
+            name,
+        )
+        .fetch_optional(&self.writer)
+        .await
+        .map_err(map_err)?
+        .map(PasswordHashProfile::try_from)
+        .transpose()
+    }
+
     async fn delete(&self, tenant: TenantId, id: uuid::Uuid) -> Result<bool, StorageError> {
         let done = sqlx::query!(
             "DELETE FROM password_hash_profile WHERE tenant_id = ?1 AND id = ?2",

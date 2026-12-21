@@ -197,6 +197,8 @@ pub enum AuditAction {
     CimdClientRefreshed,
     InitialAccessTokenCreated,
     InitialAccessTokenRevoked,
+    /// The description of an initial access token was changed (its limits never change).
+    InitialAccessTokenUpdated,
     TenantConfigApplied,
     AdminRecoveryIssued,
     OrganizationCreated,
@@ -225,6 +227,8 @@ pub enum AuditAction {
     PasswordProfileCreated,
     /// A tenant password hash profile was deleted.
     PasswordProfileDeleted,
+    /// A tenant password hash profile was renamed (its parameters never change).
+    PasswordProfileRenamed,
     /// An administrator sent a user a password-reset email (07.1-06). Never carries the token.
     UserRecoverySent,
     /// A signed-in user asked for a new verification email from the account pages. Never
@@ -314,6 +318,7 @@ str_enum!(AuditAction {
     CimdClientRefreshed => "cimd_client_refreshed",
     InitialAccessTokenCreated => "initial_access_token_created",
     InitialAccessTokenRevoked => "initial_access_token_revoked",
+    InitialAccessTokenUpdated => "initial_access_token_updated",
     TenantConfigApplied => "tenant_config_applied",
     AdminRecoveryIssued => "admin_recovery_issued",
     OrganizationCreated => "organization_created",
@@ -338,6 +343,7 @@ str_enum!(AuditAction {
     UserExported => "user_exported",
     PasswordProfileCreated => "password_profile_created",
     PasswordProfileDeleted => "password_profile_deleted",
+    PasswordProfileRenamed => "password_profile_renamed",
     UserRecoverySent => "user_recovery_sent",
     VerificationEmailSent => "verification_email_sent",
     OrgInvitationDeclined => "org_invitation_declined",
@@ -600,7 +606,7 @@ mod tests {
         for v in AuditOutcome::ALL {
             assert_eq!(AuditOutcome::parse(v.as_str()), Some(*v));
         }
-        assert_eq!(AuditAction::ALL.len(), 105);
+        assert_eq!(AuditAction::ALL.len(), 108);
         for (action, name) in [
             (AuditAction::UsersImported, "users_imported"),
             (AuditAction::UserExported, "user_exported"),
@@ -612,7 +618,16 @@ mod tests {
                 AuditAction::PasswordProfileDeleted,
                 "password_profile_deleted",
             ),
+            (
+                AuditAction::PasswordProfileRenamed,
+                "password_profile_renamed",
+            ),
+            (
+                AuditAction::InitialAccessTokenUpdated,
+                "initial_access_token_updated",
+            ),
             (AuditAction::UserRecoverySent, "user_recovery_sent"),
+            (AuditAction::PasskeyRenamed, "passkey_renamed"),
             (
                 AuditAction::VerificationEmailSent,
                 "verification_email_sent",

@@ -78,6 +78,7 @@ export const AUDIT_ACTIONS: Record<AuditAction, { label: string; group: AuditGro
   cimd_client_refreshed: { label: "Client metadata document refreshed", group: "Clients" },
   initial_access_token_created: { label: "Initial access token created", group: "Clients" },
   initial_access_token_revoked: { label: "Initial access token revoked", group: "Clients" },
+  initial_access_token_updated: { label: "Initial access token description changed", group: "Clients" },
 
   // Connections
   connection_created: { label: "Connection created", group: "Connections" },
@@ -118,6 +119,7 @@ export const AUDIT_ACTIONS: Record<AuditAction, { label: string; group: AuditGro
   attribute_deleted: { label: "Attribute deleted", group: "Settings" },
   password_profile_created: { label: "Password hash profile created", group: "Settings" },
   password_profile_deleted: { label: "Password hash profile deleted", group: "Settings" },
+  password_profile_renamed: { label: "Password hash profile renamed", group: "Settings" },
 
   // Keys
   key_generated: { label: "Signing key generated", group: "Keys" },
@@ -189,7 +191,7 @@ export function auditTargetKind(action: AuditAction): AuditTargetKind | null {
   const { group } = AUDIT_ACTIONS[action];
   if (NON_USER_TARGETS.includes(action)) return null;
   if (group === "Users" || group === "Sign-in") return "user";
-  if (group === "Clients" && action !== "initial_access_token_created" && action !== "initial_access_token_revoked") return "client";
+  if (group === "Clients" && action !== "initial_access_token_created" && action !== "initial_access_token_revoked" && action !== "initial_access_token_updated") return "client";
   if (group === "Connections") return "connection";
   if (group === "Webhooks") return "webhook";
   if (ORG_USER_TARGETS.includes(action)) return "user";

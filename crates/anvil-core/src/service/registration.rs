@@ -263,6 +263,21 @@ pub struct IssuedIat {
     pub value: SecretString,
 }
 
+/// The trimmed description of an initial access token: at most [`MAX_IAT_DESCRIPTION_LEN`]
+/// characters, no control characters (empty is allowed).
+fn check_iat_description(raw: &str) -> Result<String, CoreError> {
+    let description = raw.trim();
+    if description.chars().count() > MAX_IAT_DESCRIPTION_LEN
+        || description.chars().any(char::is_control)
+    {
+        return Err(CoreError::Validation {
+            field: "description",
+            message: format!("at most {MAX_IAT_DESCRIPTION_LEN} characters, no control characters"),
+        });
+    }
+    Ok(description.to_owned())
+}
+
 fn invalid_iat() -> CoreError {
     CoreError::InvalidToken("the initial access token is invalid, expired or used up".to_owned())
 }
@@ -560,17 +575,7 @@ impl RegistrationService {
                 message: "the system tenant does not accept dynamic client registration".to_owned(),
             });
         }
-        let description = request.description.trim().to_owned();
-        if description.chars().count() > MAX_IAT_DESCRIPTION_LEN
-            || description.chars().any(char::is_control)
-        {
-            return Err(CoreError::Validation {
-                field: "description",
-                message: format!(
-                    "at most {MAX_IAT_DESCRIPTION_LEN} characters, no control characters"
-                ),
-            });
-        }
+        let description = check_iat_description(&request.description)?;
         let ttl = request.expires_in.unwrap_or(IAT_DEFAULT_TTL);
         if !(IAT_MIN_TTL..=IAT_MAX_TTL).contains(&ttl) {
             return Err(CoreError::Validation {
@@ -618,6 +623,40 @@ impl RegistrationService {
     /// Every initial access token of the tenant (hashes only, never values), in id order.
     pub async fn list_iats(&self, tenant: TenantId) -> Result<Vec<InitialAccessToken>, CoreError> {
         Ok(self.storage.registration().list_iats(tenant).await?)
+    }
+
+    /// Changes the description of an initial access token (in any state), with the rules of
+    /// [`Self::issue_iat`]. Only the description is editable: the lifetime (`expires_at`) and the
+    /// remaining uses are deliberately fixed at issuance, so an administrator who wants different
+    /// limits revokes the token and issues a new one. `NotFound` if unknown in the tenant.
+    /// Audited as `initial_access_token_updated` (target = token id).
+    pub async fn update_iat_description(
+        &self,
+        tenant: TenantId,
+        id: InitialAccessTokenId,
+        description: &str,
+        actor: AuditActor,
+        ctx: &RequestContext,
+    ) -> Result<InitialAccessToken, CoreError> {
+        let description = check_iat_description(description)?;
+        let token = self
+            .storage
+            .registration()
+            .update_iat_description(tenant, id, &description)
+            .await?
+            .ok_or(CoreError::NotFound)?;
+        self.audit()
+            .record(
+                tenant,
+                actor,
+                AuditAction::InitialAccessTokenUpdated,
+                Some(id.to_string()),
+                AuditOutcome::Success,
+                ctx,
+                AuditDetails::empty(),
+            )
+            .await?;
+        Ok(token)
     }
 
     /// Revokes an initial access token. `NotFound` if unknown or already revoked. Audited as
@@ -907,6 +946,21 @@ mod tests {
                 }
                 None => Ok(false),
             }
+        }
+        async fn update_iat_description(
+            &self,
+            tenant: TenantId,
+            id: InitialAccessTokenId,
+            description: &str,
+        ) -> Result<Option<InitialAccessToken>, StorageError> {
+            let mut iats = self.iats.lock().unwrap();
+            Ok(iats
+                .iter_mut()
+                .find(|t| t.tenant_id == tenant && t.id == id)
+                .map(|t| {
+                    t.description = description.to_owned();
+                    t.clone()
+                }))
         }
         async fn consume_iat(
             &self,
@@ -1859,6 +1913,72 @@ mod tests {
             assert!(matches!(r, Err(CoreError::Validation { .. })), "{req:?}");
         }
         assert_eq!(h.fake.iats.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn iat_description_edit_validates_and_keeps_the_limits() {
+        let h = Harness::new(DcrPolicy::Disabled);
+        let issued = h.iat(Some(3)).await;
+        let id = issued.token.id;
+        let edit = |id, d: &str| {
+            let d = d.to_owned();
+            let svc = &h.svc;
+            let tenant = h.tenant.id;
+            async move {
+                svc.update_iat_description(
+                    tenant,
+                    id,
+                    &d,
+                    AuditActor::admin("admin-1"),
+                    &RequestContext::system(),
+                )
+                .await
+            }
+        };
+
+        for bad in ["x".repeat(MAX_IAT_DESCRIPTION_LEN + 1), "a\nb".to_owned()] {
+            assert!(
+                matches!(
+                    edit(id, &bad).await,
+                    Err(CoreError::Validation {
+                        field: "description",
+                        ..
+                    })
+                ),
+                "{bad:?}"
+            );
+        }
+        assert!(matches!(
+            edit(InitialAccessTokenId::new_v7(), "x").await,
+            Err(CoreError::NotFound)
+        ));
+        assert!(matches!(
+            h.svc
+                .update_iat_description(
+                    TenantId::new_v7(),
+                    id,
+                    "x",
+                    AuditActor::admin("a"),
+                    &RequestContext::system()
+                )
+                .await,
+            Err(CoreError::NotFound)
+        ));
+        assert_eq!(
+            h.svc.list_iats(h.tenant.id).await.unwrap()[0].description,
+            "partner",
+            "refused edits change nothing"
+        );
+        assert_eq!(h.actions(), [AuditAction::InitialAccessTokenCreated]);
+
+        let updated = edit(id, "  CI pipeline  ").await.unwrap();
+        assert_eq!(updated.description, "CI pipeline");
+        assert_eq!(updated.expires_at, issued.token.expires_at);
+        assert_eq!(updated.uses_remaining, Some(3));
+        assert_eq!(updated.token_hash, issued.token.token_hash);
+        let event = h.fake.audit.lock().unwrap()[1].clone();
+        assert_eq!(event.action, AuditAction::InitialAccessTokenUpdated);
+        assert_eq!(event.target, Some(id.to_string()));
     }
 
     #[test]

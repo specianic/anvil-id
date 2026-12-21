@@ -22,6 +22,7 @@ import { labelFor, useTenant } from "@/lib/tenant";
 
 type HashProfileView = components["schemas"]["HashProfileView"];
 type CreateHashProfile = components["schemas"]["CreateHashProfile"];
+type RenameHashProfile = components["schemas"]["RenameHashProfile"];
 
 /** The only profile kind today. */
 const FIREBASE_SCRYPT = "firebase_scrypt";
@@ -173,9 +174,84 @@ function CreateProfileDialog({ open, onClose, onCreated }: { open: boolean; onCl
   );
 }
 
+/** Renames a profile. Only the name can change: the hash parameters are fixed, and imported hashes
+ * reference the id, so a rename is allowed while the profile is in use. */
+function RenameProfileDialog({
+  profile,
+  onClose,
+  onRenamed,
+}: {
+  profile: HashProfileView | null;
+  onClose: () => void;
+  onRenamed: (p: HashProfileView) => void;
+}) {
+  const tenant = useTenant();
+  const [name, setName] = useState("");
+  const [shownFor, setShownFor] = useState<string | null>(null);
+  // Prefill with the current name each time the dialog opens for a profile.
+  if (profile && shownFor !== profile.id) {
+    setShownFor(profile.id);
+    setName(profile.name);
+  }
+
+  const rename = useMutation({
+    mutationFn: async (vars: { id: string; body: RenameHashProfile }) =>
+      unwrap(
+        await api.PATCH("/api/admin/v1/tenants/{slug}/password-hash-profiles/{id}", {
+          params: { path: { slug: tenant, id: vars.id } },
+          body: vars.body,
+        }),
+      ),
+    onSuccess: (renamed) => onRenamed(renamed),
+  });
+
+  const close = () => {
+    setShownFor(null);
+    rename.reset();
+    onClose();
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (profile) rename.mutate({ id: profile.id, body: { name: name.trim() } });
+  };
+
+  const taken = rename.error instanceof ApiError && rename.error.status === 409;
+  const errors: FieldErrors = taken
+    ? { name: [{ message: "Another profile in this tenant has this name." }] }
+    : fieldErrors(rename.error);
+  const otherError =
+    rename.error && !taken && !(rename.error instanceof ApiError && rename.error.problem.errors.some((x) => x.field === "name"))
+      ? rename.error
+      : null;
+
+  return (
+    <Modal open={profile !== null} onClose={close} title="Rename profile">
+      <form onSubmit={submit} noValidate className="space-y-4" aria-label="Rename profile" data-testid="profile-rename-form">
+        <p className="text-muted-foreground text-sm">
+          Only the name changes. Imported users reference the profile by its id, so renaming is safe while the profile is in
+          use. The hash settings cannot be changed: create a new profile for different values.
+        </p>
+        {otherError ? <ProblemAlert error={otherError} /> : null}
+        <TextField
+          label="Name"
+          required
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          hint="Unique in this tenant, 1-64 characters."
+          errors={errors.name}
+          autoComplete="off"
+          data-testid="profile-rename-name"
+        />
+        <FormActions submitLabel="Save name" pending={rename.isPending} cancel={{ onClick: close }} testId="profile-rename-submit" />
+      </form>
+    </Modal>
+  );
+}
+
 const col = createColumnHelper<DataTableFeatures, HashProfileView>();
 
-function columnsFor(onDelete: (p: HashProfileView) => void) {
+function columnsFor(onRename: (p: HashProfileView) => void, onDelete: (p: HashProfileView) => void) {
   return col.columns([
     col.accessor("name", {
       header: "Name",
@@ -208,7 +284,16 @@ function columnsFor(onDelete: (p: HashProfileView) => void) {
       id: "actions",
       header: () => <span className="sr-only">Actions</span>,
       cell: (info) => (
-        <div className="text-right">
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Rename ${info.row.original.name}`}
+            onClick={() => onRename(info.row.original)}
+            data-testid="profile-rename"
+          >
+            Rename
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -228,6 +313,7 @@ function PasswordProfilesPage() {
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<HashProfileView | null>(null);
+  const [renaming, setRenaming] = useState<HashProfileView | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
   const query = useQuery({
@@ -261,11 +347,17 @@ function PasswordProfilesPage() {
   const resetRemove = remove.reset;
   const columns = useMemo(
     () =>
-      columnsFor((p) => {
-        setStatus(null);
-        resetRemove();
-        setDeleting(p);
-      }),
+      columnsFor(
+        (p) => {
+          setStatus(null);
+          setRenaming(p);
+        },
+        (p) => {
+          setStatus(null);
+          resetRemove();
+          setDeleting(p);
+        },
+      ),
     [resetRemove],
   );
   const openCreate = () => {
@@ -289,7 +381,7 @@ function PasswordProfilesPage() {
               user import
             </Link>
             . At each user's first sign-in the imported hash is replaced by an Argon2id hash; a profile can be deleted
-            once no imported hash uses it.
+            once no imported hash uses it, and renamed at any time.
           </>
         }
         actions={
@@ -330,6 +422,15 @@ function PasswordProfilesPage() {
         onCreated={async (profile) => {
           setCreating(false);
           setStatus(`Profile ${profile.name} created. Use its id ${profile.id} in imported Firebase records.`);
+          await queryClient.invalidateQueries({ queryKey: profilesQueryKey(tenant) });
+        }}
+      />
+      <RenameProfileDialog
+        profile={renaming}
+        onClose={() => setRenaming(null)}
+        onRenamed={async (profile) => {
+          setRenaming(null);
+          setStatus(`Profile renamed to ${profile.name}.`);
           await queryClient.invalidateQueries({ queryKey: profilesQueryKey(tenant) });
         }}
       />
