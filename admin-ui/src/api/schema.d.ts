@@ -2692,6 +2692,11 @@ export interface components {
          */
         NewTenantSettings: {
             /**
+             * @description Default `true`: users may delete their own account.
+             * @default true
+             */
+            allow_account_deletion: boolean;
+            /**
              * @description Default `true`.
              * @default true
              */
@@ -3309,6 +3314,8 @@ export interface components {
         };
         /** @description Per-tenant settings as returned by the API. The CAPTCHA secret is never returned. */
         TenantSettings: {
+            /** @description Signed-in users may delete their own account from the account pages. */
+            allow_account_deletion: boolean;
             /**
              * @description Link an upstream identity automatically when it asserts a trusted, verified email equal
              *     to an existing account's verified email.
@@ -3346,6 +3353,8 @@ export interface components {
          *     CAPTCHA; an object enables or replaces it.
          */
         TenantSettingsPatch: {
+            /** @description Whether users may delete their own account from the account pages. */
+            allow_account_deletion?: boolean | null;
             auto_link?: boolean | null;
             captcha?: components["schemas"]["CaptchaInput"] | null;
             cimd?: components["schemas"]["CimdSettingsPatch"] | null;

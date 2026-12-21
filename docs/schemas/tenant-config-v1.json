@@ -171,6 +171,10 @@
         "auto_link": { "type": "boolean" },
         "upstream_registration": { "type": ["boolean", "null"] },
         "default_locale": { "type": "string" },
+        "allow_account_deletion": {
+          "description": "Signed-in users may delete their own account from the account pages. Default true.",
+          "type": "boolean"
+        },
         "dcr": {
           "description": "Dynamic client registration policy; must be disabled for the system tenant. Scope and resource syntax (no admin scopes, RFC 8707 resources) is checked by the server.",
           "type": "object",

@@ -212,6 +212,8 @@ pub async fn tenant_update_settings_round_trip(s: &TestStorage) {
         },
         par: anvil_core::model::ParSettings::default(),
         headless: anvil_core::model::HeadlessSettings::default(),
+        // A non-default value: the switch must round-trip off.
+        allow_account_deletion: false,
     };
     let updated = repo
         .update(
