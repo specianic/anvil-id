@@ -11,8 +11,14 @@
 //! | `POST /ui/account/security/recovery-codes?flow=` | new recovery codes (old set invalidated); confirmation step first |
 //! | `POST /ui/account/security/credentials/{id}/delete?flow=` | removes a passkey or the TOTP; confirmation step first |
 //! | `POST /ui/account/security/credentials/{id}/rename?flow=` | renames a passkey (field `label`; no fresh sign-in needed) |
+//! | `POST /ui/account/security/delete?flow=` | deletes the account (tenant switch `allow_account_deletion`); confirmation step first |
 //!
-//! The two destructive POSTs answer without `confirm=yes` with the confirmation step
+//! Account deletion is offered only while the tenant's `allow_account_deletion` is on; when it is
+//! off the section is not shown and the POST answers 404. The confirmed POST deletes the user
+//! through the admin API's deletion ([`AccountService::delete_account`]), clears the session and
+//! flow cookies and answers with a plain confirmation page.
+//!
+//! The destructive POSTs answer without `confirm=yes` with the confirmation step
 //! ([`super::account_confirm`]) after checking the binding and the recent sign-in; nothing changes
 //! until the confirmed POST.
 //!
@@ -65,6 +71,9 @@ pub const ACCOUNT_CSP: &str = "default-src 'none'; script-src 'self'; connect-sr
 
 const PAGE: &str = "/ui/account/security";
 
+/// The account deletion action (tenant-relative).
+const DELETE_ACCOUNT: &str = "/ui/account/security/delete";
+
 impl AppState {
     /// The account service for the self-service pages.
     pub(crate) fn ui_account_service(&self) -> AccountService {
@@ -97,6 +106,7 @@ pub fn routes() -> Router<AppState> {
             "/ui/account/security/credentials/{id}/rename",
             post(rename_passkey),
         )
+        .route(DELETE_ACCOUNT, post(delete_account))
 }
 
 /// Every field the account security forms post.
@@ -495,6 +505,8 @@ async fn render_overview_with(
         passkey_options_url => flow_url(tenant, "/ui/account/security/passkey/options", flow),
         totp_url => flow_url(tenant, "/ui/account/security/totp", flow),
         recovery_codes_url => flow_url(tenant, "/ui/account/security/recovery-codes", flow),
+        account_deletion => tenant.tenant.settings.allow_account_deletion,
+        delete_account_url => flow_url(tenant, DELETE_ACCOUNT, flow),
         added_passkey => added_passkey,
         two_step_warning => two_step_warning(tenant, !overview.passkeys.is_empty() || overview.totp.is_some()),
     };
@@ -572,7 +584,10 @@ async fn refused(
         AccountError::Failure(f) => {
             // Removing the last way to sign in conflicts with the account's state (as on the
             // linked accounts page); every other refusal is a bad request.
-            let status = if matches!(f, AccountFailure::LastSignInMethod) {
+            let status = if matches!(
+                f,
+                AccountFailure::LastSignInMethod | AccountFailure::LastAdministrator
+            ) {
                 StatusCode::CONFLICT
             } else {
                 StatusCode::BAD_REQUEST
@@ -1193,6 +1208,81 @@ async fn rename_passkey(
         }
         Err(e) => refused(&state, &tenant, &sub, e).await,
     }
+}
+
+/// `POST /ui/account/security/delete?flow=`: the confirmation step, then the deletion. Refused
+/// with 404 while the tenant's `allow_account_deletion` is off (before the step).
+async fn delete_account(
+    State(state): State<AppState>,
+    tenant: ResolvedTenant,
+    locale: RequestLocale,
+    jar: CookieJar,
+    AuditContext(ctx): AuditContext,
+    Query(q): Query<UiQuery>,
+    form: Result<Form<SecurityForm>, FormRejection>,
+) -> Response {
+    let form = match form {
+        Ok(Form(form)) => form,
+        Err(e) => return rejected_form(&state, Some(&tenant), &locale.0, &e),
+    };
+    let sub = match submission(&state, &tenant, &locale, &jar, &q, form.csrf_token).await {
+        Ok(s) => s,
+        Err(resp) => return *resp,
+    };
+    let service = state.ui_account_service();
+    if !confirmed(form.confirm.as_deref()) {
+        if let Err(e) = service
+            .check_deletion(&tenant.tenant, &sub.session, &sub.binding())
+            .await
+        {
+            return refused(&state, &tenant, &sub, e).await;
+        }
+        return ask(
+            &state,
+            &tenant,
+            &sub,
+            Destructive::DeleteAccount,
+            sub.header.email.clone(),
+            flow_url(&tenant, DELETE_ACCOUNT, sub.flow_id),
+        )
+        .await;
+    }
+    if let Err(e) = service
+        .delete_account(
+            &tenant.tenant,
+            &sub.session,
+            &sub.binding(),
+            &state.admin_users(),
+            &ctx,
+        )
+        .await
+    {
+        return refused(&state, &tenant, &sub, e).await;
+    }
+    // Deleting the user revoked its sessions and enqueued their back-channel logouts.
+    state.wake_logout_worker();
+    let jar = CookieJar::new()
+        .add(state.cookies().clear_session(&tenant.tenant))
+        .add(state.cookies().clear_flow(&tenant.tenant));
+    account_deleted_page(&state, &tenant, &sub.locale, jar)
+}
+
+/// The plain page after a deletion: the account is gone and this browser is signed out.
+fn account_deleted_page(
+    state: &AppState,
+    tenant: &ResolvedTenant,
+    loc: &Locale,
+    jar: CookieJar,
+) -> Response {
+    let page = PageContext::for_tenant(state, tenant, loc, "account_delete.done_heading");
+    let heading = page.title.clone();
+    let ctx = minijinja::context! {
+        page => page.into_value(),
+        heading => heading,
+        body_key => "account_delete.done",
+        body => state.renderer().text(loc, "account_delete.done"),
+    };
+    render(state, tenant, loc, "message.html", ctx, StatusCode::OK, jar)
 }
 
 #[cfg(test)]

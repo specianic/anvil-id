@@ -55,6 +55,7 @@ use crate::ports::{
     RelyingParty, Storage, StorageError,
 };
 
+mod deletion;
 mod email_change;
 mod verification;
 pub use verification::VerificationResend;
@@ -114,6 +115,8 @@ pub enum AccountFailure {
     LinkNotFound,
     /// No email change is pending (nothing to send again).
     EmailChangeNotPending,
+    /// The account is the system tenant's last active administrator: it cannot be deleted.
+    LastAdministrator,
 }
 
 impl AccountFailure {
@@ -143,6 +146,7 @@ impl AccountFailure {
         Self::LastSignInMethod,
         Self::LinkNotFound,
         Self::EmailChangeNotPending,
+        Self::LastAdministrator,
     ];
 
     /// The stable message key.
@@ -172,6 +176,7 @@ impl AccountFailure {
             Self::LastSignInMethod => "account.last_sign_in_method",
             Self::LinkNotFound => "account.link_not_found",
             Self::EmailChangeNotPending => "account.email_change_not_pending",
+            Self::LastAdministrator => "account.last_administrator",
         }
     }
 }

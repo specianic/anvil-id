@@ -3,9 +3,10 @@
 //! back-channel logouts go out at once instead of at the next poll. Covered: RP-initiated
 //! `/logout`, the `/ui/logout` confirmation, a password sign-in (every sign-in goes through
 //! `signed_in_response`), the account sessions page (one session and all others), a password
-//! change that signs out the other sessions, recovery completion, and the admin session and user
-//! deletion routes. A read of the sessions page does not wake. End to end, a session switch in
-//! one browser delivers the old user's logout token with a 1 h poll.
+//! change that signs out the other sessions, recovery completion, the admin session and user
+//! deletion routes, and account deletion from the security page. A read of the sessions page does
+//! not wake. End to end, a session switch in one browser delivers the old user's logout token
+//! with a 1 h poll.
 
 mod admin_support;
 mod logout_support;
@@ -430,6 +431,27 @@ async fn admin_session_and_user_deletion_wake_the_worker() {
     .await;
     assert_eq!(resp.status, 204, "{}", resp.text());
     assert!(woke(&app).await, "admin user deletion wakes");
+}
+
+#[tokio::test]
+async fn account_deletion_wakes_the_worker() {
+    let app = signed_in(ALICE).await;
+    let alice = user_id(&app, ALICE).await;
+    other_session(&app, alice).await;
+    drain(&app).await;
+    // The first POST only asks for confirmation: nothing is revoked, no wake.
+    let resp = submit_named(&app, "/ui/account/security", "account-delete-form", &[]).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert!(!woke(&app).await, "the confirmation step does not wake");
+    let resp = submit_named(
+        &app,
+        "/ui/account/security",
+        "account-delete-form",
+        &[("confirm", "yes")],
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert!(woke(&app).await, "deleting the account wakes");
 }
 
 // ---------------------------------------------------------------------------------------------
