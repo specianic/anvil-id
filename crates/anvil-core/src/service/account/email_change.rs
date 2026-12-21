@@ -10,12 +10,15 @@
 //!   a new link, the earlier one withdrawn, audited `email_change_requested` again.
 //! - **Cancel** withdraws every pending email-change link of the user
 //!   ([`crate::ports::UserRepo::withdraw_self_service_tokens`]): the emailed link then fails like
-//!   a used one. It needs the binding but no recent sign-in (it only stops a change). It writes
-//!   no audit event (there is no audit action for it).
+//!   a used one. It needs the binding but no recent sign-in (it only stops a change). Audited
+//!   `email_change_cancelled` when a link was withdrawn.
 
 use super::{AccountError, AccountFailure, AccountService, SettingsBinding};
 use crate::error::CoreError;
-use crate::model::{BrowserSession, PendingEmailChange, RequestContext, SelfServiceKind, Tenant};
+use crate::model::{
+    AuditAction, AuditActor, AuditDetails, AuditOutcome, BrowserSession, PendingEmailChange,
+    RequestContext, SelfServiceKind, Tenant,
+};
 
 impl AccountService {
     /// The session user's pending email change, if any.
@@ -59,6 +62,7 @@ impl AccountService {
         tenant: &Tenant,
         session: &BrowserSession,
         binding: &SettingsBinding<'_>,
+        ctx: &RequestContext,
     ) -> Result<bool, AccountError> {
         self.open_with(tenant.id, session, binding, false).await?;
         let withdrawn = self
@@ -71,6 +75,19 @@ impl AccountService {
                 self.clock.now(),
             )
             .await?;
+        if withdrawn > 0 {
+            self.audit()
+                .record(
+                    tenant.id,
+                    AuditActor::user(session.user_id),
+                    AuditAction::EmailChangeCancelled,
+                    Some(session.user_id.to_string()),
+                    AuditOutcome::Success,
+                    ctx,
+                    AuditDetails::empty(),
+                )
+                .await?;
+        }
         Ok(withdrawn > 0)
     }
 }

@@ -210,6 +210,7 @@ wire_enum!(
         Logout,
         BackchannelLogoutFailed,
         EmailChangeRequested,
+        EmailChangeCancelled,
         EmailChanged,
         ProfileUpdated,
         StepUpCompleted,

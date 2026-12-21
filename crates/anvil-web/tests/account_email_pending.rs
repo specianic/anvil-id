@@ -336,3 +336,67 @@ async fn another_users_cancel_never_touches_this_users_link() {
     assert_message(&confirm(&app, &token).await, 200, "account.email_changed");
     assert_eq!(current_email(&app, id).await, NEW_EMAIL);
 }
+
+async fn cancelled_events(app: &TestApp) -> usize {
+    app.storage()
+        .audit()
+        .query(
+            default_tenant(app).id,
+            &AuditQuery {
+                limit: 200,
+                ..AuditQuery::default()
+            },
+        )
+        .await
+        .expect("audit")
+        .items
+        .into_iter()
+        .filter(|e| e.action == AuditAction::EmailChangeCancelled)
+        .count()
+}
+
+/// A cancel that withdrew a link is audited once; a cancel with nothing pending is not.
+#[tokio::test]
+async fn cancelling_a_pending_change_is_audited() {
+    let app = signed_in().await;
+    submit(&app, "email-change", &[("new_email", NEW_EMAIL)]).await;
+    take_emails(&app).await;
+    assert_eq!(cancelled_events(&app).await, 0);
+
+    let resp = submit(&app, "email-pending-cancel", &[]).await;
+    assert_message(&resp, 200, "account.email_change_cancelled");
+    assert_eq!(cancelled_events(&app).await, 1);
+
+    // Nothing pending any more: the next cancel writes nothing.
+    let html = page(&app).await;
+    let cancel = action_of(&app, &html, "email-change")
+        .replace("/ui/account/email?", "/ui/account/email/change/cancel?");
+    app.post_form_follow(&cancel, &[("csrf_token", &csrf_from(&html))])
+        .await;
+    assert_eq!(cancelled_events(&app).await, 1);
+}
+
+/// "Send the link again" counts against the limiter: after a few sends the page answers 429
+/// with `Retry-After` and sends nothing more.
+#[tokio::test]
+async fn repeated_email_change_resends_are_stopped_by_the_limiter() {
+    let app = signed_in().await;
+    submit(&app, "email-change", &[("new_email", NEW_EMAIL)]).await;
+    take_emails(&app).await;
+    let mut sent = 0;
+    let mut throttled = None;
+    for _ in 0..20 {
+        let resp = submit(&app, "email-pending-resend", &[]).await;
+        if resp.status == 429 {
+            throttled = Some(resp);
+            break;
+        }
+        assert_message(&resp, 200, "account.email_change_sent");
+        sent += 1;
+    }
+    let resp = throttled.expect("the limiter stops the resends");
+    assert!(sent >= 1, "a few resends are allowed first");
+    assert_message(&resp, 429, "account.verification_throttled");
+    assert!(resp.headers.get("retry-after").is_some());
+    assert_eq!(take_emails(&app).await.len(), sent);
+}

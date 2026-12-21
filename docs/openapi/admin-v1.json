@@ -13417,6 +13417,7 @@
           "logout",
           "backchannel_logout_failed",
           "email_change_requested",
+          "email_change_cancelled",
           "email_changed",
           "profile_updated",
           "step_up_completed",

@@ -171,6 +171,7 @@ pub enum AuditAction {
     Logout,
     BackchannelLogoutFailed,
     EmailChangeRequested,
+    EmailChangeCancelled,
     EmailChanged,
     ProfileUpdated,
     StepUpCompleted,
@@ -292,6 +293,7 @@ str_enum!(AuditAction {
     Logout => "logout",
     BackchannelLogoutFailed => "backchannel_logout_failed",
     EmailChangeRequested => "email_change_requested",
+    EmailChangeCancelled => "email_change_cancelled",
     EmailChanged => "email_changed",
     ProfileUpdated => "profile_updated",
     StepUpCompleted => "step_up_completed",
@@ -606,7 +608,7 @@ mod tests {
         for v in AuditOutcome::ALL {
             assert_eq!(AuditOutcome::parse(v.as_str()), Some(*v));
         }
-        assert_eq!(AuditAction::ALL.len(), 108);
+        assert_eq!(AuditAction::ALL.len(), 109);
         for (action, name) in [
             (AuditAction::UsersImported, "users_imported"),
             (AuditAction::UserExported, "user_exported"),

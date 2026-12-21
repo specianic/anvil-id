@@ -117,6 +117,7 @@ fn classify(action: AuditAction) -> Option<(WebhookEventType, Subject)> {
         | A::BrandingUpdated
         | A::BackchannelLogoutFailed
         | A::EmailChangeRequested
+        | A::EmailChangeCancelled
         | A::StepUpCompleted
         | A::EmailCodeSent
         | A::RoleCreated

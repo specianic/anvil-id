@@ -880,11 +880,27 @@ async fn email_submit(
     }
 }
 
-/// The limiter keys of verification resends by `user` from `ip`: the strict (user, IP) key
-/// locks progressively, the loose user key escalates to a delay (`ratelimit::guard_attempt`).
-/// Their namespace is their own: resends never count against a sign-in.
-fn resend_keys(tenant: TenantId, user: UserId, ip: std::net::IpAddr) -> (LimitKey, LimitKey) {
-    let ident = identifier_hash(&format!("verification-resend:{user}"));
+/// What an account resend sends: each has its own limiter namespace, so a verification resend
+/// never counts against an email-change resend (or a sign-in).
+#[derive(Clone, Copy)]
+enum ResendKind {
+    Verification,
+    EmailChange,
+}
+
+/// The limiter keys of `kind` resends by `user` from `ip`: the strict (user, IP) key locks
+/// progressively, the loose user key escalates to a delay (`ratelimit::guard_attempt`).
+fn resend_keys(
+    kind: ResendKind,
+    tenant: TenantId,
+    user: UserId,
+    ip: std::net::IpAddr,
+) -> (LimitKey, LimitKey) {
+    let ns = match kind {
+        ResendKind::Verification => "verification-resend",
+        ResendKind::EmailChange => "email-change-resend",
+    };
+    let ident = identifier_hash(&format!("{ns}:{user}"));
     (
         LimitKey::IdentIp { tenant, ident, ip },
         LimitKey::Identifier { tenant, ident },
@@ -927,23 +943,16 @@ async fn verify_submit(
         Ok(s) => s,
         Err(resp) => return *resp,
     };
-    let (strict, loose) = resend_keys(tenant.tenant.id, sub.session.user_id, ip);
-    if let Decision::Deny { retry_after } = guard_attempt(&state, &strict, &loose, false).await {
-        let mut resp = render_email(
-            &state,
-            &tenant,
-            &sub.locale,
-            sub.bound(),
-            &sub.session,
-            vec![PageMessage::error("account.verification_throttled")],
-            StatusCode::TOO_MANY_REQUESTS,
-        )
-        .await;
-        let secs = retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0);
-        resp.headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from(secs.max(1)));
+    let keys = resend_keys(
+        ResendKind::Verification,
+        tenant.tenant.id,
+        sub.session.user_id,
+        ip,
+    );
+    if let Some(resp) = throttled(&state, &tenant, &sub, &keys).await {
         return resp;
     }
+    let (strict, loose) = keys;
     let base = ui_base(&tenant);
     let rp = tenant_relying_party(&tenant);
     let cx = FlowContext {
@@ -994,6 +1003,33 @@ async fn verify_submit(
     .await
 }
 
+/// The email page with `account.verification_throttled` (429, `Retry-After`) when `keys` are
+/// locked; `None` when the send may go ahead.
+async fn throttled(
+    state: &AppState,
+    tenant: &ResolvedTenant,
+    sub: &Submission,
+    (strict, loose): &(LimitKey, LimitKey),
+) -> Option<Response> {
+    let Decision::Deny { retry_after } = guard_attempt(state, strict, loose, false).await else {
+        return None;
+    };
+    let mut resp = render_email(
+        state,
+        tenant,
+        &sub.locale,
+        sub.bound(),
+        &sub.session,
+        vec![PageMessage::error("account.verification_throttled")],
+        StatusCode::TOO_MANY_REQUESTS,
+    )
+    .await;
+    let secs = retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0);
+    resp.headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(secs.max(1)));
+    Some(resp)
+}
+
 /// A pending email change as the email page shows it.
 #[derive(Serialize)]
 struct PendingView {
@@ -1005,11 +1041,79 @@ struct PendingView {
 }
 
 /// `POST /ui/account/email/change/resend?flow=`: the pending change's link again (re-auth).
+/// Every send counts against the limiter like a verification resend (own namespace).
 #[expect(
     clippy::too_many_arguments,
     reason = "axum handler: one argument per extractor"
 )]
 async fn resend_submit(
+    State(state): State<AppState>,
+    tenant: ResolvedTenant,
+    locale: RequestLocale,
+    jar: CookieJar,
+    AuditContext(ctx): AuditContext,
+    ClientIp(ip): ClientIp,
+    Query(q): Query<UiQuery>,
+    RawQuery(raw): RawQuery,
+    form: Result<Form<AccountForm>, FormRejection>,
+) -> Response {
+    let form = match form {
+        Ok(Form(form)) => form,
+        Err(e) => return rejected_form(&state, Some(&tenant), &locale.0, &e),
+    };
+    let sub = match submission(
+        &state,
+        &tenant,
+        &locale,
+        &jar,
+        &q,
+        raw.as_deref(),
+        form.csrf_token.clone(),
+        AccountSection::Email,
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(resp) => return *resp,
+    };
+    let keys = resend_keys(
+        ResendKind::EmailChange,
+        tenant.tenant.id,
+        sub.session.user_id,
+        ip,
+    );
+    if let Some(resp) = throttled(&state, &tenant, &sub, &keys).await {
+        return resp;
+    }
+    let result = state
+        .ui_account_service()
+        .resend_email_change(
+            &tenant.tenant,
+            &sub.session,
+            &sub.binding(),
+            &tenant.ui_url(EMAIL_CONFIRM),
+            &ctx,
+        )
+        .await;
+    if result.is_ok() {
+        let (strict, loose) = keys;
+        record_attempt(&state, tenant.tenant.id, &ctx, &[strict, loose], false).await;
+    }
+    pending_answer(
+        &state,
+        &tenant,
+        &sub,
+        result.map(|()| "account.email_change_sent"),
+    )
+    .await
+}
+
+/// `POST /ui/account/email/change/cancel?flow=`: withdraws the pending change's link.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "axum handler: one argument per extractor"
+)]
+async fn cancel_submit(
     State(state): State<AppState>,
     tenant: ResolvedTenant,
     locale: RequestLocale,
@@ -1040,55 +1144,7 @@ async fn resend_submit(
     };
     let result = state
         .ui_account_service()
-        .resend_email_change(
-            &tenant.tenant,
-            &sub.session,
-            &sub.binding(),
-            &tenant.ui_url(EMAIL_CONFIRM),
-            &ctx,
-        )
-        .await;
-    pending_answer(
-        &state,
-        &tenant,
-        &sub,
-        result.map(|()| "account.email_change_sent"),
-    )
-    .await
-}
-
-/// `POST /ui/account/email/change/cancel?flow=`: withdraws the pending change's link.
-async fn cancel_submit(
-    State(state): State<AppState>,
-    tenant: ResolvedTenant,
-    locale: RequestLocale,
-    jar: CookieJar,
-    Query(q): Query<UiQuery>,
-    RawQuery(raw): RawQuery,
-    form: Result<Form<AccountForm>, FormRejection>,
-) -> Response {
-    let form = match form {
-        Ok(Form(form)) => form,
-        Err(e) => return rejected_form(&state, Some(&tenant), &locale.0, &e),
-    };
-    let sub = match submission(
-        &state,
-        &tenant,
-        &locale,
-        &jar,
-        &q,
-        raw.as_deref(),
-        form.csrf_token.clone(),
-        AccountSection::Email,
-    )
-    .await
-    {
-        Ok(s) => s,
-        Err(resp) => return *resp,
-    };
-    let result = state
-        .ui_account_service()
-        .cancel_email_change(&tenant.tenant, &sub.session, &sub.binding())
+        .cancel_email_change(&tenant.tenant, &sub.session, &sub.binding(), &ctx)
         .await;
     let message = result.map(|cancelled| {
         if cancelled {

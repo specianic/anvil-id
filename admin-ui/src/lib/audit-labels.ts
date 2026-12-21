@@ -60,6 +60,7 @@ export const AUDIT_ACTIONS: Record<AuditAction, { label: string; group: AuditGro
   email_verified: { label: "Email verified", group: "Users" },
   verification_email_sent: { label: "Verification email sent", group: "Users" },
   email_change_requested: { label: "Email change requested", group: "Users" },
+  email_change_cancelled: { label: "Email change cancelled", group: "Users" },
   email_changed: { label: "Email changed", group: "Users" },
   profile_updated: { label: "Profile updated", group: "Users" },
   identity_linked: { label: "Identity linked", group: "Users" },
