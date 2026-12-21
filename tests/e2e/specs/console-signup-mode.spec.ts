@@ -68,6 +68,7 @@ test('console: change the sign-up mode of an existing tenant', async ({ page, br
       'Sign-up',
       'Sign-in by email',
       'Second factor',
+      'Bot protection',
       'Social & enterprise login',
       'Language',
       'Roles in tokens',
