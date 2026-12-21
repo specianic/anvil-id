@@ -75,7 +75,7 @@
 //! A passkey-only user who lost their passkey signs in with a recovery code on its own
 //! (`crate::policy::recovery_codes`). [`FlowInput::RecoveryCodeStart`](super::engine::FlowInput)
 //! moves a primary step to [`LoginStep::RecoveryCode`] (form [`RECOVERY_CODE_FORM_ID`]: email and
-//! code); [`recovery_code_sign_in`] plans [`Effect::SignInWithRecoveryCode`] and a single-factor
+//! code); `recovery_code_sign_in` plans [`Effect::SignInWithRecoveryCode`] and a single-factor
 //! session ([`SessionAuth::RecoveryCode`], `amr = [otp]`). No second factor follows: the only one
 //! such a user has is the lost passkey, so the MFA policy is not applied here and the session
 //! stays single factor; a client that needs more is answered by the authorization endpoint as for

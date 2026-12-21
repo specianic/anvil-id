@@ -942,7 +942,7 @@ Changed templates: `login.html` and `login_identify.html` ("Lost your passkey?" 
 `account_security.html` (Delete account section, recovery codes for passkey-only users),
 `account_confirm.html`, `recovery_codes.html`, and the new `login_recovery_code.html`. Operators
 who override these must add the new controls, or their users will not see the features. See
-[themes/default/README.md](../themes/default/README.md) for the variables.
+[the theme README](https://github.com/specianic/anvil-id/blob/main/themes/default/README.md) for the variables.
 
 ## 1.3.0 to 1.4.0
 

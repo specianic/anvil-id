@@ -47,6 +47,7 @@ fn client(
         auth_method,
         secret_hash: None,
         jwks: None,
+        jwks_uri: None,
         redirect_uris: redirect_uris.iter().map(|s| (*s).to_owned()).collect(),
         grant_types: vec![GrantType::AuthorizationCode, GrantType::RefreshToken],
         scopes: vec!["openid".into(), "profile".into(), "email".into()],
