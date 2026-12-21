@@ -2,15 +2,20 @@
 // for private material or the JWK; the public keys are served by the tenant's /jwks. Rotating asks
 // first and explains the overlap: by default the new key is published before it signs, and a
 // retired key stays in the JWKS until the tokens it signed have expired.
+//
+// The "Signing algorithms" card enables ES256 and Ed25519 next to RS256 (`settings.signing_algs`,
+// the complete list; the API always keeps RS256 and creates a key for every newly enabled
+// algorithm). Turning off an algorithm an application still uses for its ID tokens is refused (409).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { useMemo, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyField } from "@/components/CopyField";
+import { FormActions } from "@/components/FormActions";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
@@ -19,11 +24,13 @@ import { CheckboxField, SelectField, StatusMessage } from "@/components/form";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
-import { labelFor, useDiscovery, useTenant, useTenantView } from "@/lib/tenant";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { labelFor, tenantQueryKey, useDiscovery, useTenant, useTenantView } from "@/lib/tenant";
 
 type KeyView = components["schemas"]["KeyView"];
 type KeyState = components["schemas"]["KeyState"];
 type SigningAlg = components["schemas"]["SigningAlg"];
+type TenantView = components["schemas"]["TenantView"];
 
 const SIGNING_ALGS: readonly SigningAlg[] = ["RS256", "ES256", "Ed25519"];
 
@@ -46,6 +53,101 @@ function StateBadge({ state }: { state: KeyState }) {
         {STATE_LABELS[state]}
       </StatusBadge>
     </span>
+  );
+}
+
+/** What each algorithm is, in plain words. RS256 cannot be turned off. */
+const ALG_INFO: Record<SigningAlg, { label: string; hint: string }> = {
+  RS256: {
+    label: "RS256 (RSA)",
+    hint: "Works with every OpenID Connect library. Always on: it is the default for every application.",
+  },
+  ES256: {
+    label: "ES256 (elliptic curve P-256)",
+    hint: "Smaller keys and signatures than RSA, supported by most current libraries.",
+  },
+  Ed25519: {
+    label: "Ed25519 (EdDSA)",
+    hint: "A modern, fast signature scheme. Check that your apps' libraries support it before an app uses it.",
+  },
+};
+
+/**
+ * The algorithms this tenant may sign ID tokens with. Saving sends the complete list; RS256 is
+ * always part of it. A newly enabled algorithm gets its own signing key right away.
+ */
+function SigningAlgorithms({ tenant }: { tenant: TenantView }) {
+  const queryClient = useQueryClient();
+  const saved = tenant.settings.signing_algs.filter(isSigningAlg);
+  const [chosen, setChosen] = useState<SigningAlg[]>(saved);
+  const [status, setStatus] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: async (algs: SigningAlg[]) =>
+      unwrap(
+        await api.PATCH("/api/admin/v1/tenants/{slug}", {
+          params: { path: { slug: tenant.slug } },
+          body: { settings: { signing_algs: algs } },
+        }),
+      ),
+    onMutate: () => setStatus(null),
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(tenantQueryKey(tenant.slug), updated);
+      setChosen(updated.settings.signing_algs.filter(isSigningAlg));
+      setStatus("Signing algorithms saved.");
+      await queryClient.invalidateQueries({ queryKey: ["keys", tenant.slug] });
+    },
+  });
+  // In SIGNING_ALGS order, RS256 first.
+  const next = SIGNING_ALGS.filter((a) => a === "RS256" || chosen.includes(a));
+  const changed = next.join() !== SIGNING_ALGS.filter((a) => a === "RS256" || saved.includes(a)).join();
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!changed) {
+      setStatus("Nothing changed.");
+      return;
+    }
+    save.mutate(next);
+  };
+
+  return (
+    <Card id="signing-algorithms" data-testid="signing-algorithms">
+      <CardHeader>
+        <CardTitle>
+          <h2>Signing algorithms</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form className="max-w-xl space-y-4" onSubmit={submit} noValidate aria-label="Signing algorithms">
+          <p className="text-muted-foreground text-sm">
+            The algorithms this tenant can sign ID tokens with. An application uses RS256 unless its “ID token
+            signing algorithm” is set to another enabled one. Turning an algorithm on creates its signing key; one
+            that an application still uses cannot be turned off.
+          </p>
+          {save.error ? <ProblemAlert error={save.error} /> : null}
+          {SIGNING_ALGS.map((a) => (
+            <CheckboxField
+              key={a}
+              label={ALG_INFO[a].label}
+              name={`alg-${a}`}
+              hint={ALG_INFO[a].hint}
+              checked={a === "RS256" || chosen.includes(a)}
+              disabled={a === "RS256"}
+              onChange={(e) =>
+                setChosen((c) => (e.target.checked ? [...c.filter((x) => x !== a), a] : c.filter((x) => x !== a)))
+              }
+              data-testid={`signing-alg-${a}`}
+            />
+          ))}
+          <FormActions
+            submitLabel="Save algorithms"
+            pending={save.isPending}
+            status={{ message: status }}
+            testId="save-signing-algs"
+          />
+        </form>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -157,6 +259,7 @@ function KeysPage() {
         pager={pager}
         nextCursor={null}
       />
+      {tenantView.data && <SigningAlgorithms key={tenantView.data.id} tenant={tenantView.data} />}
       <ConfirmDialog
         open={dialogOpen}
         title="Rotate signing key?"
@@ -170,7 +273,7 @@ function KeysPage() {
             </p>
             <SelectField
               label="Algorithm"
-              hint="Only the algorithms enabled for this tenant."
+              hint="Only the algorithms enabled for this tenant (Signing algorithms, below)."
               value={alg}
               onChange={(e) => {
                 if (isSigningAlg(e.target.value)) setAlg(e.target.value);
