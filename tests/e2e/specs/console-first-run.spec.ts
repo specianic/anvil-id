@@ -69,7 +69,12 @@ test('console first run: setup link, overview landing, checklist from real state
     await expect(item(page, 'sign-up')).toHaveAttribute('data-state', 'optional');
     await expect(item(page, 'sign-up-state')).toHaveText('Optional');
     await expect(item(page, 'sign-up')).not.toContainText('To do');
-    await expect(item(page, 'sign-up')).toContainText('Currently:');
+    // The current mode is named by its label, which carries its own colon ("Currently open: anyone
+    // can …", plan 23 N12): exactly one colon, never "Currently:" before the label.
+    await expect(item(page, 'sign-up')).toContainText(
+      /Currently (open: anyone can create an account|invite only: people join through an invitation|disabled: administrators create users)\./,
+    );
+    await expect(item(page, 'sign-up')).not.toContainText('Currently:');
     await expectNoA11yViolations(page);
   });
 

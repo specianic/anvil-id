@@ -40,7 +40,7 @@ in the console. Its form is:
 https://id.example.com/ui/login/upstream/{connection-slug}/callback
 ```
 
-Create each connection in the console (**Social & enterprise login → New connection**), copy the redirect URI from its page,
+Create each connection in the console (**Social & enterprise login → Create connection**), copy the redirect URI from its page,
 register it at the provider exactly (scheme, host, path, no trailing slash), then set the secret.
 
 ## 1. Google

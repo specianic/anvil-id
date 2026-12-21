@@ -51,6 +51,12 @@ The registration form's field order changed (headless clients select fields by n
   `.anvil-divider`, `.anvil-error-sentence` and `.anvil-method-*`.
 - **Console:** an attribute's schema `title` is its Label (new Label field); titled choice
   attributes open in the type picker instead of as Custom JSON Schema.
+- **Console not-found state:** a detail page for a missing user or administrator, application,
+  role, organization, webhook endpoint, attribute or connection shows "<Kind> not found" with a
+  way back to the list instead of a raw `404` alert.
+- **Theme:** `#account-nav-all` ("All settings", the last account navigation link on a phone) and
+  `linked-none-hint` (message `linked.none_hint`): Linked accounts explains an empty list when the
+  tenant offers nothing to connect.
 
 ### Changed
 
@@ -76,10 +82,12 @@ The registration form's field order changed (headless clients select fields by n
 - **Error pages:** the contract sentence (`#error-message`) is plain body text and no longer
   `role="alert"`; the sentence and `data-error-key` are unchanged. Signed in, an error page offers
   "Go to your account" next to Sign out.
-- **Account area on phones:** the navigation shows Overview and the current section's group as
-  wrapping items and never scrolls sideways; Overview sits above the navigation groups.
-  `#account-nav-linked` is no longer shown on `/ui/account/linked` when the tenant has no
-  connections.
+- **Account area on phones:** the navigation shows the current section's group with the group's
+  name above its sections, and "All settings" (`#account-nav-all`) leads to the overview's list of
+  every section; it never scrolls sideways. The overview shows no navigation on a phone, and its
+  section list comes before the cards. From 48rem the list is hidden, because the side navigation
+  shows the same sections. `#account-nav-linked` is no longer shown on `/ui/account/linked` when
+  the tenant has no connections.
 - **Account pages** no longer repeat their heading as a second heading (the ids `profile-heading`,
   `email-heading`, `email-confirm-heading`, `password-heading`, `sessions-heading` and
   `linked-heading` are removed). The security page shows each method once with one status and one
@@ -102,6 +110,30 @@ The registration form's field order changed (headless clients select fields by n
   "Created by" only for self-registered apps. Getting started counts only the required steps; the
   sign-up choice and sign-in connections are marked Optional. Webhook endpoint deletion moved into
   the Danger zone (type the name to confirm).
+- **Theme, security and sign-in pages:** the passkeys row puts its name field and button under the
+  description (`account_method_row.html` takes `block_action=true`, class
+  `anvil-method-action--block`). Buttons in an action row start from their label's width, so
+  "Manage your account" no longer wraps. The sign-in page draws a single rule above "or"
+  (`.anvil-passkey` has no border of its own). Empty passkey status lines
+  (`[data-webauthn-status]:empty`) take no space on any page. "Back to console" and "Back to
+  <app>" in the account header are secondary buttons. The console sign-in reads "to continue to
+  AnvilID console", matching the brand.
+- **Page not found states the problem once:** the heading, the status code ("Error 404", no longer
+  upper case) and the explanation. The contract sentence `#error-message` keeps its text and
+  `data-error-key` but is visually hidden (`anvil-visually-hidden`) when the heading already says
+  it. This applies to not_found and the generic error.
+- **Console create pages** are titled like their buttons: Create organization, role, attribute,
+  connection, endpoint, admin API client and tenant. The installation sidebar entry is "Create
+  tenant".
+- **Console tenant list:** no Discovery URL column; copy it from the row's copy icon or the
+  tenant's Overview. Tenant and audit phone cards are shorter; truncated table columns keep at
+  least 10rem, so a cut cell stays readable.
+- **Console user page:** Export and GDPR export are under "More actions" in the header, next to
+  Edit and Block. Rotate key (signing keys) is a secondary button.
+- **Console breadcrumbs:** sidebar pages no longer show an "Overview ›" breadcrumb; pages below
+  them do.
+- **Console email template preview** is shown at 90 % or more on wide screens (below the form under
+  1280 px) and is 520 px high, scrolling inside.
 
 ### Fixed
 
@@ -117,6 +149,7 @@ The registration form's field order changed (headless clients select fields by n
 - Email addresses no longer break mid-word on the end-user pages; links inside small text use the
   body size; the branding preview's sample error is a sentence; the account header on a phone keeps
   the address on one line.
+- The overview's email address breaks only after "@" or before a dot.
 
 ### Known limitations
 
@@ -132,6 +165,9 @@ The registration form's field order changed (headless clients select fields by n
   organization domains, tenants, settings, templates, attributes, password profiles and initial
   access tokens show the name the event carries or a shortened id (no admin lookup by id returns
   their name).
+- The email template preview frame has a fixed height (520 px, scrolling inside) instead of
+  following the email's length: the frame stays sandboxed without `allow-same-origin`, so the
+  console cannot measure its content.
 
 ## [1.2.0] - 2026-12-19
 

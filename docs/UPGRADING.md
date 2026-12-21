@@ -938,6 +938,9 @@ moved to a new page (see below). Renamed pages and controls:
 | Attributes column: Flags | Options |
 | Users: Export all (NDJSON) | Export all users |
 | New attribute, New connection, New role, New organization, New endpoint | Create attribute, Create connection, Create role, Create organization, Create endpoint |
+| Create page titles (New organization, New tenant, …) | The button's label: Create organization, Create role, Create attribute, Create connection, Create endpoint, Create admin API client, Create tenant (also the installation sidebar entry) |
+| Tenants list: Discovery URL column | Removed: the row's copy icon ("Copy discovery URL of <slug>") or the tenant's Overview |
+| User page: Export (JSON), GDPR export buttons | "More actions" menu in the page header |
 | Webhook endpoint: Delete button | Danger zone: type the name, then "Delete endpoint" |
 
 Protocol terms (client ID, client secret, PKCE, PAR, `client_credentials`) stay in the help text
@@ -951,11 +954,21 @@ the console by its visible text need the new labels.
 - **Account menu:** the administrator's email in the console header opens a menu with "Your
   account" and "Security" (the administrator's own account pages in the system tenant) and "Sign
   out".
+- **Breadcrumbs:** pages reached from the sidebar (for example Overview, Audit log, Keys, Branding, Settings,
+  Configuration, App registration, Tenant settings, Admin API access) have no breadcrumb; every
+  page below one has one. Scripts that clicked "Overview ›" on a sidebar page must use the
+  sidebar.
+- **Missing items:** a console detail page for an item that does not exist (user or administrator,
+  application, role, organization, webhook endpoint, attribute, connection) shows "<Kind> not
+  found" and a "Back to <list>" button instead of an error alert.
+- **Rotate key** on the signing keys page is a secondary button; it still asks for confirmation.
 - **Email:** the Email page states where mail goes (own SMTP server, installation server, or not
   configured), and a template page shows a live preview. The preview runs in a sandboxed frame under
   the console's Content Security Policy, so inline `style=` attributes in an override are not
   applied there and the browser logs a CSP message for each; the sent email is not affected (see
   the [theme README](https://github.com/specianic/anvil-id/blob/main/themes/default/README.md#email-templates)).
+  The preview frame is 520 px high and scrolls inside; on wide screens it is shown at 90 % or more,
+  below 1280 px it sits under the form.
 
 ### Admin API: two additive operations
 
@@ -993,10 +1006,11 @@ The OpenAPI document lists both new operations. Additions are compatible under t
   card.
 - Session times read as relative times ("5 minutes ago"), with the UTC time next to them; the
   current session is marked "This device".
-- **Phone navigation:** below 48rem the account navigation shows Overview and the group that holds
-  the current page (`aria-current="page"`) as wrapping items; the other groups are hidden with CSS
-  `:has()` and stay reachable from the overview's section links. It never scrolls sideways and
-  needs no JavaScript.
+- **Phone navigation:** below 48rem the account navigation shows the group that holds the current
+  page (`aria-current="page"`) with the group's name as a label and its sections as wrapping items,
+  and ends with "All settings" (`account-nav-all`), which leads to the overview. The Overview item
+  and the other groups are hidden with CSS `:has()`; the overview itself shows no navigation on a
+  phone and lists every section first. It never scrolls sideways and needs no JavaScript.
 - **Console administrators without 2-step verification** (system-tenant users with no passkey and
   no authenticator app) see `#two-step-warning` on the security page and the overview, and the
   2-step status uses `anvil-status-warn`. `#two-step-cta` links to the authenticator app row
@@ -1035,6 +1049,23 @@ every id and class):
 - **Other markup:** `#login-passkey-or` has the classes `anvil-divider anvil-passkey-companion`;
   `#email-verified` is an `anvil-badge` ("Verified"); the current session's Sign out is
   `anvil-button-secondary`; new class `anvil-divider`.
+- **`#account-nav a` now ends with `account-nav-all`** ("All settings"). Automation that compares
+  the whole list must add it. It is hidden from 48rem and in an older `base.html` without the
+  account layout.
+- **`account_overview.html`:** `overview-links` moved before `overview-cards` (and is hidden from
+  48rem in the account layout). `overview-email` contains `<wbr>` elements; its text is unchanged.
+  Match on text, not on inner HTML.
+- **`#error-message`** may carry the extra class `anvil-visually-hidden` (not_found and the generic
+  error, when the heading already states the problem). Its text and `data-error-key` are
+  unchanged. A check for an exact class string must allow it.
+- **`account_method_row.html`** takes `block_action=true` for a multi-field action (the passkeys
+  row uses it; class `anvil-method-action--block`). An operator `account_security.html` that
+  imports the macro can pass it.
+- **`.anvil-actions` items** use `flex: 1 1 auto`, so a theme that relied on equal 8rem halves sees
+  content-based widths. `.anvil-passkey` has no top border; `[data-webauthn-status]:empty` is
+  hidden. `#link-console` and `#link-back-to-app` are `anvil-button-secondary`.
+- **New id `linked-none-hint`** (message `linked.none_hint`) on Linked accounts when the tenant
+  offers nothing to connect.
 
 ### Sign-in pages
 
@@ -1049,7 +1080,9 @@ every id and class):
   button-styled ways forward.
 - The sign-in card shows the tenant's initial when it has no logo, "to continue to <app>" during an
   authorization request, and a language switcher that works without JavaScript. The system
-  tenant's pages, while it keeps its default name "System", read "AnvilID console".
+  tenant's pages, while it keeps its default name "System", read "AnvilID console". The console
+  sign-in's "to continue to" line names the bootstrap console client the same way; a renamed
+  console client keeps its own name.
 
 ### Known limitations and deferrals in 1.3.0
 
@@ -1064,5 +1097,7 @@ every id and class):
   operation.
 - The admin API, configuration and CLI keep the name "clients"; renaming them to "applications"
   would be a breaking change.
+- The console's email template preview has a fixed height and does not follow the email's length:
+  measuring it would need `allow-same-origin` on the sandboxed frame, which is not granted.
 - The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
   [Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.3.0.

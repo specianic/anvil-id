@@ -13,7 +13,8 @@
 //     makes Chromium log a blocked-script message that is axe's, not the page's.
 //   - account pages: a way back (lib/layout.ts expectWayBack); at phone width (below 800 px, the
 //     `overflow` option) also the current account nav item visible (09.3-18, N2: lib/layout.ts
-//     expectCurrentNavItemVisible), with JavaScript on and off
+//     expectCurrentNavItemVisible), with JavaScript on and off; below 48rem also the phone
+//     navigation's shape (09.3-22: lib/layout.ts expectPhoneAccountNav)
 //   - console routes (/console/...): the document title is "<Page> · <Tenant> · AnvilID" or
 //     "<Page> · AnvilID"; a sidebar page (SIDEBAR_PAGES) shows no breadcrumb and every page below
 //     one shows a breadcrumb (09.3-23: one rule; it used to be "Overview ›" on some top-level pages)
@@ -39,7 +40,7 @@
 
 import type { Page } from '@playwright/test';
 import { expectNoA11yViolations } from '../fixtures/axe';
-import { expectCurrentNavItemVisible, expectNoHorizontalOverflow, expectWayBack } from './layout';
+import { expectCurrentNavItemVisible, expectNoHorizontalOverflow, expectPhoneAccountNav, expectWayBack } from './layout';
 import type { Stop, Visit } from './ux-tour';
 
 export const CONSOLE_TITLE = /^.+ · .+ · AnvilID$|^.+ · AnvilID$/;
@@ -231,11 +232,16 @@ export async function emptyStateViolations(page: Page): Promise<string[]> {
 const CONDITIONAL_ACCOUNT_SECTIONS = new Set(['linked', 'attributes']);
 
 /**
- * The phone account nav (09.3-18, N2): the current item is visible without scrolling. Linked
+ * The phone account nav (09.3-18, N2; 09.3-22): the current item is visible without scrolling, and
+ * below 48rem the phone navigation's shape holds (expectPhoneAccountNav). Linked
  * accounts and Attributes have no nav entry when the tenant has no connections or no
  * user-editable attributes; such a page must then mark no item current.
  */
 async function expectAccountNav(page: Page, url: URL): Promise<void> {
+  // Below 48rem the nav is the phone navigation (09.3-22): the group label, "All settings" and no
+  // nav on the overview. It holds on pages without their own entry too.
+  const width = page.viewportSize()?.width ?? 0;
+  if (width > 0 && width < 768) await expectPhoneAccountNav(page);
   const section = url.pathname.replace(/\/+$/, '').split('/').at(-1) ?? '';
   if (CONDITIONAL_ACCOUNT_SECTIONS.has(section) && (await page.locator(`#account-nav-${section}`).count()) === 0) {
     const current = await page.locator('#account-nav [aria-current="page"]').count();
