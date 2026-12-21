@@ -1074,13 +1074,15 @@ async fn flow_passkey_finish(
     let nav = NavContext::from_flow(state, tenant, flow_id).await;
     let binding = FlowBinding::Cookie { jar, csrf };
     let response = form.response.as_deref().unwrap_or_default();
-    let result =
-        match flow_driver::passkey_finish(state, tenant, ctx, flow_id, &binding, which, response)
-            .await
-        {
-            Ok(r) => r,
-            Err(r) => return rejection_page(state, tenant, loc, r),
-        };
+    let label = form.label.as_deref().unwrap_or_default();
+    let result = match flow_driver::passkey_finish(
+        state, tenant, ctx, flow_id, &binding, which, response, label,
+    )
+    .await
+    {
+        Ok(r) => r,
+        Err(r) => return rejection_page(state, tenant, loc, r),
+    };
     let mut outcome = result.outcome;
     if let Some(resp) = recovery_codes_redirect(state, tenant, loc, &mut outcome).await {
         return resp;
@@ -1333,6 +1335,8 @@ pub(super) struct UiForm {
     pub(super) factor_token: Option<String>,
     /// Passkey assertion JSON (webauthn.js).
     pub(super) response: Option<String>,
+    /// Name of a passkey enrolled at sign-in (optional; empty means the default name).
+    pub(super) label: Option<String>,
     /// The single-sign-on choice of the email-first sign-in (`sso`, `password`, `change`).
     pub(super) choice: Option<String>,
     /// Turnstile widget response.
@@ -1360,6 +1364,8 @@ struct PostedForm {
     factor_token: Option<String>,
     /// Passkey assertion JSON (webauthn.js).
     response: Option<String>,
+    /// Name of a passkey enrolled at sign-in.
+    label: Option<String>,
     /// The single-sign-on choice of the email-first sign-in (`sso`, `password`, `change`).
     choice: Option<String>,
     /// Turnstile widget response.
@@ -1384,6 +1390,7 @@ impl From<PostedForm> for UiForm {
             recovery_code: p.recovery_code,
             factor_token: p.factor_token,
             response: p.response,
+            label: p.label,
             choice: p.choice,
             turnstile_response: p.turnstile_response,
             hcaptcha_response: p.hcaptcha_response,

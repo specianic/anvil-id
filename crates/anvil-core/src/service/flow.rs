@@ -174,7 +174,7 @@ use crate::flow::login::{
     second_factor_passkey_failed, second_factor_passkey_user, take_passkey_enrolment,
     take_second_factor_passkey, with_passkey_enrolment, with_second_factor_passkey,
 };
-use crate::flow::settings::DEFAULT_PASSKEY_LABEL;
+use crate::flow::settings::normalize_label;
 use crate::flow::upstream::{PendingLink, upstream_aad};
 use crate::model::{
     ActorKind, AuditAction, AuditActor, AuditDetails, AuditOutcome, AuthRequestId, BrowserSession,
@@ -1497,6 +1497,16 @@ impl FlowService {
     /// step's user (audited `passkey_registered`) and the user is signed in like a passkey
     /// sign-in (`[hwk|swk, user, mfa]`, MFA `acr`), or the step-up session is upgraded.
     /// `current_session` is handled as in [`Self::submit`].
+    ///
+    /// `label` names the new passkey with the rules of the account page
+    /// ([`normalize_label`]: trimmed, empty means
+    /// [`DEFAULT_PASSKEY_LABEL`](crate::flow::settings::DEFAULT_PASSKEY_LABEL), at most 64
+    /// characters, no control characters). An unusable name is refused like a failed ceremony
+    /// before anything is consumed, so the pending registration stays for another try.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the flow binding, the ceremony response and its name travel together"
+    )]
     pub async fn passkey_enrolment_finish(
         &self,
         cx: &FlowContext<'_>,
@@ -1504,6 +1514,7 @@ impl FlowService {
         cookie_token: Option<&str>,
         csrf_token: &str,
         response_json: &str,
+        label: &str,
         current_session: Option<SessionId>,
     ) -> Result<SubmitResult, CoreError> {
         let (flow, state) = match self
@@ -1530,6 +1541,11 @@ impl FlowService {
                 return Ok(SubmitResult::plain(FlowOutcome::Render(form)));
             }
             Loaded::Restarted(outcome) => return Ok(SubmitResult::plain(outcome)),
+        };
+        let Some(label) = normalize_label(label) else {
+            return self
+                .passkey_enrolment_refused(cx, &flow, csrf_token, &state, None)
+                .await;
         };
         let tenant = cx.tenant.id;
         let now = self.clock.now();
@@ -1571,7 +1587,7 @@ impl FlowService {
             passkey_json: registered.passkey_json,
             counter: registered.counter,
             backup_eligible: registered.backup_eligible,
-            label: DEFAULT_PASSKEY_LABEL.to_owned(),
+            label,
             created_at: now,
         };
         match self

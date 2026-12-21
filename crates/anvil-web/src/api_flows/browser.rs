@@ -1329,13 +1329,15 @@ async fn finish_response(
     };
     let binding = FlowBinding::Cookie { jar, csrf: &csrf };
     let response = req.response.map(|v| v.to_string()).unwrap_or_default();
-    let result =
-        match flow_driver::passkey_finish(state, tenant, ctx, flow, &binding, which, &response)
-            .await
-        {
-            Ok(r) => r,
-            Err(r) => return rejection(r),
-        };
+    let label = req.label.unwrap_or_default();
+    let result = match flow_driver::passkey_finish(
+        state, tenant, ctx, flow, &binding, which, &response, &label,
+    )
+    .await
+    {
+        Ok(r) => r,
+        Err(r) => return rejection(r),
+    };
     let out = Out {
         state,
         tenant,

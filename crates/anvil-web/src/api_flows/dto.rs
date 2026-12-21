@@ -461,6 +461,11 @@ pub struct PasskeyRequest {
     pub response: Option<serde_json::Value>,
     /// The second-factor token of the enrolment or second-factor form (finish routes).
     pub factor_token: Option<String>,
+    /// Name of the new passkey (`enroll/passkey/finish` only; ignored elsewhere). Optional:
+    /// trimmed, empty or absent means the default name, at most 64 characters, no control
+    /// characters (otherwise the enrolment is refused like a failed ceremony).
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 // ---------------------------------------------------------------------------------------------

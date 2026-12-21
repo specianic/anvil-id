@@ -1222,6 +1222,13 @@
             ],
             "description": "The second-factor token of the enrolment or second-factor form (finish routes)."
           },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the new passkey (`enroll/passkey/finish` only; ignored elsewhere). Optional:\ntrimmed, empty or absent means the default name, at most 64 characters, no control\ncharacters (otherwise the enrolment is refused like a failed ceremony)."
+          },
           "response": {
             "type": "object",
             "description": "`PublicKeyCredential.toJSON()` (object). Not needed for the options requests."

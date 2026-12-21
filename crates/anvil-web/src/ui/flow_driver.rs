@@ -840,7 +840,12 @@ pub(crate) enum InFlowPasskey {
 }
 
 /// Finishes an in-flow passkey ceremony with the authenticator's `response` (JSON). Success
-/// signs in or upgrades the step-up session like a passkey sign-in.
+/// signs in or upgrades the step-up session like a passkey sign-in. `label` names a passkey
+/// enrolled at sign-in (empty: the default name); the second-factor step ignores it.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the binding, the ceremony response and the new passkey's name travel together"
+)]
 pub(crate) async fn passkey_finish(
     state: &AppState,
     tenant: &ResolvedTenant,
@@ -849,6 +854,7 @@ pub(crate) async fn passkey_finish(
     binding: &FlowBinding<'_>,
     step: InFlowPasskey,
     response: &str,
+    label: &str,
 ) -> Result<SubmitResult, DriveRejection> {
     if binding.is_token() {
         return Err(DriveRejection::Binding);
@@ -866,7 +872,7 @@ pub(crate) async fn passkey_finish(
     match step {
         InFlowPasskey::Enrolment => {
             service
-                .passkey_enrolment_finish(&cx, flow, token, csrf, response, session)
+                .passkey_enrolment_finish(&cx, flow, token, csrf, response, label, session)
                 .await
         }
         InFlowPasskey::SecondFactor => {

@@ -747,6 +747,108 @@ async fn passkey_enrolment_signs_in_with_passkey_amr_and_stores_the_passkey() {
     assert_eq!(s.amr, amr(&[AMR_HWK, AMR_USER, AMR_MFA]));
 }
 
+/// Like [`finish`], with the optional name field of the passkey form.
+async fn finish_named(
+    app: &TestApp,
+    action: &str,
+    csrf: &str,
+    factor: &str,
+    response: &str,
+    label: &str,
+) -> TestResponse {
+    post_form_follow(
+        app,
+        action,
+        &[
+            ("csrf_token", csrf),
+            ("factor_token", factor),
+            ("response", response),
+            ("label", label),
+        ],
+    )
+    .await
+}
+
+async fn passkey_labels(app: &TestApp, email: &str) -> Vec<String> {
+    let user = user_id(app, email).await;
+    app.storage()
+        .users()
+        .passkeys(default_tenant(app).id, user)
+        .await
+        .expect("passkeys")
+        .into_iter()
+        .map(|p| p.label)
+        .collect()
+}
+
+#[tokio::test]
+async fn passkey_enrolment_offers_a_name_field_hidden_without_javascript() {
+    let app = app().await;
+    set_policy(&app, MfaPolicy::Required).await;
+    let page = password(&app, "/ui/login", BOB).await;
+    assert!(is_enrolment(&page), "{}", page.text());
+    let html = page.html();
+    let form = &html[html
+        .find("id=\"mfa-enroll-passkey-form\"")
+        .expect("passkey form")..];
+    let form = &form[..form.find("</form>").expect("form end")];
+    // The field sits in the webauthn.js form whose trigger starts hidden: the stylesheet hides
+    // .anvil-passkey-name until the script reveals the button (no orphan field without JS).
+    for needle in [
+        "<div class=\"anvil-field anvil-passkey-name\">",
+        "<input id=\"mfa-enroll-passkey-label\" name=\"label\" type=\"text\" maxlength=\"64\"",
+        "aria-describedby=\"mfa-enroll-passkey-name-hint\"",
+        "id=\"mfa-enroll-passkey-name-hint\"",
+        "data-webauthn-trigger hidden",
+    ] {
+        assert!(form.contains(needle), "{needle} in {form}");
+    }
+    let css = app.get("/assets/anvil.css").await.text();
+    assert!(
+        css.contains(
+            "form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-name"
+        ),
+        "the no-JS rule hides the field"
+    );
+}
+
+#[tokio::test]
+async fn passkey_enrolment_stores_the_given_name_or_the_default() {
+    let app = app().await;
+    set_policy(&app, MfaPolicy::Required).await;
+    let bob = user_id(&app, BOB).await;
+    let page = password(&app, "/ui/login", BOB).await;
+    let (options, action, csrf, factor) = passkey_enrol_form(&app, &page);
+    let opts = creation_options(&app, &options, &csrf).await;
+    let auth = authenticator(bob);
+    let response = registration(&auth, &challenge_of(&opts));
+
+    // An unusable name is refused before the challenge is consumed: nothing stored.
+    for bad in ["x".repeat(65), "Work\nlaptop".to_owned()] {
+        let resp = finish_named(&app, &action, &csrf, &factor, &response, &bad).await;
+        assert_refused(&app, &resp);
+        assert_eq!(passkey_count(&app, BOB).await, 0, "{bad:?}");
+    }
+    assert!(audit(&app, AuditAction::PasskeyRegistered).await.is_empty());
+
+    // The same ceremony with a good name then succeeds; the name is trimmed.
+    let resp = finish_named(&app, &action, &csrf, &factor, &response, "  Work laptop ").await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(passkey_labels(&app, BOB).await, ["Work laptop"]);
+
+    // Without a name (an old form, or the field left empty) the default name is used.
+    let app = self::app().await;
+    set_policy(&app, MfaPolicy::Required).await;
+    let bob = user_id(&app, BOB).await;
+    let page = password(&app, "/ui/login", BOB).await;
+    let (options, action, csrf, factor) = passkey_enrol_form(&app, &page);
+    let opts = creation_options(&app, &options, &csrf).await;
+    let response = registration(&authenticator(bob), &challenge_of(&opts));
+    let resp = finish_named(&app, &action, &csrf, &factor, &response, "   ").await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(passkey_labels(&app, BOB).await, ["Passkey"]);
+}
+
 #[tokio::test]
 async fn passkey_enrolment_continues_the_authorization_request() {
     let app = app().await;

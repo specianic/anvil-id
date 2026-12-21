@@ -5,7 +5,10 @@
     passkey):
       - passkey (`passkey_enroll` = {options_url, action}, or none when the issuer cannot be a
         WebAuthn relying party): a webauthn.js registration form; its button is hidden until the
-        script finds WebAuthn support, and a noscript note explains that it needs JavaScript. A
+        script finds WebAuthn support, and a noscript note explains that it needs JavaScript. The
+        optional name field (label, .anvil-passkey-name) shows only once webauthn.js revealed the
+        button (CSS, as on the account security page), so there is no orphan field without
+        JavaScript; its hint mfa-enroll-passkey-name-hint is linked by aria-describedby. A
         refused registration comes back as the form message `mfa_enroll.passkey_failed`, shown
         in this section.
       - authenticator app (`form`, form id `mfa-enroll`, field `code`): `qr_svg` (trusted inline
@@ -18,7 +21,8 @@
     section after it.
     Selectors: mfa-enroll-required; section mfa-enroll-totp with totp-qr, totp-secret, form
     mfa-enroll with input code, button mfa-enroll-submit, messages mfa-enroll-msg-N; section
-    mfa-enroll-passkey with form mfa-enroll-passkey-form, button mfa-enroll-passkey-submit, status
+    mfa-enroll-passkey with form mfa-enroll-passkey-form, input mfa-enroll-passkey-label, button
+    mfa-enroll-passkey-submit, status
     mfa-enroll-passkey-status, messages mfa-enroll-passkey-msg-N, noscript note
     mfa-enroll-passkey-nojs; link link-otpauth; link link-login. -#}
 {% block heading %}{{ t("title.mfa_enroll") }}{% endblock %}
@@ -58,6 +62,11 @@
 <input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
 {% if factor_token %}<input type="hidden" name="factor_token" value="{{ factor_token }}">{% endif %}
 <input type="hidden" name="response" value="">
+<div class="anvil-field anvil-passkey-name">
+<label for="mfa-enroll-passkey-label">{{ t("mfa_enroll.passkey_name") }} <span class="anvil-optional">{{ t("form.optional") }}</span></label>
+<input id="mfa-enroll-passkey-label" name="label" type="text" maxlength="64" autocomplete="off" aria-describedby="mfa-enroll-passkey-name-hint">
+<p class="anvil-field-hint" id="mfa-enroll-passkey-name-hint">{{ t("mfa_enroll.passkey_name_hint") }}</p>
+</div>
 {% if passkey_failed %}
 <div class="anvil-form-messages">
 {{ forms.messages(form.messages, "mfa-enroll-passkey") }}
