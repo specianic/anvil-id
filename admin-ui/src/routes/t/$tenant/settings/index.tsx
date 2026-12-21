@@ -1,13 +1,18 @@
 // Tenant sign-in & sign-up settings ("Admin sign-in" in the system tenant): who may sign up (registration mode, first), MFA policy, passwordless email
 // sign-in, automatic account linking, registration through upstream connections, the default page
-// language, the token claim mapping of roles and permissions, the tenant PAR policy and the
-// headless flow API's allowed browser origins. One form with one Save (C-M12): a field-wise PATCH
+// language, bot protection (CAPTCHA), the token claim mapping of roles and permissions (tenant-wide
+// and in the active organization), the tenant PAR policy and the headless flow API's allowed
+// browser origins. One form with one Save (C-M12): a field-wise PATCH
 // of the tenant that sends only what changed, and an unsaved-changes guard. Links to the other
 // settings pages follow. Deleting the tenant lives on the Tenant settings page (/t/$tenant/tenant).
 //
 // The form is split into anchored sections (SECTIONS: ids are stable and linked from docs and other
 // pages, e.g. /t/$tenant/settings#sign-up) with an "On this page" index: a sticky column on desktop,
 // a wrapping row on a phone. Labels say what a setting does; the protocol term is in the hint.
+//
+// The CAPTCHA secret is write-only: the API reports only that one is stored, the field starts empty
+// and is never filled from the server. The API takes the provider, site key and secret together,
+// so changing the provider or site key asks for the secret again; "off" sends `captcha: null`.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { type FormEvent, type MouseEvent, type ReactNode, useId, useState } from "react";
@@ -40,6 +45,13 @@ type MfaPolicy = components["schemas"]["MfaPolicy"];
 type RegistrationMode = components["schemas"]["RegistrationMode"];
 type TokenClaimRule = components["schemas"]["TokenClaimRule"];
 type TokenTarget = components["schemas"]["TokenTarget"];
+type TokenClaimMappingPatch = components["schemas"]["TokenClaimMappingPatch"];
+type CaptchaProvider = components["schemas"]["CaptchaProvider"];
+
+const CAPTCHA_PROVIDERS: readonly { value: CaptchaProvider; label: string }[] = [
+  { value: "turnstile", label: "Cloudflare Turnstile" },
+  { value: "hcaptcha", label: "hCaptcha" },
+];
 
 const MFA_OPTIONS: readonly { value: MfaPolicy; label: string }[] = [
   { value: "off", label: "Never" },
@@ -52,6 +64,7 @@ const SECTIONS = [
   { id: "sign-up", title: "Sign-up" },
   { id: "email-sign-in", title: "Sign-in by email" },
   { id: "multi-factor", title: "Second factor" },
+  { id: "bot-protection", title: "Bot protection" },
   { id: "social-login", title: "Social & enterprise login" },
   { id: "language", title: "Language" },
   { id: "token-claims", title: "Roles in tokens" },
@@ -100,15 +113,27 @@ interface RuleValues {
   scope: string;
 }
 
+type ClaimKey = "roles" | "permissions" | "org_roles" | "org_permissions";
+
+interface CaptchaValues {
+  enabled: boolean;
+  provider: CaptchaProvider;
+  site_key: string;
+  /** Typed by the admin only; never filled from the server (write-only). */
+  secret: string;
+}
+
 interface Values {
   registration: RegistrationMode;
+  require_verified_email: boolean;
   mfa_policy: MfaPolicy;
   email_otp: boolean;
   magic_link: boolean;
   auto_link: boolean;
   upstream_registration: UpstreamChoice;
   default_locale: string;
-  claims: { roles: RuleValues; permissions: RuleValues };
+  captcha: CaptchaValues;
+  claims: Record<ClaimKey, RuleValues>;
   require_par: boolean;
   origins: string[];
 }
@@ -130,6 +155,7 @@ function valuesFromTenant(t: TenantView): Values {
   const s = t.settings;
   return {
     registration: s.registration,
+    require_verified_email: s.require_verified_email,
     mfa_policy: s.mfa_policy,
     email_otp: s.email_otp,
     magic_link: s.magic_link,
@@ -137,7 +163,18 @@ function valuesFromTenant(t: TenantView): Values {
     upstream_registration:
       s.upstream_registration === true ? "allow" : s.upstream_registration === false ? "deny" : "follow",
     default_locale: s.default_locale,
-    claims: { roles: ruleValues(s.claims.roles, "roles"), permissions: ruleValues(s.claims.permissions, "permissions") },
+    captcha: {
+      enabled: Boolean(s.captcha),
+      provider: s.captcha?.provider ?? "turnstile",
+      site_key: s.captcha?.site_key ?? "",
+      secret: "",
+    },
+    claims: {
+      roles: ruleValues(s.claims.roles, "roles"),
+      permissions: ruleValues(s.claims.permissions, "permissions"),
+      org_roles: ruleValues(s.claims.org_roles, "org_roles"),
+      org_permissions: ruleValues(s.claims.org_permissions, "org_permissions"),
+    },
     require_par: s.par.require_pushed_authorization_requests,
     origins: [...s.headless.allowed_origins],
   };
@@ -153,6 +190,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 function patchBody(saved: Values, values: Values): TenantSettingsPatch {
   const patch: TenantSettingsPatch = {};
   if (values.registration !== saved.registration) patch.registration = values.registration;
+  if (values.require_verified_email !== saved.require_verified_email)
+    patch.require_verified_email = values.require_verified_email;
   if (values.mfa_policy !== saved.mfa_policy) patch.mfa_policy = values.mfa_policy;
   if (values.email_otp !== saved.email_otp) patch.email_otp = values.email_otp;
   if (values.magic_link !== saved.magic_link) patch.magic_link = values.magic_link;
@@ -160,13 +199,51 @@ function patchBody(saved: Values, values: Values): TenantSettingsPatch {
   if (values.upstream_registration !== saved.upstream_registration)
     patch.upstream_registration = upstreamValue(values.upstream_registration);
   if (values.default_locale !== saved.default_locale) patch.default_locale = values.default_locale;
-  if (!same(values.claims, saved.claims))
-    patch.claims = { roles: ruleBody(values.claims.roles), permissions: ruleBody(values.claims.permissions) };
+  // Only the changed rules: an absent rule keeps its stored value.
+  const claims: TokenClaimMappingPatch = {};
+  for (const { key } of CLAIM_RULES) {
+    if (!same(values.claims[key], saved.claims[key])) claims[key] = ruleBody(values.claims[key]);
+  }
+  if (Object.keys(claims).length > 0) patch.claims = claims;
+  const captcha = captchaPatch(saved.captcha, values.captcha);
+  if (captcha !== undefined) patch.captcha = captcha;
   // PAR and headless objects are replaced whole; the API validates the origins.
   if (values.require_par !== saved.require_par)
     patch.par = { require_pushed_authorization_requests: values.require_par };
   if (!same(values.origins, saved.origins)) patch.headless = { allowed_origins: values.origins };
   return patch;
+}
+
+/**
+ * The CAPTCHA change: `undefined` keeps it, `null` turns it off, an object sets or replaces it.
+ * Provider, site key and secret always travel together.
+ */
+function captchaPatch(saved: CaptchaValues, values: CaptchaValues): TenantSettingsPatch["captcha"] | undefined {
+  if (!values.enabled) return saved.enabled ? null : undefined;
+  const changed =
+    !saved.enabled ||
+    values.provider !== saved.provider ||
+    values.site_key.trim() !== saved.site_key ||
+    values.secret !== "";
+  if (!changed) return undefined;
+  return { provider: values.provider, site_key: values.site_key.trim(), secret: values.secret.trim() };
+}
+
+/** Checks before the request: a CAPTCHA change needs a site key and the secret. */
+function captchaErrors(saved: CaptchaValues, values: CaptchaValues): FieldErrors {
+  const out: FieldErrors = {};
+  if (captchaPatch(saved, values) && values.enabled) {
+    if (values.site_key.trim() === "") out["captcha.site_key"] = [{ message: "Enter the site key." }];
+    if (values.secret.trim() === "")
+      out["captcha.secret"] = [
+        {
+          message: saved.enabled
+            ? "Enter the secret key again: it is needed to change the provider or site key."
+            : "Enter the secret key.",
+        },
+      ];
+  }
+  return out;
 }
 
 /** Field errors of the PATCH, keyed by settings field (`settings.x` and `x` both map to `x`). */
@@ -190,6 +267,8 @@ function errorsUnder(errors: FieldErrors, key: string): FieldMessage[] {
 /** Fields the form places next to their control; anything else goes to the problem alert. */
 const PLACED = [
   "registration",
+  "require_verified_email",
+  "captcha",
   "mfa_policy",
   "email_otp",
   "magic_link",
@@ -224,10 +303,27 @@ function Section({ id, testId, children }: { id: SectionId; testId?: string; chi
   );
 }
 
-const CLAIM_RULES = [
-  { key: "roles", title: "Roles", hint: "The names of the user's roles." },
-  { key: "permissions", title: "Permissions", hint: "The union of the permissions of the user's roles." },
-] as const;
+const CLAIM_RULES: readonly { key: ClaimKey; title: string; noun: string; hint: string }[] = [
+  { key: "roles", title: "Roles", noun: "roles", hint: "The names of the user's roles." },
+  {
+    key: "permissions",
+    title: "Permissions",
+    noun: "permissions",
+    hint: "The union of the permissions of the user's roles.",
+  },
+  {
+    key: "org_roles",
+    title: "Organization roles",
+    noun: "organization roles",
+    hint: "The names of the user's roles in the organization they signed in to. No claim without an organization.",
+  },
+  {
+    key: "org_permissions",
+    title: "Organization permissions",
+    noun: "organization permissions",
+    hint: "The permissions of the user's roles in the organization they signed in to. No claim without an organization.",
+  },
+];
 
 function SignUpField({
   value,
@@ -296,7 +392,9 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
   const [localError, setLocalError] = useState<string | null>(null);
   const { locales, failed: localesFailed } = useUiLocales(slug);
   const set = <K extends keyof Values>(key: K, value: Values[K]) => setValues((v) => ({ ...v, [key]: value }));
-  const setRule = (key: "roles" | "permissions", patch: Partial<RuleValues>) =>
+  const [localErrors, setLocalErrors] = useState<FieldErrors>({});
+  const setCaptcha = (patch: Partial<CaptchaValues>) => setValues((v) => ({ ...v, captcha: { ...v.captcha, ...patch } }));
+  const setRule = (key: ClaimKey, patch: Partial<RuleValues>) =>
     setValues((v) => ({ ...v, claims: { ...v.claims, [key]: { ...v.claims[key], ...patch } } }));
 
   const save = useMutation({
@@ -329,7 +427,7 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
 
   const blocker = useUnsavedChanges(form.isDirty && !save.isPending);
 
-  const errors = settingsErrors(save.error);
+  const errors: FieldErrors = { ...settingsErrors(save.error), ...localErrors };
   const parErrors = errorsUnder(errors, "par");
   const originErrors = errorsUnder(errors, "headless");
   const otherError =
@@ -371,6 +469,12 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    const local = captchaErrors(saved.captcha, values.captcha);
+    setLocalErrors(local);
+    if (Object.keys(local).length > 0) {
+      setStatus(null);
+      return;
+    }
     const body = patchBody(saved, values);
     if (Object.keys(body).length === 0) {
       setStatus("Nothing changed.");
@@ -399,6 +503,15 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
 
         <Section id="sign-up" testId="sign-up-section">
           <SignUpField value={values.registration} onChange={(mode) => set("registration", mode)} errors={errors.registration} />
+          <CheckboxField
+            label="Require a verified email address to sign in with a password"
+            name="require_verified_email"
+            checked={values.require_verified_email}
+            onChange={(e) => set("require_verified_email", e.target.checked)}
+            hint="Password sign-in is refused until the account's email address is verified, by the person confirming it or by an administrator on the user's page."
+            errors={errors.require_verified_email}
+            data-testid="require-verified-email"
+          />
           <p className="text-muted-foreground text-xs">
             This is about people creating accounts. Apps registering themselves are configured under{" "}
             <Link to="/t/$tenant/settings/registration" params={{ tenant: slug }} className="underline underline-offset-4">
@@ -454,6 +567,66 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
           />
         </Section>
 
+        <Section id="bot-protection" testId="captcha-section">
+          <p className="text-muted-foreground text-sm">
+            After many failed sign-in attempts for the same account, the sign-in page asks for a CAPTCHA (a check that
+            a person, not a script, is signing in) instead of only slowing the attempts down. Create a site with the
+            provider and paste its keys here.
+          </p>
+          <CheckboxField
+            label="Ask for a CAPTCHA after repeated failed sign-ins"
+            name="captcha_enabled"
+            checked={values.captcha.enabled}
+            onChange={(e) => setCaptcha({ enabled: e.target.checked })}
+            hint={
+              saved.captcha.enabled && !values.captcha.enabled
+                ? "Saving turns CAPTCHA off and deletes the stored secret key."
+                : undefined
+            }
+            errors={values.captcha.enabled ? undefined : errors.captcha}
+            data-testid="captcha-enabled"
+          />
+          {values.captcha.enabled && (
+            <div className="space-y-4" data-testid="captcha-fields">
+              <SelectField
+                label="Provider"
+                name="captcha_provider"
+                value={values.captcha.provider}
+                onChange={(e) => setCaptcha({ provider: e.target.value as CaptchaProvider })}
+                options={CAPTCHA_PROVIDERS}
+                errors={errors["captcha.provider"]}
+              />
+              <TextField
+                label="Site key"
+                name="captcha_site_key"
+                value={values.captcha.site_key}
+                onChange={(e) => setCaptcha({ site_key: e.target.value })}
+                hint="The public key from the provider's dashboard; the sign-in page shows it."
+                errors={errors["captcha.site_key"]}
+                autoComplete="off"
+                spellCheck={false}
+                data-testid="captcha-site-key"
+              />
+              <TextField
+                label="Secret key"
+                name="captcha_secret"
+                type="password"
+                autoComplete="new-password"
+                optional={saved.captcha.enabled}
+                value={values.captcha.secret}
+                onChange={(e) => setCaptcha({ secret: e.target.value })}
+                hint={
+                  saved.captcha.enabled
+                    ? "A secret key is stored and cannot be shown. Leave empty to keep it; to change the provider or site key, enter the secret key again."
+                    : "The private key from the provider's dashboard. It is stored encrypted and cannot be read back."
+                }
+                errors={[...(errors["captcha.secret"] ?? []), ...(errors.captcha ?? [])]}
+                data-testid="captcha-secret"
+              />
+            </div>
+          )}
+        </Section>
+
         <Section id="social-login">
           <p className="text-muted-foreground text-sm">
             How sign-ins through{" "}
@@ -502,20 +675,21 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
 
         <Section id="token-claims" testId="claim-mapping-form">
           <p className="text-muted-foreground text-sm">
-            Which tokens carry the user's roles and permissions (token claims). A claim with a required scope appears
-            only when the application was granted that scope. Attribute claims are set on each{" "}
+            Which tokens carry the user's roles and permissions (token claims), tenant-wide and in the
+            organization the user signed in to. A claim with a required scope appears only when the application was granted that
+            scope. Attribute claims are set on each{" "}
             <Link to="/t/$tenant/attributes" params={{ tenant: slug }} className="underline underline-offset-4">
               attribute
             </Link>
             .
           </p>
-          {CLAIM_RULES.map(({ key, title, hint }) => {
+          {CLAIM_RULES.map(({ key, title, noun, hint }) => {
             const v = values.claims[key];
             return (
               <fieldset key={key} className="space-y-3 rounded-md border p-4" data-testid={`claim-rule-${key}`}>
                 <legend className="px-1 text-sm font-medium">{title}</legend>
                 <CheckboxField
-                  label={`Put ${key} into tokens`}
+                  label={`Put ${noun} into tokens`}
                   checked={v.enabled}
                   onChange={(e) => setRule(key, { enabled: e.target.checked })}
                   hint={hint}
