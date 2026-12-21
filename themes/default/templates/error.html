@@ -23,8 +23,12 @@
 {%- endif -%}
 {% endblock %}
 {% block content %}
+{#- 09.3-22: when the friendly heading already says what the contract sentence says (page not
+    found, the generic error), the sentence stays in the page for automation and assistive
+    technology but is not shown a second time (anvil-visually-hidden): heading, status code, one
+    sentence. #}{% set restated = not heading and (error_key == "not_found" or error_key not in ["redirect_uri_mismatch", "unknown_client", "invalid_request", "flow_expired", "csrf", "too_many_requests", "saml_login_failed"]) %}
 <p class="anvil-error-label" id="error-label"><svg class="anvil-icon" aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="7" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg> <span>{% if status %}{{ t("error.status", status=status) }}{% else %}{{ t("errors_friendly.danger_label") }}{% endif %}</span></p>
-<p class="anvil-error-sentence" id="error-message" data-error-key="{{ error_key }}">
+<p class="anvil-error-sentence{% if restated %} anvil-visually-hidden{% endif %}" id="error-message" data-error-key="{{ error_key }}">
 {%- if error_key in ["redirect_uri_mismatch", "unknown_client", "invalid_request", "flow_expired", "csrf", "not_found", "too_many_requests"] -%}
 {{ t("error." ~ error_key) }}
 {%- else -%}

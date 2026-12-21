@@ -1650,7 +1650,11 @@ pub(super) fn render_tenant_form_with(
         form.id.as_str(),
         "login" | IDENTIFY_FORM_ID | SSO_CHOICE_FORM_ID
     )
-    .then(|| nav.request().map(|r| r.client_name.clone()))
+    .then(|| {
+        nav.request().map(|r| {
+            crate::render::continue_app_label(state, tenant, loc, &r.client_id, &r.client_name)
+        })
+    })
     .flatten();
     let base = ui_base(tenant);
     // The sign-in choices come from the one list of methods (`flow_driver::login_methods`).

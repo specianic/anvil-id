@@ -10,7 +10,11 @@
     no script. 09.3-18: with 2-step verification off the fact carries the set-up action
     two-step-cta (the security page's authenticator app row); two_step_warning (handler: system
     tenant without passkey or TOTP) turns it to the warning tone and shows the callout
-    two-step-warning above the cards. -#}
+    two-step-warning above the cards.
+    09.3-22: the section list overview-links ("All settings", the target of the phone navigation's
+    account-nav-all) comes before the cards; the account layout hides it from 48rem, where the
+    side navigation lists the same sections. The email may break only after "@" or before a dot
+    (<wbr>; its text is unchanged). -#}
 {% extends "account_base.html" %}
 {% block account %}
 {% set base = account_base | default("") %}
@@ -19,11 +23,24 @@
 {% set warn = two_step_warning | default(false) and not overview.two_step %}
 <div class="anvil-account-overview" id="account-overview">
 {% if warn %}<p class="anvil-callout anvil-callout-warning" id="two-step-warning">{{ t("security.two_step_warning") }}</p>
-{% endif %}<ul class="anvil-overview-grid" id="overview-cards">
+{% endif %}<section class="anvil-account-section" id="overview-links" aria-labelledby="overview-links-heading">
+<h2 id="overview-links-heading">{{ t("account_overview.sections_heading") }}</h2>
+<ul class="anvil-links-list">
+<li><a id="overview-link-profile" href="{{ base }}/ui/account/profile{{ q }}">{{ t("account_nav.profile") }}</a></li>
+<li><a id="overview-link-email" href="{{ base }}/ui/account/email{{ q }}">{{ t("account_nav.email") }}</a></li>
+<li><a id="overview-link-password" href="{{ base }}/ui/account/password{{ q }}">{{ t("account_nav.password") }}</a></li>
+<li><a id="overview-link-security" href="{{ base }}/ui/account/security{{ q }}">{{ t("account_nav.security") }}</a></li>
+<li><a id="overview-link-sessions" href="{{ base }}/ui/account/sessions{{ q }}">{{ t("account_nav.sessions") }}</a></li>
+<li><a id="overview-link-apps" href="{{ base }}/ui/account/apps{{ q }}">{{ t("account_nav.apps") }}</a></li>
+{% if header and header.linked_nav %}<li><a id="overview-link-linked" href="{{ base }}/ui/account/linked{{ q }}">{{ t("account_nav.linked") }}</a></li>
+{% endif %}{% if account_attributes_nav | default(false) %}<li><a id="overview-link-attributes" href="{{ base }}/ui/account/attributes{{ q }}">{{ t("account_nav.attributes") }}</a></li>
+{% endif %}</ul>
+</section>
+<ul class="anvil-overview-grid" id="overview-cards">
 <li class="anvil-overview-card" id="overview-identity">
 <h2 id="overview-identity-heading">{{ t("account_overview.identity_heading") }}</h2>
 <p id="overview-name">{% if overview.name %}<bdi>{{ overview.name }}</bdi>{% else %}<span class="anvil-muted">{{ t("account_overview.no_name") }}</span>{% endif %}</p>
-<p><bdi id="overview-email">{{ overview.email }}</bdi> {% if overview.email_verified %}<span class="anvil-badge" id="overview-email-verified">{{ t("account_overview.email_verified") }}</span>{% else %}<span class="anvil-status-warn" id="overview-email-unverified">{{ t("account_overview.email_unverified") }}</span>{% endif %}</p>
+<p><bdi id="overview-email">{% for ch in overview.email %}{% if ch == "." %}<wbr>{% endif %}{{ ch }}{% if ch == "@" %}<wbr>{% endif %}{% endfor %}</bdi> {% if overview.email_verified %}<span class="anvil-badge" id="overview-email-verified">{{ t("account_overview.email_verified") }}</span>{% else %}<span class="anvil-status-warn" id="overview-email-unverified">{{ t("account_overview.email_unverified") }}</span>{% endif %}</p>
 <p><a id="overview-edit-profile" href="{{ base }}/ui/account/profile{{ q }}">{{ t("account_overview.edit_profile") }}</a></p>
 </li>
 <li class="anvil-overview-card" id="overview-security">
@@ -38,18 +55,5 @@
 <p><a id="overview-manage-sessions" href="{{ base }}/ui/account/sessions{{ q }}">{{ t("account_overview.manage_sessions") }}</a></p>
 </li>
 </ul>
-<section class="anvil-account-section" id="overview-links" aria-labelledby="overview-links-heading">
-<h2 id="overview-links-heading">{{ t("account_overview.sections_heading") }}</h2>
-<ul class="anvil-links-list">
-<li><a id="overview-link-profile" href="{{ base }}/ui/account/profile{{ q }}">{{ t("account_nav.profile") }}</a></li>
-<li><a id="overview-link-email" href="{{ base }}/ui/account/email{{ q }}">{{ t("account_nav.email") }}</a></li>
-<li><a id="overview-link-password" href="{{ base }}/ui/account/password{{ q }}">{{ t("account_nav.password") }}</a></li>
-<li><a id="overview-link-security" href="{{ base }}/ui/account/security{{ q }}">{{ t("account_nav.security") }}</a></li>
-<li><a id="overview-link-sessions" href="{{ base }}/ui/account/sessions{{ q }}">{{ t("account_nav.sessions") }}</a></li>
-<li><a id="overview-link-apps" href="{{ base }}/ui/account/apps{{ q }}">{{ t("account_nav.apps") }}</a></li>
-{% if header and header.linked_nav %}<li><a id="overview-link-linked" href="{{ base }}/ui/account/linked{{ q }}">{{ t("account_nav.linked") }}</a></li>
-{% endif %}{% if account_attributes_nav | default(false) %}<li><a id="overview-link-attributes" href="{{ base }}/ui/account/attributes{{ q }}">{{ t("account_nav.attributes") }}</a></li>
-{% endif %}</ul>
-</section>
 </div>
 {% endblock %}

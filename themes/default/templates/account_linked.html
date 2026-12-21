@@ -4,7 +4,9 @@
       available [{slug, name, connect_url}]
     Selectors: table linked-list; rows linked-{id}; forms linked-unlink-{id} and
     linked-connect-{slug}; submit buttons "{form id}-submit"; empty-state linked-none;
-    re-auth notice account-reauth with link link-reauth. No script. -#}
+    re-auth notice account-reauth with link link-reauth. No script.
+    09.3-22: without linked accounts and without connections to offer, linked-none-hint says why
+    the list is empty. -#}
 {% extends "account_base.html" %}
 {% block account %}
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
@@ -43,7 +45,8 @@
 </table>
 {% else %}
 <p id="linked-none">{{ t("linked.none") }}</p>
-{% endif %}
+{% if not available %}<p class="anvil-muted" id="linked-none-hint">{{ t("linked.none_hint") }}</p>
+{% endif %}{% endif %}
 </section>
 
 {% if available %}

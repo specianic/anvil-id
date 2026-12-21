@@ -558,7 +558,7 @@ async fn signed_in_not_found_is_a_plain_sentence_with_the_account_in_the_action_
         let sentence = tag(&html, "error-message");
         assert_eq!(
             sentence,
-            "<p class=\"anvil-error-sentence\" id=\"error-message\" data-error-key=\"not_found\">"
+            "<p class=\"anvil-error-sentence anvil-visually-hidden\" id=\"error-message\" data-error-key=\"not_found\">"
         );
         assert_eq!(text_of(&html, "error-message"), "Page not found.");
         assert!(!html.contains("anvil-error-text"), "no danger box: {html}");
@@ -621,4 +621,157 @@ async fn help_links_use_the_body_size() {
         css.contains(".anvil-muted a,\n.anvil-message a {\n  font-size: var(--anvil-text-body);"),
         "{css}"
     );
+}
+
+#[tokio::test]
+async fn not_found_states_the_problem_once() {
+    // 09.3-22 (N3): the heading already says the page doesn't exist, so the contract sentence
+    // ("Page not found.", byte for byte) is visually hidden; the page shows the heading, the small
+    // status code and one sentence (the explanation). A sentence that adds to its heading stays
+    // visible.
+    let app = TestApp::new().await;
+    let html = app.get("/ui/does-not-exist").await.html();
+    assert_eq!(text_of(&html, "page-heading"), "This page doesn't exist");
+    assert_eq!(text_of(&html, "error-label"), "Error 404");
+    assert_eq!(
+        tag(&html, "error-message"),
+        "<p class=\"anvil-error-sentence anvil-visually-hidden\" id=\"error-message\" data-error-key=\"not_found\">"
+    );
+    assert_eq!(text_of(&html, "error-message"), "Page not found.");
+    assert_eq!(
+        text_of(&html, "error-explanation"),
+        "The address may be mistyped, or the page has moved."
+    );
+    assert_eq!(html.matches("<h1").count(), 1, "{html}");
+    assert_eq!(html.matches("<h2").count(), 0, "no second heading: {html}");
+
+    let html = app
+        .get("/authorize?client_id=nope&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fx.example%2Fcb")
+        .await
+        .html();
+    assert_eq!(
+        tag(&html, "error-message"),
+        "<p class=\"anvil-error-sentence\" id=\"error-message\" data-error-key=\"unknown_client\">"
+    );
+
+    let css = app.get("/assets/anvil.css").await.text();
+    let rule = css
+        .split(".anvil-visually-hidden {")
+        .nth(1)
+        .expect("visually hidden rule");
+    let rule = &rule[..rule.find('}').expect("rule end")];
+    assert!(
+        rule.contains("position: absolute;") && rule.contains("clip-path: inset(50%);"),
+        "{rule}"
+    );
+    assert!(
+        !rule.contains("display: none"),
+        "still read by screen readers: {rule}"
+    );
+}
+
+#[tokio::test]
+async fn sign_in_or_has_one_rule_and_actions_start_from_their_label_width() {
+    // 09.3-22 (R3): the "or" divider draws the separation; the passkey form has no rule of its own.
+    // (R2): actions in a row start from their label's width (no fixed 8rem basis that wrapped
+    // "Manage your account" in the card).
+    let app = TestApp::new().await;
+    let css = app.get("/assets/anvil.css").await.text();
+    let rule = css
+        .split("\n.anvil-passkey {")
+        .nth(1)
+        .expect("passkey form rule");
+    let rule = &rule[..rule.find('}').expect("rule end")];
+    assert!(!rule.contains("border"), "{rule}");
+    assert!(!rule.contains("padding-top"), "{rule}");
+    assert!(
+        css.contains(
+            ".anvil-actions > button,\n.anvil-actions > a,\n.anvil-actions > form > button {\n  flex: 1 1 auto;"
+        ),
+        "{css}"
+    );
+    assert!(!css.contains("flex: 1 1 8rem"), "{css}");
+}
+
+/// A [`BootstrapService`] over the test app's storage (only to create the console client).
+fn bootstrap(app: &TestApp) -> anvil_core::service::bootstrap::BootstrapService {
+    struct Frozen(time::OffsetDateTime);
+    impl anvil_core::ports::Clock for Frozen {
+        fn now(&self) -> time::OffsetDateTime {
+            self.0
+        }
+    }
+    anvil_core::service::bootstrap::BootstrapService {
+        storage: app.storage_arc(),
+        clock: std::sync::Arc::new(Frozen(app.clock().now())),
+        kek: app.kek_arc(),
+        hasher: std::sync::Arc::new(
+            anvil_web::adapters::argon2::Argon2Pool::new(
+                argon2::Params::new(256, 1, 1, None).expect("test argon2 params"),
+                1,
+            )
+            .expect("argon2 pool"),
+        ),
+        policy: app.config.password_policy,
+        public_url: app.config.public_url.clone(),
+    }
+}
+
+#[tokio::test]
+async fn console_sign_in_names_the_console_like_its_brand() {
+    // 09.3-22 (R9): the admin sign-in said "to continue to AnvilID Console" under the brand
+    // "AnvilID console"; the built-in console client is now named like the brand (localized).
+    use anvil_core::service::bootstrap::{CONSOLE_CLIENT_ID, CONSOLE_CLIENT_NAME};
+    let app = TestApp::new().await;
+    bootstrap(&app)
+        .ensure_console_client(&app.config.public_url)
+        .await
+        .expect("console client");
+    let system = system_tenant(&app).id;
+    let client = app
+        .storage()
+        .clients()
+        .get(system, CONSOLE_CLIENT_ID)
+        .await
+        .expect("lookup")
+        .expect("console client");
+    assert_eq!(client.name, CONSOLE_CLIENT_NAME);
+    let id = AuthRequestId(uuid::Uuid::now_v7());
+    let now = app.clock().now();
+    app.storage()
+        .grants()
+        .create_authorization_request(
+            system,
+            &NewAuthorizationRequest {
+                id,
+                client_id: CONSOLE_CLIENT_ID.to_owned(),
+                params: token_support::params("openid", Some(token_support::CHALLENGE)),
+                created_at: now,
+                expires_at: now + time::Duration::minutes(15),
+            },
+        )
+        .await
+        .expect("request stored");
+    let html = app
+        .get(&format!("/t/system/ui/login?request={}", id.0))
+        .await
+        .html();
+    assert!(
+        html.contains("<p class=\"anvil-tenant\">AnvilID console</p>"),
+        "{html}"
+    );
+    assert_eq!(
+        text_of(&html, "continue-to"),
+        "to continue to AnvilID console"
+    );
+    assert!(!html.contains("AnvilID Console"), "one casing: {html}");
+    let html = app
+        .get(&format!(
+            "/t/system/ui/login?request={}&ui_locales=de",
+            id.0
+        ))
+        .await
+        .html();
+    assert_eq!(text_of(&html, "continue-to"), "weiter zu AnvilID-Konsole");
+    // Any other application keeps its own name (see sign_in_for_an_app_says_to_continue_to_it).
 }

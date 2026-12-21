@@ -15,7 +15,10 @@
     description, status shown once, one action). "2-step verification: Off" carries the set-up
     action two-step-cta (an anchor to #totp, no JavaScript). two_step_warning (handler: system
     tenant without passkey or TOTP) turns the Off status to the warning tone and shows the
-    callout two-step-warning. Without passkeys the passkey status mark is passkeys-empty. -#}
+    callout two-step-warning. Without passkeys the passkey status mark is passkeys-empty.
+    09.3-22: the passkey action (name field, hint, button, status) is a block action under the
+    row's text; with two_step_warning the passkey "Not set up" takes the warning tone like the
+    authenticator app's. -#}
 {% extends "account_base.html" %}
 {% block account %}
 {% import "account_method_row.html" as methods %}
@@ -40,9 +43,10 @@
 
 <section class="anvil-account-section" id="passkeys" aria-labelledby="passkeys-heading">
 {% call methods.method_row("method-passkeys", "passkeys-heading", 2, t("security.passkeys"), t("security.passkeys_intro"),
-    "anvil-status-ok" if passkeys else "anvil-status-off",
+    "anvil-status-ok" if passkeys else ("anvil-status-warn" if warn else "anvil-status-off"),
     t("account_overview.passkeys", count=passkeys|length) if passkeys else t("security.status_not_set_up"),
-    desc_id="passkeys-intro", status_id="passkeys-status", status_span_id="" if passkeys else "passkeys-empty") -%}
+    desc_id="passkeys-intro", status_id="passkeys-status", status_span_id="" if passkeys else "passkeys-empty",
+    block_action=true) -%}
 <form id="passkey-register" method="post" action="{{ passkey_url }}" data-webauthn="register" data-options-url="{{ passkey_options_url }}" data-webauthn-msg-cancelled="{{ t("security.webauthn.cancelled") }}" data-webauthn-msg-failed="{{ t("security.webauthn.failed") }}" novalidate>
 {{ csrf() }}
 <input type="hidden" id="response" name="response" value="">

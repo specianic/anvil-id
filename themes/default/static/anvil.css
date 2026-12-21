@@ -349,6 +349,20 @@ button:hover {
   margin: 0 0 var(--anvil-space-3);
 }
 
+/* Read by assistive technology and automation, not shown (e.g. the error sentence the heading
+   already states, 09.3-22). */
+.anvil-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .anvil-links {
   display: flex;
   flex-wrap: wrap;
@@ -577,8 +591,6 @@ a.anvil-button-secondary:hover {
   color: var(--anvil-danger);
   font-size: var(--anvil-text-small);
   font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 
 .anvil-error-label .anvil-icon {
@@ -599,15 +611,15 @@ a.anvil-button-secondary:hover {
   line-height: 1;
 }
 
-/* Sign-in page: the passkey form sits below the password form. */
+/* Sign-in page: the passkey form sits below the password form. Its "or" divider draws the
+   separation (no rule of its own above it, 09.3-22). */
 .anvil-passkey {
   gap: var(--anvil-space-2);
   margin-top: var(--anvil-space-4);
-  padding-top: var(--anvil-space-4);
-  border-top: 1px solid var(--anvil-border);
 }
 
-.anvil-passkey p:empty {
+/* An empty WebAuthn status line (sign-in and account pages) takes no space or form gap. */
+[data-webauthn-status]:empty {
   display: none;
 }
 
@@ -750,10 +762,12 @@ form > .anvil-actions {
   display: contents;
 }
 
+/* Each action starts from its label's width and the row shares out what is left, so a label never
+   wraps while it fits the card: two that do not fit side by side stack instead (09.3-22, R2). */
 .anvil-actions > button,
 .anvil-actions > a,
 .anvil-actions > form > button {
-  flex: 1 1 8rem;
+  flex: 1 1 auto;
   margin: 0;
 }
 
@@ -1142,6 +1156,15 @@ body.anvil-layout-account {
   min-height: 2rem;
 }
 
+/* "Back to console" and "Back to <app>" are header-sized secondary buttons like Sign out. */
+.anvil-layout-account .anvil-account-header a.anvil-button-secondary {
+  justify-self: start;
+  min-height: 2.25rem;
+  padding: 0.375rem var(--anvil-space-3);
+  font-size: var(--anvil-text-small);
+  line-height: 1.25rem;
+}
+
 /* Tenant (and logo) at the start of the bar; the signed-in user and Sign out at the end. */
 .anvil-account-brand {
   display: flex;
@@ -1190,27 +1213,78 @@ body.anvil-layout-account {
   white-space: nowrap;
 }
 
+/* "All settings" (#account-nav-all) is the phone navigation's way to every section; the side
+   navigation and the older tab row list them all, so it is hidden there. */
+.anvil-account-nav-all {
+  display: none;
+  margin: 0;
+}
+
 /* Phone (below 48rem): the navigation never scrolls sideways (a current item scrolled out of view
-   was cut off). It shows Overview and the group holding the current section as wrapping pills;
-   the other groups are hidden (every section stays reachable from the overview's section links).
+   was cut off). It shows the group holding the current section: its heading as a small label,
+   "All settings" (the overview's section list) at the end of that line, and the group's sections
+   as wrapping pills below. The other groups and the Overview entry are hidden ("All settings"
+   leads there); the overview itself shows no navigation (its section list comes first).
    No JavaScript and no reordering: the server marks the current item with aria-current. The header
    is compact: the brand and Sign out on the first line, the signed-in user below. */
 @media (max-width: 47.99rem) {
   .anvil-layout-account .anvil-account-nav,
   .anvil-layout-account .anvil-account-nav:has(.anvil-account-nav-group) {
-    flex-wrap: wrap;
-    gap: var(--anvil-space-2);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--anvil-space-1) var(--anvil-space-3);
     padding: var(--anvil-space-2) var(--anvil-space-4);
     overflow: visible;
   }
 
-  .anvil-layout-account .anvil-account-nav ul {
-    flex-wrap: wrap;
-    gap: var(--anvil-space-2);
+  .anvil-layout-account .anvil-account-nav:has(#account-nav-overview[aria-current="page"]),
+  .anvil-layout-account .anvil-account-nav-top {
+    display: none;
+  }
+
+  .anvil-layout-account .anvil-account-nav-group {
+    display: contents;
   }
 
   .anvil-layout-account .anvil-account-nav-group:not(:has([aria-current="page"])) {
     display: none;
+  }
+
+  .anvil-layout-account .anvil-account-nav-heading {
+    grid-column: 1;
+    grid-row: 1;
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    color: var(--anvil-muted);
+    font-size: var(--anvil-text-small);
+    font-weight: 600;
+    white-space: normal;
+  }
+
+  .anvil-layout-account .anvil-account-nav ul {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    flex-wrap: wrap;
+    gap: var(--anvil-space-2);
+  }
+
+  .anvil-layout-account .anvil-account-nav-all {
+    display: block;
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    font-size: var(--anvil-text-small);
+  }
+
+  /* A page without a navigation entry of its own (Linked accounts without connections, Additional
+     information without editable attributes): "All settings" alone, at the start. */
+  .anvil-layout-account .anvil-account-nav:not(:has(.anvil-account-nav-group [aria-current="page"])) .anvil-account-nav-all {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 
   .anvil-layout-account .anvil-account-nav a {
@@ -1226,6 +1300,21 @@ body.anvil-layout-account {
   .anvil-layout-account .anvil-account-nav a[aria-current="page"] {
     padding: 0 calc(var(--anvil-space-3) - 1px);
     border: 2px solid var(--anvil-link);
+  }
+
+  /* "All settings" is a text link on the label line, not a pill (at least 24 px tall, 2.5.8). */
+  .anvil-layout-account .anvil-account-nav .anvil-account-nav-all a {
+    min-height: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    text-decoration: underline;
+  }
+
+  /* The overview's section list ("All settings") comes before the cards. */
+  .anvil-account-overview #overview-links {
+    margin-bottom: var(--anvil-space-6);
   }
 
   /* Brand and Sign out share the first line; the signed-in line takes the full width below, so a
@@ -1262,9 +1351,11 @@ main.anvil-account-main {
   border: 0;
 }
 
-/* Forms and prose keep a readable ~28rem column; tables may use the full column. */
+/* Forms and prose keep a readable ~28rem column; tables may use the full column. Page intros
+   (e.g. Connected apps, outside any section) keep the same measure (09.3-22, R8). */
 .anvil-account-main form:not(.anvil-table form),
 .anvil-account-main .anvil-field,
+.anvil-account-main .anvil-account > p,
 .anvil-account-main .anvil-account-section > p {
   max-width: 28rem;
 }
@@ -1336,6 +1427,12 @@ main.anvil-account-main {
   .anvil-layout-account .anvil-footer {
     grid-column: 2 / 4;
   }
+
+  /* The side navigation lists every section, so the overview's own section list is not repeated
+     next to it (it is the phone's "All settings"). */
+  .anvil-layout-account .anvil-account-overview #overview-links {
+    display: none;
+  }
 }
 
 /* Wider screens: buttons take their content's width in the account content column (the narrow
@@ -1353,12 +1450,15 @@ main.anvil-account-main {
 
 /* Method rows (security page, account_method_row.html): title, one-line description, status
    (shown once) and one action at the end; the action slot spans the three lines on wider screens
-   and stacks below them under 30rem. */
+   and stacks below them under 30rem. The text lines keep their own height (the last row takes
+   any extra), so an action taller than the text never spreads them apart. */
 .anvil-method-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto 1fr;
   gap: var(--anvil-space-1) var(--anvil-space-4);
   align-items: start;
+  align-content: start;
   padding: var(--anvil-space-4) 0;
   border-top: 1px solid var(--anvil-border);
 }
@@ -1388,6 +1488,16 @@ main.anvil-account-main {
 
 .anvil-method-action > form {
   align-items: stretch;
+}
+
+/* A multi-field action (the passkey name, its hint and the Add button) sits under the text at the
+   form width instead of beside it (09.3-22). */
+.anvil-method-action--block {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  align-self: start;
+  max-width: 28rem;
+  padding-top: var(--anvil-space-2);
 }
 
 .anvil-method-action .anvil-actions {
@@ -1500,6 +1610,11 @@ main.anvil-account-main {
 
 .anvil-overview-card > :is(h2, h3, p) {
   margin: 0;
+}
+
+/* Each card's action link sits on the cards' common bottom line (09.3-22, R8). */
+.anvil-overview-card > p:last-child {
+  margin-top: auto;
 }
 
 /* The cards share one grid row: equal tops and heading baselines; each card's content follows its

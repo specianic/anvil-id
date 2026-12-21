@@ -1884,7 +1884,7 @@ fn row_parts(html: &str, id: &str) -> String {
         .find(&format!("<div class=\"anvil-method-row\" id=\"{id}\">"))
         .unwrap_or_else(|| panic!("method row {id}: {html}"));
     let action = html[start..]
-        .find("class=\"anvil-method-action\"")
+        .find("class=\"anvil-method-action")
         .expect("action slot")
         + start;
     let end = html[action..].find("</div>\n</div>").expect("row end") + action;
@@ -1903,7 +1903,8 @@ async fn security_methods_share_one_row_structure() {
             "class=\"anvil-method-title\"",
             "class=\"anvil-method-desc anvil-muted\"",
             "class=\"anvil-method-status\"",
-            "class=\"anvil-method-action\"",
+            // One action slot (the passkeys row's is also `--block`, 09.3-22).
+            "class=\"anvil-method-action",
         ] {
             assert_eq!(row.matches(part).count(), 1, "{id}: {part}: {row}");
         }
@@ -1945,4 +1946,85 @@ async fn security_methods_share_one_row_structure() {
     ] {
         assert!(css.contains(rule), "{rule}");
     }
+}
+
+/// 09.3-22 (R1): the passkey action (name field, hint, button, status) is a block action under
+/// the row's text, so it never sets the row's height; the one-button rows keep their action at
+/// the end. The stylesheet gives the text lines their own height.
+#[tokio::test]
+async fn passkey_row_puts_its_multi_field_action_under_the_text() {
+    let app = signed_in().await;
+    let html = open_page(&app).await;
+    let passkeys = method_row(&html, "method-passkeys");
+    assert!(
+        passkeys
+            .contains("<div class=\"anvil-method-action anvil-method-action--block\">\n<form id=\"passkey-register\""),
+        "{passkeys}"
+    );
+    let totp = method_row(&html, "method-totp");
+    assert!(
+        totp.contains("<div class=\"anvil-method-action\">\n<form id=\"totp-begin\""),
+        "{totp}"
+    );
+    assert_eq!(
+        html.matches("anvil-method-action--block").count(),
+        1,
+        "{html}"
+    );
+    let css = app.get("/assets/anvil.css").await.text();
+    let rule = css
+        .split("\n.anvil-method-row {")
+        .nth(1)
+        .expect("method row rule");
+    let rule = &rule[..rule.find('}').expect("rule end")];
+    assert!(
+        rule.contains("grid-template-rows: auto auto 1fr;"),
+        "{rule}"
+    );
+    assert!(rule.contains("align-content: start;"), "{rule}");
+    let block = css
+        .split(".anvil-method-action--block {")
+        .nth(1)
+        .expect("block action rule");
+    let block = &block[..block.find('}').expect("rule end")];
+    assert!(block.contains("grid-column: 1 / -1;"), "{block}");
+    assert!(block.contains("grid-row: auto;"), "{block}");
+    // R7: an empty WebAuthn status line takes no space on any page (not only the sign-in form).
+    assert!(
+        css.contains("[data-webauthn-status]:empty {\n  display: none;\n}"),
+        "{css}"
+    );
+    assert!(
+        !css.contains(".anvil-passkey p:empty"),
+        "one rule for the empty status"
+    );
+}
+
+/// 09.3-22: for a console administrator without 2-step verification the passkeys "Not set up"
+/// takes the same warning tone as the authenticator app's; an app tenant keeps both neutral.
+#[tokio::test]
+async fn passkey_not_set_up_shares_the_warning_tone_with_the_authenticator_app() {
+    let (app, _tenant, _user) = system_admin_signed_in().await;
+    let html = app.get("/t/system/ui/account/security").await.html();
+    assert_eq!(
+        open_tag(&html, "passkeys-empty"),
+        "<span class=\"anvil-status-warn\" id=\"passkeys-empty\">"
+    );
+    assert!(
+        method_row(&html, "method-totp")
+            .contains("<span class=\"anvil-status-warn\">Not set up</span>"),
+        "{html}"
+    );
+
+    let app = signed_in().await;
+    let html = open_page(&app).await;
+    assert_eq!(
+        open_tag(&html, "passkeys-empty"),
+        "<span class=\"anvil-status-off\" id=\"passkeys-empty\">"
+    );
+    assert!(
+        method_row(&html, "method-totp")
+            .contains("<span class=\"anvil-status-off\">Not set up</span>"),
+        "{html}"
+    );
 }

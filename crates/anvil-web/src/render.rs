@@ -234,6 +234,27 @@ fn tenant_label(state: &AppState, tenant: &ResolvedTenant, locale: &Locale) -> S
     }
 }
 
+/// The name of the application a sign-in continues to ("to continue to {app}"). The built-in
+/// console client of the system tenant, while it keeps its bootstrap name, is called by the same
+/// label as the system tenant's brand ("AnvilID console"), so the sign-in card names it one way;
+/// every other client (and a renamed console client) keeps its own name.
+pub fn continue_app_label(
+    state: &AppState,
+    tenant: &ResolvedTenant,
+    locale: &Locale,
+    client_id: &str,
+    client_name: &str,
+) -> String {
+    if tenant.tenant.slug == SYSTEM_TENANT_SLUG
+        && client_id == anvil_core::service::bootstrap::CONSOLE_CLIENT_ID
+        && client_name == anvil_core::service::bootstrap::CONSOLE_CLIENT_NAME
+    {
+        state.renderer().text(locale, SYSTEM_TENANT_LABEL_KEY)
+    } else {
+        client_name.to_owned()
+    }
+}
+
 /// The monogram of `name`: its first letter or digit, upper-cased; `None` when it has none.
 pub fn monogram(name: &str) -> Option<String> {
     name.chars()

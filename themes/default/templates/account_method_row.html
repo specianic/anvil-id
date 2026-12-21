@@ -14,15 +14,18 @@
       desc_id, status_id, status_span_id  optional ids of the description, the status line and
                     the status mark
       status_detail optional text after the mark on the status line (e.g. when it was set up)
+      block_action  true for an action with several fields (the passkey name and its button):
+                    the action sits under the text at full width (`.anvil-method-action--block`)
+                    instead of beside it, so it never sets the row's height (09.3-22, R1)
     The caller block is the row's one action (`.anvil-method-action`): a form with its button.
     Parts: .anvil-method-row > .anvil-method-title, .anvil-method-desc, .anvil-method-status,
     .anvil-method-action. -#}
-{% macro method_row(id, heading_id, heading_level, title, description, status_class, status_text, desc_id="", status_id="", status_span_id="", status_detail="") -%}
+{% macro method_row(id, heading_id, heading_level, title, description, status_class, status_text, desc_id="", status_id="", status_span_id="", status_detail="", block_action=false) -%}
 <div class="anvil-method-row" id="{{ id }}">
 <h{{ heading_level }} class="anvil-method-title" id="{{ heading_id }}">{{ title }}</h{{ heading_level }}>
 <p class="anvil-method-desc anvil-muted"{% if desc_id %} id="{{ desc_id }}"{% endif %}>{{ description }}</p>
 <p class="anvil-method-status"{% if status_id %} id="{{ status_id }}"{% endif %}><span class="{{ status_class }}"{% if status_span_id %} id="{{ status_span_id }}"{% endif %}>{{ status_text }}</span>{% if status_detail %} {{ status_detail }}{% endif %}</p>
-<div class="anvil-method-action">
+<div class="anvil-method-action{% if block_action %} anvil-method-action--block{% endif %}">
 {{ caller() }}
 </div>
 </div>

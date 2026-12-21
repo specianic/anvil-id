@@ -77,7 +77,7 @@ async fn overview_shows_the_account_facts_and_links_each_section() {
     );
     // The facts: email and its state, 2-step verification, sessions.
     assert!(
-        html.contains(&format!("<bdi id=\"overview-email\">{ALICE}</bdi>")),
+        html.contains("<bdi id=\"overview-email\">alice@<wbr>example<wbr>.com</bdi>"),
         "{html}"
     );
     assert!(html.contains("id=\"overview-email-unverified\""), "{html}");
@@ -399,4 +399,84 @@ async fn overview_stands_above_the_groups_and_the_header_shows_the_brand() {
             assert!(!text.contains(&h1), "{page}: h2 {text:?} repeats h1 {h1:?}");
         }
     }
+}
+
+#[tokio::test]
+async fn phone_navigation_ends_with_all_settings_and_the_overview_lists_sections_first() {
+    // 09.3-22: every account page's navigation ends with "All settings" (#account-nav-all), the
+    // overview's section list (#overview-links), which comes before the cards. On a phone the
+    // current group's heading is a visible label and the overview shows no navigation (CSS).
+    let app = app().await;
+    signed_in_at(&app, "").await;
+    for page in ACCOUNT_PAGES {
+        let html = app.get(page).await.html();
+        assert_eq!(
+            href(&html, "account-nav-all").as_deref(),
+            Some("/ui/account/#overview-links"),
+            "{page}"
+        );
+        assert_eq!(
+            tag(&html, "account-nav-all"),
+            "<a id=\"account-nav-all\" href=\"/ui/account/#overview-links\">",
+            "{page}"
+        );
+        // The last entry of the navigation, after every group.
+        let nav_start = html.find("id=\"account-nav\"").expect("nav");
+        let nav_end = html[nav_start..].find("</nav>").expect("nav end") + nav_start;
+        let nav = &html[nav_start..nav_end];
+        let all = nav
+            .find("id=\"account-nav-all\"")
+            .expect("all settings in the nav");
+        assert!(
+            nav.rfind("class=\"anvil-account-nav-group\"") < Some(all),
+            "{page}"
+        );
+        assert!(
+            nav[all..].find("<a ").is_none(),
+            "{page}: All settings is last"
+        );
+        assert!(html.contains(">All settings</a></p>\n</nav>"), "{page}");
+    }
+    let html = app.get("/ui/account/").await.html();
+    let links = html.find("id=\"overview-links\"").expect("section list");
+    let cards = html.find("id=\"overview-cards\"").expect("cards");
+    assert!(links < cards, "the section list comes first");
+
+    let css = app.get("/assets/anvil.css").await.text();
+    let phone = css
+        .split("@media (max-width: 47.99rem) {")
+        .skip(1)
+        .find(|b| b.contains(".anvil-account-nav-all"))
+        .expect("phone rules");
+    assert!(
+        phone.contains(".anvil-layout-account .anvil-account-nav:has(#account-nav-overview[aria-current=\"page\"]),"),
+        "no navigation on the overview: {phone}"
+    );
+    let heading = phone
+        .split(".anvil-layout-account .anvil-account-nav-heading {")
+        .nth(1)
+        .expect("visible group label on a phone");
+    let heading = &heading[..heading.find('}').expect("rule end")];
+    assert!(
+        heading.contains("position: static;") && heading.contains("clip-path: none;"),
+        "{heading}"
+    );
+    // Hidden outside the phone layout.
+    assert!(
+        css.contains(".anvil-account-nav-all {\n  display: none;"),
+        "{css}"
+    );
+}
+
+#[tokio::test]
+async fn header_way_back_links_are_secondary_buttons() {
+    // 09.3-22: "Back to console" is a secondary button like Sign out, not a small text link.
+    let app = app().await;
+    signed_in_tenant(&app, anvil_core::model::SYSTEM_TENANT_SLUG).await;
+    let html = app.get("/t/system/ui/account/").await.html();
+    assert!(
+        tag(&html, "link-console")
+            .starts_with("<a id=\"link-console\" class=\"anvil-button-secondary\" href="),
+        "{html}"
+    );
 }

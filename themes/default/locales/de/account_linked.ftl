@@ -14,6 +14,7 @@ linked-col_action = Aktion
 linked-no_email = Nicht freigegeben
 linked-never_used = Nie
 linked-none = Es sind keine anderen Konten verbunden.
+linked-none_hint = Dieser Dienst bietet keine anderen Konten zum Verbinden an.
 linked-disconnect = Trennen
 linked-disconnect_provider = Verbindung mit { $provider } trennen
 linked-available_heading = Weiteres Konto verbinden

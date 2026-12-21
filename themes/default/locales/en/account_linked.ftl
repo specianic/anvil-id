@@ -14,6 +14,7 @@ linked-col_action = Action
 linked-no_email = Not shared
 linked-never_used = Never
 linked-none = No other accounts are connected.
+linked-none_hint = This service offers no other accounts to connect.
 linked-disconnect = Disconnect
 linked-disconnect_provider = Disconnect { $provider }
 linked-available_heading = Connect another account
