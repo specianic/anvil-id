@@ -8,6 +8,34 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+Closes the lifecycle gaps found by a review of 1.3.0: things that could be created or seen but
+not edited, removed or acted on. No migration. The admin API gains two additive operations
+(`PATCH` on password hash profiles and on initial access tokens) and new audit actions; the
+headless passkey enrolment gains an optional `label`.
+
+### Added
+
+- Account: rename a passkey; name a passkey enrolled at sign-in.
+- Account: send a new verification email (rate limited); a pending email change shows with
+  "Send the link again" and "Cancel the change" (a cancelled or replaced link stops working).
+- Account: an Organizations page lists the user's organizations and lets them leave one.
+- Invitations: decline; the "confirm your email first" step links to the verification resend;
+  signing out from the wrong-account step returns to the invitation.
+- Console: rename a tenant and set or clear its custom host; enable ES256 and Ed25519 signing;
+  CAPTCHA, "require verified email" and organization claim-rule settings.
+- Console: edit user profile claims (and set them at create); remove a role holder from the role
+  page; add a user to or remove them from organizations on the user page; organization metadata.
+- Console and admin API: rename password hash profiles (also while imports use them); edit an
+  initial access token's description.
+- Audit actions: `passkey_renamed`, `verification_email_sent`, `email_change_cancelled`,
+  `org_invitation_declined`, `password_profile_renamed`, `initial_access_token_updated`.
+
+### Changed
+
+- Removing your own last passkey is refused when nothing else would let you sign in (no
+  password, other passkey, linked account or email sign-in). Admin removal is unchanged.
+- After adding a passkey, one message names it instead of two lines.
+
 ## [1.3.0] - 2026-12-21
 
 UI/UX overhaul of the admin console and the end-user pages, driven by a recorded UX audit. No

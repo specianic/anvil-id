@@ -40,6 +40,7 @@ const ACCOUNT_NAV: Array<{ id: string; path: string; ready: string }> = [
   { id: 'account-nav-security', path: '/ui/account/security', ready: '#passkeys-heading' },
   { id: 'account-nav-sessions', path: '/ui/account/sessions', ready: '#session-list' },
   { id: 'account-nav-apps', path: '/ui/account/apps', ready: '#account-content' },
+  { id: 'account-nav-organizations', path: '/ui/account/organizations', ready: '#organizations-intro' },
 ];
 
 const account = (path: string) => `${anvilUrl()}/ui/account/${path}`;
