@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: "09.3-21 at checkpoint (Task 3): awaiting orchestrator re-review and owner checkpoint"
-last_updated: "2026-12-20T23:33:06.909Z"
+stopped_at: Completed 09.3-22-PLAN.md
+last_updated: "2026-12-21T00:44:40.176Z"
 last_activity: "2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)"
 progress:
   total_phases: 13
   completed_phases: 7
-  total_plans: 271
-  completed_plans: 262
+  total_plans: 273
+  completed_plans: 264
 ---
 
 # Project State
@@ -289,6 +289,7 @@ Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP ser
 | Phase 09.3 P20 | 70min | 3 tasks | 27 files |
 | Phase 09.3 P18 | ~3h | 3 tasks | 60 files |
 | Phase 09.3 P19 | 3h | 3 tasks | 45 files |
+| Phase 09.3 P22 | 50min | 3 tasks | 23 files |
 
 ## Accumulated Context
 
@@ -710,6 +711,8 @@ Recent decisions affecting current work:
 - [Phase 09.3]: 09.3-19: DataTable column roles via ColumnMeta augmentation of @tanstack/table-core (mobile, truncate, fit); listIsEmpty is the one empty condition
 - [Phase 09.3]: 09.3-19: EmptyState renders the create action from data (EmptyAction); while empty the header create action and search are hidden and the empty action reuses the header test id
 - [Phase 09.3]: 09.3-19: UX gate gained controls, clipped (>=1280 px) and empty checks
+- [Phase 09.3]: 404/generic: the contract sentence stays byte for byte but is visually hidden when the heading already says it
+- [Phase 09.3]: Phone account nav: group label plus All settings (#account-nav-all); Overview hidden; no nav on the overview; #overview-links before the cards and hidden from 48rem
 
 ### Roadmap Evolution
 
@@ -732,6 +735,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-12-20T23:33:06.904Z
-Stopped at: 09.3-21 at checkpoint (Task 3): awaiting orchestrator re-review and owner checkpoint
+Last session: 2026-12-21T00:44:40.172Z
+Stopped at: Completed 09.3-22-PLAN.md
 Resume file: None
