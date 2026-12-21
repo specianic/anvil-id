@@ -7,7 +7,7 @@ import { ApiError, type UserView, api, unwrap } from "@/api/client";
 import { useAuth } from "@/auth/AuthProvider";
 import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
 import type { components } from "@/api/schema";
-import { ADMINISTRATOR_ROLE } from "@/components/AddAdministrator";
+import { OwnAdministratorWarning, isOwnAdministratorRole } from "@/components/AddAdministrator";
 import { DangerZone } from "@/components/DangerZone";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
@@ -824,7 +824,7 @@ function UserRoles({ userId }: { userId: string }) {
   });
 
   // Removing your own administrator role in the system tenant locks you out of the console.
-  const removingOwnAdmin = tenant === SYSTEM_TENANT && userId === admin.profile.sub && target?.name === ADMINISTRATOR_ROLE;
+  const removingOwnAdmin = isOwnAdministratorRole(tenant, userId, admin.profile.sub, target?.name);
 
   if (held.isError) return <ProblemAlert error={held.error} />;
   const items = held.data?.items ?? [];
@@ -890,18 +890,7 @@ function UserRoles({ userId }: { userId: string }) {
         title={removingOwnAdmin ? "Remove your own administrator role?" : "Remove role?"}
         description={
           <div className="space-y-3">
-            {removingOwnAdmin ? (
-              <div className="space-y-2" data-testid="own-admin-warning">
-                <p>
-                  You are signed in to this console with this role. Once it is removed, your next sign-in loses access to
-                  the console unless another of your roles grants admin scopes.
-                </p>
-                <p>
-                  At least one active user must keep a role granting <code>admin:write</code>: if you are the last one, the
-                  server refuses. Add another administrator first (Users, Add administrator).
-                </p>
-              </div>
-            ) : null}
+            {removingOwnAdmin ? <OwnAdministratorWarning /> : null}
             <p>{`Tokens issued from now on no longer carry ${target?.name ?? "the role"}.`}</p>
             {unassign.error ? <RoleProblem error={unassign.error} /> : null}
           </div>

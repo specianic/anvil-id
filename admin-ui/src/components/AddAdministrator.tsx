@@ -18,6 +18,30 @@ import { SYSTEM_TENANT } from "@/lib/tenant";
 /** The system tenant's administrator role (anvil-core model/role.rs SYSTEM_ADMIN_ROLE). */
 export const ADMINISTRATOR_ROLE = "administrator";
 
+/**
+ * Whether removing `role` from `userId` removes the signed-in administrator's own administrator
+ * role in the system tenant (which locks them out of the console at the next sign-in).
+ */
+export function isOwnAdministratorRole(tenant: string, userId: string, ownSub: string, role: string | undefined): boolean {
+  return tenant === SYSTEM_TENANT && userId === ownSub && role === ADMINISTRATOR_ROLE;
+}
+
+/** Shown in the confirmation before an administrator removes their own administrator role. */
+export function OwnAdministratorWarning() {
+  return (
+    <div className="space-y-2" data-testid="own-admin-warning">
+      <p>
+        You are signed in to this console with this role. Once it is removed, your next sign-in loses access to the
+        console unless another of your roles grants admin scopes.
+      </p>
+      <p>
+        At least one active user must keep a role granting <code>admin:write</code>: if you are the last one, the server
+        refuses. Add another administrator first (Users, Add administrator).
+      </p>
+    </div>
+  );
+}
+
 type Outcome = { kind: "invited"; user: UserView } | { kind: "assigned"; user: UserView };
 
 /** `primary`: the page's main action (the system tenant's Administrators page); otherwise outline. */

@@ -1,13 +1,16 @@
 // One role: edit name, description and permissions, see who holds it, assign it to a user by exact
 // email (GET users?email= + PUT users/{id}/roles/{name}, the same operation as the user's Roles tab),
-// delete it in the Danger zone. Removing an assignment stays on the user's Roles tab (it carries the
-// own-administrator warning). Changes that would leave the system tenant without an administrator
-// are refused (409) and explained.
+// remove it from a holder after a confirmation (DELETE users/{id}/roles/{name}, with the user's
+// Roles tab's own-administrator warning), delete it in the Danger zone. Changes that would leave the
+// system tenant without an administrator are refused (409) and explained.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { type FormEvent, useMemo, useState } from "react";
 import { type UserView, api, unwrap } from "@/api/client";
+import { useAuth } from "@/auth/AuthProvider";
+import { OwnAdministratorWarning, isOwnAdministratorRole } from "@/components/AddAdministrator";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DangerZone } from "@/components/DangerZone";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
@@ -32,7 +35,7 @@ import { labelFor, useTenant } from "@/lib/tenant";
 
 const col = createColumnHelper<DataTableFeatures, UserView>();
 
-function holderColumns(tenant: string) {
+function holderColumns(tenant: string, remove: (user: UserView) => void) {
   return col.columns([
     col.accessor((u) => userName(u) ?? "", {
       id: "name",
@@ -60,7 +63,78 @@ function holderColumns(tenant: string) {
           <StatusBadge tone="success">Active</StatusBadge>
         ),
     }),
+    col.display({
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      cell: (info) => (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => remove(info.row.original)}
+          aria-label={`Remove the role from ${info.row.original.email}`}
+          data-testid={`role-holder-remove-${info.row.original.email}`}
+        >
+          Remove
+        </Button>
+      ),
+    }),
   ]);
+}
+
+/** Confirms and removes the role from one holder (the same operation as the user's Roles tab). */
+function RemoveHolder({
+  role,
+  target,
+  onClose,
+  onRemoved,
+}: {
+  role: RoleDto;
+  target: UserView | null;
+  onClose: () => void;
+  onRemoved: (user: UserView) => void;
+}) {
+  const tenant = useTenant();
+  const queryClient = useQueryClient();
+  const { user: admin } = useAuth();
+  const unassign = useMutation({
+    mutationFn: async (user: UserView) => {
+      // Errors are thrown by the client middleware; a 204 has no body to unwrap.
+      await api.DELETE("/api/admin/v1/tenants/{slug}/users/{user_id}/roles/{name}", {
+        params: { path: { slug: tenant, user_id: user.id, name: role.name } },
+      });
+      return user;
+    },
+    onSuccess: async (user) => {
+      onRemoved(user);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["role-users", tenant, role.name] }),
+        queryClient.invalidateQueries({ queryKey: ["user-roles", tenant, user.id] }),
+      ]);
+    },
+  });
+  const ownAdmin = target !== null && isOwnAdministratorRole(tenant, target.id, admin.profile.sub, role.name);
+  return (
+    <ConfirmDialog
+      open={target !== null}
+      title={ownAdmin ? "Remove your own administrator role?" : "Remove role?"}
+      description={
+        <div className="space-y-3">
+          {ownAdmin ? <OwnAdministratorWarning /> : null}
+          <p>
+            {target?.email} no longer holds <code>{role.name}</code>. Tokens issued from now on no longer carry it.
+          </p>
+          {unassign.error ? <RoleProblem error={unassign.error} /> : null}
+        </div>
+      }
+      confirmLabel={ownAdmin ? "Remove my administrator role" : "Remove role"}
+      onConfirm={() => target && unassign.mutate(target)}
+      onCancel={() => {
+        unassign.reset();
+        onClose();
+      }}
+      pending={unassign.isPending}
+    />
+  );
 }
 
 /** "Assign to a user": finds the user by exact email, then assigns the role (idempotent PUT). */
@@ -140,7 +214,16 @@ function AssignUser({ role }: { role: RoleDto }) {
 function Holders({ role }: { role: RoleDto }) {
   const tenant = useTenant();
   const pager = useCursorPager();
-  const columns = useMemo(() => holderColumns(tenant), [tenant]);
+  const [removing, setRemoving] = useState<UserView | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const columns = useMemo(
+    () =>
+      holderColumns(tenant, (user) => {
+        setStatus(null);
+        setRemoving(user);
+      }),
+    [tenant],
+  );
   const query = useQuery({
     queryKey: ["role-users", tenant, role.name, pager.after],
     queryFn: async ({ signal }) =>
@@ -161,6 +244,7 @@ function Holders({ role }: { role: RoleDto }) {
       </CardHeader>
       <CardContent className="space-y-4">
         <AssignUser role={role} />
+        <StatusMessage message={status} />
         <DataTable
           caption="Users with this role"
           columns={columns}
@@ -184,7 +268,15 @@ function Holders({ role }: { role: RoleDto }) {
           })}
           itemNoun="users"
         />
-        <p className="text-muted-foreground text-xs">To remove the role from someone, open the user and use the Roles tab.</p>
+        <RemoveHolder
+          role={role}
+          target={removing}
+          onClose={() => setRemoving(null)}
+          onRemoved={(user) => {
+            setRemoving(null);
+            setStatus(`Role ${role.name} removed from ${user.email}.`);
+          }}
+        />
       </CardContent>
     </Card>
   );
