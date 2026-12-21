@@ -121,7 +121,7 @@ Other pages receive extra keys:
 | `form_post.html` | `action` (the redirect URI), `fields` (name/value pairs: `code` or `error`, `state`, `iss`, …) |
 | `account_base.html` | Since 1.3 fills the `body_attrs` and `frame` blocks of `base.html` (account layout) and, for older `base.html` overrides, `content`. `account_base` (tenant base path prefixed to the navigation links), `account_nav` (`overview` (1.3) \| `profile` \| `email` \| `password` \| `security` \| `sessions` \| `apps` \| `linked`, sets `aria-current`); the account pages extend it and fill `{% block account %}`. Since rc.4 `header` (`{ email, sign_out_url, back_to_app }`, `back_to_app` is `{ href, name }` of a static client or null); since 1.3 also `console` (the installation console URL in the system tenant, else null: `#link-console` "Back to console") and `linked_nav` (bool: the tenant has upstream connections, shows `#account-nav-linked`) |
 | `account_overview.html` (1.3) | `overview` (`{ name (or null), email, email_verified, passkeys (count), totp (bool), recovery_codes_remaining, two_step (bool: a passkey or the authenticator app), sessions (count of active sessions) }`), plus the `account_base.html` variables. Served at `/ui/account/` (and `/t/{tenant}/ui/account/`), the landing of the account area; `/ui/account` answers 303 to it. No form besides the header's sign-out, no script, `no-store` |
-| `account_security.html` | `csrf_token`, `messages`, `recent_auth`, `login_url`, `passkeys` (`[{ id, label, created, created_iso, last_used, last_used_iso, delete_url, added (1.3: the passkey this answer registered) }]`), `passkey_url`, `passkey_options_url`, `totp` (or null, same timestamps + `delete_url`), `totp_url`, `recovery_codes_remaining`, `recovery_codes_url`; since 1.3 `added_passkey` (label of the passkey just registered, or null) |
+| `account_security.html` | `csrf_token`, `messages`, `recent_auth`, `login_url`, `passkeys` (`[{ id, label, created, created_iso, last_used, last_used_iso, delete_url, added (1.3: the passkey this answer registered) }]`), `passkey_url`, `passkey_options_url`, `totp` (or null, same timestamps + `delete_url`), `totp_url`, `recovery_codes_remaining`, `recovery_codes_url`; since 1.3 `added_passkey` (label of the passkey just registered, or null); since 1.5 `account_deletion` (bool: the tenant's `allow_account_deletion`) and `delete_account_url` |
 | `totp_enroll.html` | `qr_svg` (trusted inline SVG), `secret_groups`, `confirm_url`, `csrf_token`, `code_error` (or null), `security_url`; since rc.4 `otpauth_uri` (the escaped `otpauth://` link, `#link-otpauth`, only on this `no-store` page) |
 | `recovery_codes.html` | `codes`, `codes_text`, `message`, `security_url` (shown once) |
 | `account_sessions.html` | `csrf_token`, `messages`, `sessions` (`[{ id, current, device, ip, created, created_iso, last_seen, last_seen_iso, revoke_url }]`), `other_count`, `revoke_others_url` |
@@ -310,6 +310,11 @@ Release 0.2 pages:
   (`method_row(id, heading_id, heading_level, title, description, status_class, status_text, …)`
   with a `{% call %}` block for the row's one action). An operator who overrides
   `account_security.html` may import it: `{% import "account_method_row.html" as methods %}`.
+  Since 1.5 the last section `account-delete` (class `anvil-danger-zone`, heading
+  `account-delete-heading`, text `account-delete-explain`) holds the form `account-delete-form`
+  with `account-delete-form-submit`; it is shown only while the tenant allows account deletion.
+  The confirmation step has `data-action="delete-account"`; the page after the deletion is
+  `message.html` with `body_key` `account_delete.done`.
   Each row has the parts `anvil-method-title` (the `h2`/`h3` with the existing heading id),
   `anvil-method-desc`, `anvil-method-status` (the status, shown once) and `anvil-method-action`.
   Since 1.3.0 (09.3-22) the macro takes `block_action=true` for an action with several fields:

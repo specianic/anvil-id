@@ -410,6 +410,8 @@ pub struct TenantSettings {
     pub par: ParSettings,
     /// Headless flow API settings (browser-mode origin allow-list).
     pub headless: HeadlessSettings,
+    /// Signed-in users may delete their own account from the account pages.
+    pub allow_account_deletion: bool,
 }
 
 impl From<CoreTenantSettings> for TenantSettings {
@@ -434,6 +436,7 @@ impl From<CoreTenantSettings> for TenantSettings {
             cimd: s.cimd.into(),
             par: s.par.into(),
             headless: s.headless.into(),
+            allow_account_deletion: s.allow_account_deletion,
         }
     }
 }
@@ -730,6 +733,8 @@ pub struct NewTenantSettings {
     pub par: ParSettings,
     /// Default: no extra origins.
     pub headless: HeadlessSettings,
+    /// Default `true`: users may delete their own account.
+    pub allow_account_deletion: bool,
 }
 
 impl Default for NewTenantSettings {
@@ -750,6 +755,7 @@ impl Default for NewTenantSettings {
             cimd: core.cimd.into(),
             par: core.par.into(),
             headless: core.headless.into(),
+            allow_account_deletion: core.allow_account_deletion,
         }
     }
 }
@@ -772,6 +778,7 @@ impl From<NewTenantSettings> for CoreTenantSettings {
             dcr: s.dcr.into(),
             par: s.par.into(),
             headless: s.headless.into(),
+            allow_account_deletion: s.allow_account_deletion,
         }
     }
 }
@@ -825,6 +832,9 @@ pub struct TenantSettingsPatch {
     /// origins are refused (422).
     #[serde(default)]
     pub headless: Option<HeadlessSettings>,
+    /// Whether users may delete their own account from the account pages.
+    #[serde(default)]
+    pub allow_account_deletion: Option<bool>,
 }
 
 impl TenantSettingsPatch {
@@ -851,7 +861,8 @@ impl TenantSettingsPatch {
             || self.dcr.is_some()
             || self.cimd.is_some()
             || self.par.is_some()
-            || self.headless.is_some();
+            || self.headless.is_some()
+            || self.allow_account_deletion.is_some();
         let settings = touched.then(|| CoreTenantSettings {
             registration: self.registration.map_or(current.registration, Into::into),
             require_verified_email: self
@@ -887,6 +898,9 @@ impl TenantSettingsPatch {
             headless: self
                 .headless
                 .map_or_else(|| current.headless.clone(), Into::into),
+            allow_account_deletion: self
+                .allow_account_deletion
+                .unwrap_or(current.allow_account_deletion),
         });
         (settings, captcha)
     }

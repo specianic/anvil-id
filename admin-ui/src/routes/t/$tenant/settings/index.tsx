@@ -1,8 +1,8 @@
 // Tenant sign-in & sign-up settings ("Admin sign-in" in the system tenant): who may sign up (registration mode, first), MFA policy, passwordless email
 // sign-in, automatic account linking, registration through upstream connections, the default page
 // language, bot protection (CAPTCHA), the token claim mapping of roles and permissions (tenant-wide
-// and in the active organization), the tenant PAR policy and the headless flow API's allowed
-// browser origins. One form with one Save (C-M12): a field-wise PATCH
+// and in the active organization), whether users may delete their own account, the tenant PAR
+// policy and the headless flow API's allowed browser origins. One form with one Save (C-M12): a field-wise PATCH
 // of the tenant that sends only what changed, and an unsaved-changes guard. Links to the other
 // settings pages follow. Deleting the tenant lives on the Tenant settings page (/t/$tenant/tenant).
 //
@@ -68,6 +68,7 @@ const SECTIONS = [
   { id: "social-login", title: "Social & enterprise login" },
   { id: "language", title: "Language" },
   { id: "token-claims", title: "Roles in tokens" },
+  { id: "account-deletion", title: "Account deletion" },
   { id: "advanced", title: "Advanced" },
   { id: "more-settings", title: "More settings" },
 ] as const;
@@ -136,6 +137,7 @@ interface Values {
   claims: Record<ClaimKey, RuleValues>;
   require_par: boolean;
   origins: string[];
+  allow_account_deletion: boolean;
 }
 
 function ruleValues(rule: TokenClaimRule | null | undefined, fallbackClaim: string): RuleValues {
@@ -177,6 +179,7 @@ function valuesFromTenant(t: TenantView): Values {
     },
     require_par: s.par.require_pushed_authorization_requests,
     origins: [...s.headless.allowed_origins],
+    allow_account_deletion: s.allow_account_deletion,
   };
 }
 
@@ -211,6 +214,8 @@ function patchBody(saved: Values, values: Values): TenantSettingsPatch {
   if (values.require_par !== saved.require_par)
     patch.par = { require_pushed_authorization_requests: values.require_par };
   if (!same(values.origins, saved.origins)) patch.headless = { allowed_origins: values.origins };
+  if (values.allow_account_deletion !== saved.allow_account_deletion)
+    patch.allow_account_deletion = values.allow_account_deletion;
   return patch;
 }
 
@@ -278,6 +283,7 @@ const PLACED = [
   "claims",
   "par",
   "headless",
+  "allow_account_deletion",
 ];
 const placed = (field: string) => PLACED.some((p) => field === p || field.startsWith(`${p}.`) || field.startsWith(`${p}[`));
 
@@ -724,6 +730,18 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
               </fieldset>
             );
           })}
+        </Section>
+
+        <Section id="account-deletion" testId="account-deletion-section">
+          <CheckboxField
+            label="Let people delete their own account"
+            name="allow_account_deletion"
+            checked={values.allow_account_deletion}
+            onChange={(e) => set("allow_account_deletion", e.target.checked)}
+            hint="Shows “Delete account” on the account's Security page. People must have signed in within the last 15 minutes and confirm. Turn it off to keep deleting accounts to administrators."
+            errors={errors.allow_account_deletion}
+            data-testid="allow-account-deletion"
+          />
         </Section>
 
         <Section id="advanced" testId="par-headless-form">

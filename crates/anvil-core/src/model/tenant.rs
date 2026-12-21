@@ -108,6 +108,10 @@ pub struct TenantSettings {
     /// `par`.
     #[serde(skip_serializing_if = "HeadlessSettings::is_default")]
     pub headless: HeadlessSettings,
+    /// Signed-in users may delete their own account from the account pages (default on;
+    /// settings written before 1.5 get it on).
+    #[serde(default = "default_true")]
+    pub allow_account_deletion: bool,
 }
 
 /// Tenant policy for pushed authorization requests (RFC 9126).
@@ -205,6 +209,7 @@ impl Default for TenantSettings {
             claims: ClaimMappingSettings::default(),
             par: ParSettings::default(),
             headless: HeadlessSettings::default(),
+            allow_account_deletion: true,
         }
     }
 }
@@ -651,6 +656,20 @@ mod tests {
         assert_eq!(s.captcha, None);
         let empty: TenantSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, TenantSettings::default());
+    }
+
+    #[test]
+    fn account_deletion_is_on_unless_turned_off() {
+        assert!(TenantSettings::default().allow_account_deletion);
+        // Settings stored before the switch existed get it on.
+        let before: TenantSettings =
+            serde_json::from_str(r#"{"registration":"open","auto_link":false}"#).unwrap();
+        assert!(before.allow_account_deletion);
+        let off: TenantSettings =
+            serde_json::from_str(r#"{"allow_account_deletion":false}"#).unwrap();
+        assert!(!off.allow_account_deletion);
+        let json = serde_json::to_value(&off).unwrap();
+        assert_eq!(json["allow_account_deletion"], false);
     }
 
     #[test]

@@ -14,11 +14,15 @@ export interface TenantSettings {
   mfa_policy: MfaPolicy;
   email_otp: boolean;
   magic_link: boolean;
+  allow_account_deletion: boolean;
   [extra: string]: unknown;
 }
 
 export type TenantSettingsPatch = Partial<
-  Pick<TenantSettings, 'registration' | 'require_verified_email' | 'mfa_policy' | 'email_otp' | 'magic_link'>
+  Pick<
+    TenantSettings,
+    'registration' | 'require_verified_email' | 'mfa_policy' | 'email_otp' | 'magic_link' | 'allow_account_deletion'
+  >
 >;
 
 async function adminFetch<T>(

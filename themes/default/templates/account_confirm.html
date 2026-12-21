@@ -3,8 +3,9 @@
     action with the same flow binding, the page's CSRF token and confirm=yes.
     Variables (besides page/account_base/account_nav/account_header): csrf_token, action_id
     (remove-passkey, remove-totp, regenerate-recovery-codes, revoke-app, unlink,
-    sign-out-others), question_key, explain_key, submit_key (catalog keys with argument
-    $subject), subject (passkey label, app or provider name, or ""), post_url, cancel_url.
+    sign-out-others, leave-organization, delete-account), question_key, explain_key,
+    submit_key (catalog keys with argument $subject), subject (passkey label, app or provider
+    name, the account's email, or ""), post_url, cancel_url.
     Selectors: section account-confirm (data-action = action_id), heading confirm-heading, form
     form-confirm with submit button form-confirm-submit, link link-confirm-cancel. -#}
 {% extends "account_base.html" %}

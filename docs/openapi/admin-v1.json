@@ -16055,6 +16055,11 @@
         "type": "object",
         "description": "Settings of a new tenant. Absent fields take their defaults; CAPTCHA is configured with\n`PATCH` once the tenant exists.",
         "properties": {
+          "allow_account_deletion": {
+            "type": "boolean",
+            "description": "Default `true`: users may delete their own account.",
+            "default": true
+          },
           "auto_link": {
             "type": "boolean",
             "description": "Default `true`.",
@@ -17509,9 +17514,14 @@
           "dcr",
           "cimd",
           "par",
-          "headless"
+          "headless",
+          "allow_account_deletion"
         ],
         "properties": {
+          "allow_account_deletion": {
+            "type": "boolean",
+            "description": "Signed-in users may delete their own account from the account pages."
+          },
           "auto_link": {
             "type": "boolean",
             "description": "Link an upstream identity automatically when it asserts a trusted, verified email equal\nto an existing account's verified email."
@@ -17590,6 +17600,13 @@
         "type": "object",
         "description": "Partial settings update: absent fields keep their current value. `captcha: null` disables\nCAPTCHA; an object enables or replaces it.",
         "properties": {
+          "allow_account_deletion": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether users may delete their own account from the account pages."
+          },
           "auto_link": {
             "type": [
               "boolean",

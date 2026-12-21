@@ -1507,6 +1507,12 @@ release 1.3 return_to: the account overview path exactly, its near misses refuse
 release 1.3 return_to: the account overview path exactly, its near misses refused|$W/account_return_to.rs|return_to_overview_lands_on_it_and_near_misses_are_ignored
 release 1.3 return_to: the account overview path exactly, its near misses refused|$W/account_overview.rs|signed_out_overview_signs_in_and_comes_back
 release 1.3 return_to: the account overview path exactly, its near misses refused|crates/anvil-web/src/ui/nav.rs|account_sign_in_returns_to_that_page
+account deletion: needs a recent sign-in|$W/account_deletion.rs|deletion_needs_a_recent_sign_in
+account deletion: csrf, flow cookie, same-origin and a session|$W/account_deletion.rs|deletion_without_a_valid_binding_changes_nothing
+account deletion: refused and hidden when the tenant turns it off|$W/account_deletion.rs|deletion_switched_off_is_hidden_and_refused
+account deletion: the system tenant's last administrator is refused|$W/account_deletion.rs|the_system_tenants_last_administrator_cannot_delete_their_account
+account deletion: user, session and refresh tokens gone, cookie cleared|$W/account_deletion.rs|deleting_the_account_works_without_javascript_and_ends_everything
+back-channel: every revocation path wakes the worker|$W/backchannel_wake.rs|account_deletion_wakes_the_worker
 EOF
 )
 

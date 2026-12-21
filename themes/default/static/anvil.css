@@ -850,6 +850,13 @@ body:has(main > .anvil-account-nav) .anvil-dev-banner {
   margin-top: var(--anvil-space-3);
 }
 
+/* Account deletion (account_security.html #account-delete): set apart by a rule in the danger
+   colour. */
+.anvil-account-section.anvil-danger-zone {
+  padding-top: var(--anvil-space-4);
+  border-top: 1px solid var(--anvil-danger);
+}
+
 /* Development mailbox (dev_mailbox.html, DX-04). */
 .anvil-mail {
   margin-top: var(--anvil-space-4);

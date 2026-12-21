@@ -23,7 +23,11 @@
     form credential-rename-{id} (field label-{id}, prefilled; button credential-rename-{id}-submit),
     posting to rename_url. It works without JavaScript. Right after an add, the one info message
     (account.passkey_registered) names the new passkey (passkey-added-name); there is no
-    second line. -#}
+    second line.
+    Account deletion (1.5): with account_deletion (the tenant's allow_account_deletion) the last
+    section account-delete holds the form account-delete-form (button
+    account-delete-form-submit) posting to delete_account_url; the server answers with the
+    confirmation step (data-action delete-account). No JavaScript. -#}
 {% extends "account_base.html" %}
 {% block account %}
 {% import "account_method_row.html" as methods %}
@@ -123,5 +127,16 @@
 {%- endcall %}
 {% endif %}
 </section>
+{% if account_deletion %}
+
+<section class="anvil-account-section anvil-danger-zone" id="account-delete" aria-labelledby="account-delete-heading">
+<h2 id="account-delete-heading">{{ t("account_delete.heading") }}</h2>
+<p id="account-delete-explain">{{ t("account_delete.explain") }}</p>
+<form id="account-delete-form" method="post" action="{{ delete_account_url }}">
+{{ csrf() }}
+<button type="submit" id="account-delete-form-submit" class="anvil-button-danger">{{ t("account_delete.submit") }}</button>
+</form>
+</section>
+{% endif %}
 <script src="{{ page.asset_base }}/webauthn.js" defer></script>
 {% endblock %}
