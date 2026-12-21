@@ -78,10 +78,13 @@ export async function expectWayForward(page: Page): Promise<void> {
 
 /**
  * The "way back" assertion for end-user account pages: the page offers a visible way back to the
- * application, the console, or the account overview.
+ * application, the console, or the account overview (the Overview entry, or on a phone "All
+ * settings", 09.3-22). The overview itself, where those lead, counts as its own way back.
  */
 export async function expectWayBack(page: Page): Promise<void> {
-  const ways = page.locator(['#link-back-to-app', '#link-console', '#account-nav-overview'].join(', '));
+  const ways = page.locator(
+    ['#link-back-to-app', '#link-console', '#account-nav-overview', '#account-nav-all', '#account-overview #overview-links'].join(', '),
+  );
   await expect(ways.filter({ visible: true }).first(), `no way back on ${page.url()}`).toBeVisible();
 }
 
@@ -154,10 +157,32 @@ export async function expectActionRow(page: Page, row: string, ids: string[]): P
 
 /**
  * The current item (`[aria-current="page"]`) of `nav` is fully inside the viewport and inside its
- * nav box, and the nav does not scroll sideways (09.3-18, N2). One synchronous evaluate, so it
- * also works with JavaScript off.
+ * nav box, and the nav does not scroll sideways (09.3-18, N2). On a phone the account overview
+ * shows no navigation (09.3-22): there its section list (`#overview-links`) must instead start
+ * inside the first viewport, above the cards. One synchronous evaluate, so it also works with
+ * JavaScript off.
  */
 export async function expectCurrentNavItemVisible(page: Page, nav = '#account-nav'): Promise<void> {
+  const overview = await page.evaluate((sel: string) => {
+    const n = document.querySelector(sel);
+    const current = n?.querySelector('[aria-current="page"]');
+    if (!n || current?.id !== 'account-nav-overview' || getComputedStyle(n).display !== 'none') return null;
+    const links = document.querySelector('#overview-links')?.getBoundingClientRect();
+    const cards = document.querySelector('#overview-cards')?.getBoundingClientRect();
+    return {
+      links: links ? { top: links.top, bottom: links.bottom, height: links.height } : null,
+      cards: cards ? { top: cards.top } : null,
+      viewport: window.innerHeight,
+    };
+  }, nav);
+  if (overview) {
+    const where = `the overview's section list on ${page.url()} (no navigation there on a phone)`;
+    expect(overview.links, where).not.toBeNull();
+    expect(overview.links!.height, `${where} is rendered`).toBeGreaterThan(0);
+    expect(overview.links!.bottom, `${where} is visible without scrolling`).toBeLessThanOrEqual(overview.viewport + 0.5);
+    expect(overview.links!.bottom, `${where} comes before the cards`).toBeLessThanOrEqual((overview.cards?.top ?? 0) + 0.5);
+    return;
+  }
   const report = await page.evaluate((sel: string) => {
     const n = document.querySelector(sel);
     if (!n) return { error: `${sel} not found` };
@@ -190,4 +215,61 @@ export async function expectCurrentNavItemVisible(page: Page, nav = '#account-na
   expect(r.item.left, `${where} inside its nav`).toBeGreaterThanOrEqual(r.nav.left - 0.5);
   expect(r.item.right, `${where} inside its nav`).toBeLessThanOrEqual(r.nav.right + 0.5);
   expect(r.scrollWidth, `${nav} does not scroll sideways on ${page.url()}`).toBeLessThanOrEqual(r.clientWidth);
+}
+
+/**
+ * The phone account navigation (09.3-22) at the current viewport (below 48rem): on the overview
+ * there is none; elsewhere the Overview entry is hidden, "All settings" (`#account-nav-all`)
+ * leads to the overview's section list, and when the page has a current item its group heading
+ * is visible on the line above it. Returns the nav height (0 on the overview) for the
+ * height-jump check. One synchronous evaluate, so it also works with JavaScript off.
+ */
+export async function expectPhoneAccountNav(page: Page): Promise<number> {
+  const r = await page.evaluate(() => {
+    const nav = document.querySelector('#account-nav');
+    if (!nav) return { error: '#account-nav not found' };
+    const shown = (e: Element | null) => !!e && e.getClientRects().length > 0;
+    const box = (e: Element) => {
+      const b = e.getBoundingClientRect();
+      return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, height: b.height };
+    };
+    const onOverview = !!document.querySelector('#account-overview');
+    const all = nav.querySelector('#account-nav-all');
+    const current = nav.querySelector('[aria-current="page"]');
+    const group = current?.closest('.anvil-account-nav-group');
+    const heading = group?.querySelector('.anvil-account-nav-heading') ?? null;
+    return {
+      error: '',
+      onOverview,
+      navShown: shown(nav),
+      navHeight: shown(nav) ? box(nav).height : 0,
+      overviewShown: shown(nav.querySelector('#account-nav-overview')),
+      allShown: shown(all),
+      allHref: all?.getAttribute('href') ?? '',
+      all: all && shown(all) ? box(all) : null,
+      current: current && shown(current) ? box(current) : null,
+      headingShown: shown(heading),
+      heading: heading && shown(heading) ? box(heading) : null,
+      headingText: heading?.textContent?.trim() ?? '',
+    };
+  });
+  expect(r.error, r.error).toBe('');
+  const where = page.url();
+  if (r.onOverview) {
+    expect(r.navShown, `no navigation on the overview on a phone (${where})`).toBe(false);
+    return 0;
+  }
+  expect(r.navShown, `navigation shown on ${where}`).toBe(true);
+  expect(r.overviewShown, `Overview entry hidden on a phone (All settings leads there) on ${where}`).toBe(false);
+  expect(r.allShown, `"All settings" visible on ${where}`).toBe(true);
+  expect(r.allHref, `"All settings" goes to the overview's section list on ${where}`).toMatch(
+    /\/ui\/account\/(\?[^#]*)?#overview-links$/,
+  );
+  expect(r.all!.height, `"All settings" is at least 24 px tall on ${where}`).toBeGreaterThanOrEqual(24);
+  if (r.current) {
+    expect(r.headingShown, `group label "${r.headingText}" visible on ${where}`).toBe(true);
+    expect(r.heading!.bottom, `group label above the pills on ${where}`).toBeLessThanOrEqual(r.current.top + 0.5);
+    expect(r.all!.bottom, `"All settings" on the label line on ${where}`).toBeLessThanOrEqual(r.current.top + 0.5);
+  }
+  return r.navHeight ?? 0;
 }

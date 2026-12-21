@@ -17,6 +17,13 @@
 // - 09.3-18: on a 390 px phone the current navigation item is visible on load (no sideways
 //   scrolling; Overview plus the current group), the header is at most 96 px high, emails do not
 //   break mid-word, no h2 repeats the page heading, and Overview stands above the groups.
+// - 09.3-22: on a phone the current group's label is visible above its pills, "All settings"
+//   (#account-nav-all) ends the label line and leads to the overview's section list, Overview is
+//   hidden and the overview itself has no navigation (its section list comes before the cards);
+//   the nav height varies by at most one row between sections. On desktop the email breaks only
+//   at "@", "." or "-", the overview cards' links share a bottom line, the passkey row keeps its
+//   text together with the action below it and no blank band after "Add a passkey", the
+//   Connected apps intro keeps the 28rem measure, and "Back to console" is a secondary button.
 //
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
 
@@ -36,7 +43,12 @@ import {
 } from '../lib/anvil';
 import { enrolTotp, signInDirect } from '../lib/account';
 import { expectConsoleHome } from '../lib/console';
-import { expectCurrentNavItemVisible, expectNoHorizontalOverflow, expectWayBack } from '../lib/layout';
+import {
+  expectCurrentNavItemVisible,
+  expectNoHorizontalOverflow,
+  expectPhoneAccountNav,
+  expectWayBack,
+} from '../lib/layout';
 
 const account = (path: string) => `${anvilUrl()}/ui/account/${path}`;
 
@@ -290,9 +302,17 @@ test('a system-tenant admin sees "Back to console" on every account page', async
     const back = page.locator('#account-header #link-console');
     await expect(back).toBeVisible();
     await expect(back).toHaveText('Back to console');
+    // 09.3-22: a secondary button like Sign out, not a small text link.
+    await expect(back).toHaveClass('anvil-button-secondary');
+    await expect(back).toHaveCSS('border-top-style', 'solid');
+    await expect(back).toHaveCSS('text-decoration-line', 'none');
     await expect(back).toHaveAttribute('href', `${anvilUrl()}/console/`);
     await expectWayBack(page);
   }
+  // 09.3-22: without 2-step verification, both methods' "Not set up" use the warning tone.
+  await page.goto(`${anvilUrl()}/t/system/ui/account/security`);
+  await expect(page.locator('#passkeys-empty')).toHaveClass('anvil-status-warn');
+  await expect(page.locator('#method-totp .anvil-method-status span')).toHaveClass('anvil-status-warn');
   await page.goto(`${anvilUrl()}/t/system/ui/account/`);
   await expectNoA11yViolations(page);
   await expectNoHorizontalOverflow(page, 390);
@@ -313,6 +333,7 @@ test('phone account frame: current item visible, compact header, whole emails, n
 }) => {
   const user = await newUser('area-phone');
   await signInDirect(page, user.email, user.password);
+  const navHeights = new Map<string, number>();
   for (const path of ACCOUNT_PAGES) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(account(path));
@@ -322,8 +343,10 @@ test('phone account frame: current item visible, compact header, whole emails, n
       await expectCurrentNavItemVisible(page);
     }
     await expectNoHorizontalOverflow(page, 390);
-    // Overview and the current group only; the others are hidden on a phone.
-    await expect(page.locator('#account-nav-overview')).toBeVisible();
+    // 09.3-22: the current group with its label, "All settings" at the end of the label line, no
+    // Overview entry, and no navigation on the overview itself.
+    const navHeight = await expectPhoneAccountNav(page);
+    if (navHeight > 0) navHeights.set(path, navHeight);
     const header = await page.locator('#account-header').boundingBox();
     expect(header?.height ?? 999, `header height on ${path || 'overview'}`).toBeLessThanOrEqual(96);
     const rects = await page.locator('#account-identity').evaluate((e) => e.getClientRects().length);
@@ -334,8 +357,19 @@ test('phone account frame: current item visible, compact header, whole emails, n
       expect(h2.trim().toLowerCase(), `h2 repeats the h1 on ${path || 'overview'}`).not.toContain(h1);
     }
   }
+  // The nav height does not jump between sections by more than one pill row (36 px + 8 px gap).
+  const heights = [...navHeights.values()];
+  expect(heights.length).toBeGreaterThan(0);
+  expect(Math.max(...heights) - Math.min(...heights), `nav heights ${JSON.stringify([...navHeights])}`).toBeLessThanOrEqual(44);
+  // "All settings" leads to the overview's section list, which comes before the cards.
+  await page.goto(account('password'));
+  await page.locator('#account-nav-all').click();
+  await expect(page).toHaveURL((url) => url.pathname === '/ui/account/' && url.hash === '#overview-links');
+  await expect(page.locator('#overview-links')).toBeInViewport();
+  await expectCurrentNavItemVisible(page);
   await page.goto(account(''));
-  expect(await page.locator('#overview-email').evaluate((e) => e.getClientRects().length)).toBe(1);
+  // One line (09.3-22: the address holds <wbr> break points, so count line breaks, not boxes).
+  expect(await lineBreaks(page, '#overview-email')).toEqual([]);
   await expect(page.locator('#account-header .anvil-brand-row .anvil-tenant')).toHaveCSS('font-weight', '600');
   await expect(page.locator('#account-header #brand-monogram')).toBeVisible();
   await page.goto(account('email'));
@@ -365,4 +399,79 @@ test('a 64-character address fits a 320 px screen on the account pages', async (
     await page.goto(account(path));
     await expectNoHorizontalOverflow(page, 320);
   }
+});
+
+/** Where the text of `selector` wraps: the characters before and after each line break. */
+async function lineBreaks(page: Page, selector: string): Promise<{ before: string; after: string }[]> {
+  return page.locator(selector).evaluate((el) => {
+    const out: { before: string; after: string }[] = [];
+    const text = el.textContent ?? '';
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const chars: { ch: string; top: number }[] = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      for (let i = 0; i < (n.textContent ?? '').length; i++) {
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + 1);
+        chars.push({ ch: n.textContent![i], top: r.getBoundingClientRect().top });
+      }
+    }
+    for (let i = 1; i < chars.length; i++) {
+      if (chars[i].top > chars[i - 1].top + 2) out.push({ before: chars[i - 1].ch, after: chars[i].ch });
+    }
+    if (chars.map((c) => c.ch).join('') !== text) throw new Error('text walk mismatch');
+    return out;
+  });
+}
+
+test('desktop account pages: whole emails, aligned card links, compact passkey row, one measure (09.3-22)', async ({
+  page,
+}) => {
+  const user = await newUser('area-desk');
+  await signInDirect(page, user.email, user.password);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await page.goto(account(''));
+  await expect(page.locator('#overview-email')).toHaveText(user.email);
+  for (const b of await lineBreaks(page, '#overview-email')) {
+    expect(
+      b.before === '@' || b.before === '-' || b.after === '.',
+      `the email breaks only after "@" or "-", or before "." (got ${JSON.stringify(b)})`,
+    ).toBe(true);
+  }
+  const links = await Promise.all(
+    ['#overview-edit-profile', '#overview-manage-security', '#overview-manage-sessions'].map((id) =>
+      page.locator(id).boundingBox(),
+    ),
+  );
+  const bottoms = links.map((b) => (b ? b.y + b.height : NaN));
+  expect(Math.max(...bottoms) - Math.min(...bottoms), `card link bottoms ${bottoms}`).toBeLessThanOrEqual(1);
+  // The side navigation lists every section: no second list on the overview, no "All settings".
+  await expect(page.locator('#overview-links')).toBeHidden();
+  await expect(page.locator('#account-nav-all')).toBeHidden();
+
+  await page.goto(account('security'));
+  const box = async (sel: string) => {
+    const b = await page.locator(sel).boundingBox();
+    if (!b) throw new Error(`${sel} not rendered`);
+    return b;
+  };
+  const title = await box('#passkeys-heading');
+  const intro = await box('#passkeys-intro');
+  const status = await box('#passkeys-status');
+  const action = await box('#method-passkeys .anvil-method-action');
+  expect(intro.y - (title.y + title.height), 'description right under the title').toBeLessThanOrEqual(8);
+  expect(status.y - (intro.y + intro.height), 'status right under the description').toBeLessThanOrEqual(8);
+  expect(action.y, 'the multi-field action sits under the text').toBeGreaterThanOrEqual(status.y + status.height);
+  // No blank band after "Add a passkey": the empty status line takes no space.
+  const add = page.locator('#passkey-register-submit');
+  await expect(add).toBeVisible();
+  await expect(page.locator('#passkey-register-status')).toBeHidden();
+  const addBox = await box('#passkey-register-submit');
+  const row = await box('#method-passkeys');
+  expect(row.y + row.height - (addBox.y + addBox.height), 'row ends after the button and its padding').toBeLessThanOrEqual(16.5);
+
+  await page.goto(account('apps'));
+  const appsIntro = await box('#apps-intro');
+  expect(appsIntro.width, 'Connected apps intro keeps the 28rem measure').toBeLessThanOrEqual(448.5);
 });

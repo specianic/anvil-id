@@ -26,7 +26,7 @@ import {
 } from '../lib/anvil';
 import { userSessions } from '../lib/admin';
 import { enrolTotp, signInDirect } from '../lib/account';
-import { expectCurrentNavItemVisible, expectNoHorizontalOverflow } from '../lib/layout';
+import { expectCurrentNavItemVisible, expectNoHorizontalOverflow, expectPhoneAccountNav } from '../lib/layout';
 
 const account = (path: string) => `${anvilUrl()}/ui/account/${path}`;
 
@@ -154,9 +154,13 @@ test('the overview and the security page work without JavaScript', async ({ page
   await expect(page.locator('#overview-sessions-count')).toBeVisible();
   await expect(page.locator('#account-nav-overview')).toHaveAttribute('aria-current', 'page');
 
-  // The section links are plain links.
+  // The section links are plain links. 09.3-22: the list is the phone's "All settings" (from
+  // 48rem the side navigation lists the same sections and the list is hidden).
+  await expect(page.locator('#overview-links')).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#overview-link-security').click();
   await expect(page).toHaveURL((url) => url.pathname.endsWith('/ui/account/security'));
+  await page.setViewportSize({ width: 1280, height: 720 });
   await expect(page.locator('#two-step-status')).toHaveAttribute('data-state', 'off');
   await expect(page.locator('#method-passkeys #passkeys-intro')).toBeVisible();
   await expect(page.locator('#method-totp #totp-begin-submit')).toBeVisible();
@@ -194,12 +198,18 @@ test('on a phone the current account section is visible without JavaScript', asy
       await expectCurrentNavItemVisible(page);
     }
     await expectNoHorizontalOverflow(page, 390);
+    // 09.3-22: the group label, "All settings" and no navigation on the overview, without JavaScript.
+    await expectPhoneAccountNav(page);
   }
-  // The other sections stay one tap away through the overview's section links.
-  await page.goto(account(''));
+  // The other sections stay one tap away: "All settings" leads to the overview's section links,
+  // which come before the cards.
+  await page.goto(account('sessions'));
+  await page.locator('#account-nav-all').click();
+  await expect(page).toHaveURL((url) => url.pathname === '/ui/account/' && url.hash === '#overview-links');
   for (const section of ['profile', 'email', 'password', 'security', 'sessions', 'apps']) {
     await expect(page.locator(`#overview-link-${section}`)).toBeVisible();
   }
+  await expect(page.locator('#overview-links')).toBeInViewport();
 });
 
 test('a console administrator without 2-step verification is warned, without JavaScript, on a phone', async ({

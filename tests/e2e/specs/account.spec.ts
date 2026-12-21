@@ -96,7 +96,9 @@ test('every account navigation entry opens its page and passes axe', async ({ pa
   await page.goto(account('profile'));
 
   const navIds = await page.locator('#account-nav a').evaluateAll((els) => els.map((e) => e.id));
-  expect(navIds.filter((id) => id !== 'account-nav-linked')).toEqual(ACCOUNT_NAV.map((n) => n.id));
+  // 09.3-22: "All settings" (the phone's way to every section, hidden on desktop) ends the list.
+  expect(navIds.filter((id) => id !== 'account-nav-linked')).toEqual([...ACCOUNT_NAV.map((n) => n.id), 'account-nav-all']);
+  await expect(page.locator('#account-nav-all')).toBeHidden();
 
   for (const entry of ACCOUNT_NAV) {
     await page.locator(`#${entry.id}`).click();
