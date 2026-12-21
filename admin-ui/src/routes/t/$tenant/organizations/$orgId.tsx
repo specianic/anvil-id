@@ -8,11 +8,11 @@
 // titles per section).
 import { Link, Outlet, createFileRoute, useMatchRoute } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
-import { ApiError } from "@/api/client";
 import { useOrganization } from "@/components/OrgForm";
 import { type Crumb, PageHeader } from "@/components/PageHeader";
+import { NotFound, isNotFound } from "@/components/NotFound";
 import { ProblemAlert } from "@/components/ProblemAlert";
-import { scrollCurrentIntoView, tabStripClass } from "@/components/form";
+import { scrollCurrentIntoView, TabStripFade, tabStripClass } from "@/components/form";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTenant } from "@/lib/tenant";
 
@@ -79,7 +79,6 @@ function OrganizationLayout() {
   const { orgId } = Route.useParams();
   const query = useOrganization(tenant, orgId);
   const section = useActiveSection();
-  const missing = query.error instanceof ApiError && query.error.status === 404;
   const listCrumb: Crumb = {
     label: "Organizations",
     to: "/t/$tenant/organizations",
@@ -95,17 +94,8 @@ function OrganizationLayout() {
       </div>
     );
   }
-  if (missing) {
-    return (
-      <div className="space-y-2" data-testid="org-not-found">
-        <PageHeader
-          title="Organization not found"
-          tenant={tenant}
-          crumbs={[listCrumb, { label: "Not found" }]}
-          description="It may have been deleted."
-        />
-      </div>
-    );
+  if (isNotFound(query.error)) {
+    return <NotFound kind="organization" tenant={tenant} list={{ label: "Organizations", to: "/t/$tenant/organizations" }} testId="org-not-found" />;
   }
   if (query.isError) {
     return (
@@ -159,24 +149,26 @@ function OrgSectionNav({ tenant, orgId }: { tenant: string; orgId: string }) {
   useEffect(() => scrollCurrentIntoView(nav.current?.querySelector("[aria-current=page]")), []);
   return (
     <nav ref={nav} aria-label="Organization sections">
-      <ul className={tabStripClass}>
-        {ORG_SECTIONS.map((s) => (
-          <li key={s.to} className="shrink-0">
-            <Link
-              to={s.to}
-              params={{ tenant, orgId }}
-              activeOptions={{ exact: s.exact }}
-              className={`text-muted-foreground -mb-px inline-block border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap ${focusRing}`}
-              activeProps={{
-                className: "border-foreground! text-foreground! font-medium",
-                "aria-current": "page",
-              }}
-            >
-              {s.label}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <TabStripFade>
+        <ul className={tabStripClass} data-tab-strip="">
+          {ORG_SECTIONS.map((s) => (
+            <li key={s.to} className="shrink-0">
+              <Link
+                to={s.to}
+                params={{ tenant, orgId }}
+                activeOptions={{ exact: s.exact }}
+                className={`text-muted-foreground -mb-px inline-block border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap ${focusRing}`}
+                activeProps={{
+                  className: "border-foreground! text-foreground! font-medium",
+                  "aria-current": "page",
+                }}
+              >
+                {s.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </TabStripFade>
     </nav>
   );
 }

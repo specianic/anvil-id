@@ -1,5 +1,5 @@
 // The action row at the end of a console form: primary submit, optional Cancel (a link back or a
-// button), and the save feedback in a live region. Stacks on a phone. Usage:
+// button), and the save feedback in a live region. Usage:
 //
 //   <FormActions
 //     submitLabel="Save changes"
@@ -8,6 +8,11 @@
 //     status={{ message: saved ? "Saved." : null }}
 //     testId="client-save"
 //   />
+//
+// The one phone rule for form actions (09.3-23, re-review F): below md a form's submit button is
+// full width, and buttons that share its row fill the row together (FormActions stacks them, the
+// standalone submit buttons carry `max-md:w-full`, a pair `max-md:flex-1`). The UX gate checks it
+// at phone width (lib/ux-gate.ts `actions`).
 import { Link } from "@tanstack/react-router";
 import { StatusMessage } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -29,15 +34,15 @@ interface FormActionsProps {
 
 export function FormActions({ submitLabel, pending, disabled, cancel, status, testId, describedBy }: FormActionsProps) {
   return (
-    <div className="space-y-3">
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+    <div className="space-y-3 max-md:w-full">
+      <div className="flex flex-col-reverse gap-2 md:flex-row md:items-center">
         {cancel &&
           ("onClick" in cancel ? (
-            <Button type="button" variant="outline" onClick={cancel.onClick} className="sm:order-2">
+            <Button type="button" variant="outline" onClick={cancel.onClick} className="md:order-2">
               Cancel
             </Button>
           ) : (
-            <Button asChild variant="outline" className="sm:order-2">
+            <Button asChild variant="outline" className="md:order-2">
               {/* Cancel targets are route paths supplied by the page. */}
               <Link to={cancel.to as never} params={cancel.params as never}>
                 Cancel
@@ -51,7 +56,7 @@ export function FormActions({ submitLabel, pending, disabled, cancel, status, te
           aria-busy={pending || undefined}
           aria-describedby={describedBy}
           data-testid={testId}
-          className="sm:order-1"
+          className="md:order-1"
         >
           {submitLabel}
         </Button>

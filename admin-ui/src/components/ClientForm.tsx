@@ -831,9 +831,9 @@ export function ClientForm({
         {users ? (
           <div className="sm:col-span-2">
             <CheckboxField
-              label="Require pushed authorization requests"
+              label="Send sign-in requests server-to-server first"
               name="require_pushed_authorization_requests"
-              hint="The app must send its sign-in requests to the pushed authorization request endpoint first (PAR, RFC 9126). The tenant can also require this for every app."
+              hint="The app must first send each sign-in request to AnvilID directly, so its parameters never travel in the browser URL (pushed authorization requests, PAR). The tenant can also require this for every app."
               checked={values.require_pushed_authorization_requests}
               onChange={(e) => set("require_pushed_authorization_requests", e.target.checked)}
               errors={errors.require_pushed_authorization_requests}

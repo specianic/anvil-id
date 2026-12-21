@@ -104,11 +104,16 @@ export function PageHeader({ title, tenant, crumbs, description, actions }: Page
       {tenant ? <TenantDocumentTitle title={title} tenant={tenant} /> : <DocumentTitle title={title} />}
       {crumbs && crumbs.length > 0 && <Breadcrumb crumbs={crumbs} />}
       {/* From md up: the h1 and the actions share row 1 (actions top-aligned, never pushed down by a
-          long description), the description spans row 2 under the title column. Below md the
-          actions wrap under the title block. */}
+          long description), the description spans row 2 under both columns (up to 65ch), so a wide
+          action row never squeezes it (09.3-23, re-review D). Below md the actions wrap under the
+          title block. */}
       <div className="grid grid-cols-1 items-start gap-x-3 gap-y-1 md:grid-cols-[minmax(0,1fr)_auto]">
         <h1 className="min-w-0 text-xl font-semibold break-words">{title}</h1>
-        {description && <p className="text-muted-foreground text-sm md:col-start-1 md:row-start-2">{description}</p>}
+        {description && (
+          <p className="text-muted-foreground max-w-prose text-sm md:col-span-2 md:col-start-1 md:row-start-2" data-testid="page-header-description">
+            {description}
+          </p>
+        )}
         {actions && (
           <div className="flex flex-wrap gap-2 max-md:mt-2 md:col-start-2 md:row-start-1 md:flex-nowrap md:justify-end" data-testid="page-header-actions">
             {actions}

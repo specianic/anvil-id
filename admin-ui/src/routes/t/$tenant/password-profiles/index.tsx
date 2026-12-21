@@ -111,8 +111,8 @@ function CreateProfileDialog({ open, onClose, onCreated }: { open: boolean; onCl
       : null;
 
   return (
-    <Modal open={open} onClose={close} title="New Firebase hash profile">
-      <form onSubmit={submit} noValidate className="space-y-4" aria-label="New Firebase hash profile" data-testid="profile-form">
+    <Modal open={open} onClose={close} title="Create profile">
+      <form onSubmit={submit} noValidate className="space-y-4" aria-label="Create profile" data-testid="profile-form">
         <p className="text-muted-foreground text-sm">
           Copy the values from the Firebase console (Authentication → Users → ⋮ → Password hash parameters). Imported
           Firebase records name this profile by its id.
@@ -188,7 +188,7 @@ function columnsFor(onDelete: (p: HashProfileView) => void) {
     }),
     col.accessor("id", {
       header: "Profile ID (used in import files)",
-      cell: (info) => <code className="text-xs break-all">{info.getValue()}</code>,
+      cell: (info) => <code className="text-xs wrap-anywhere">{info.getValue()}</code>,
     }),
     col.accessor("kind", {
       header: "Hash type",

@@ -49,7 +49,8 @@ test('console: rotate a tenant signing key immediately and see it in the JWKS', 
     await expect(
       table.getByRole('row').filter({ hasText: activeBefore.kid }).getByTestId('key-state'),
     ).toHaveText('Active');
-    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Overview');
+    // A sidebar page has no breadcrumb (09.3-23: one rule for every top-level page; the gate checks it).
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(0);
     // The JWKS URL is the tenant's published key set (from its discovery document).
     await expect(page.getByLabel('JWKS URL', { exact: true })).toHaveValue(/\/jwks$/);
     // Lifecycle data only: nothing that looks like key material is rendered.
@@ -60,6 +61,9 @@ test('console: rotate a tenant signing key immediately and see it in the JWKS', 
   });
 
   await test.step('the rotate dialog offers the enabled algorithms and passes axe', async () => {
+    // A disruptive action is secondary (outline), never the page's primary button (09.3-23).
+    await expect(page.getByTestId('rotate-key')).toHaveAttribute('data-variant', 'outline');
+    await expect(page.locator('main [data-slot=button][data-variant=default]:visible')).toHaveCount(0);
     await page.getByTestId('rotate-key').click();
     const dialog = page.getByRole('alertdialog', { name: 'Rotate signing key?' });
     await expect(dialog).toBeVisible();

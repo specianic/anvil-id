@@ -146,11 +146,15 @@ test('console: admin API clients are created, rotated and deleted in Admin API a
   await test.step('create with Read only: the secret is shown once next to a token request', async () => {
     await openTenantPage(page, 'system', 'api-clients');
     await page.getByTestId('api-client-create').click();
-    await expect(page.getByRole('heading', { level: 1, name: 'New admin API client' })).toBeVisible();
-    // 09.3-07: Security -> Admin API access breadcrumb and a Cancel back to the list.
+    await expect(page.getByRole('heading', { level: 1, name: 'Create admin API client' })).toBeVisible();
+    // 09.3-07: an Admin API access breadcrumb and a Cancel back to the list; 09.3-23: the crumbs
+    // start at the list (no unlinked "Security" group crumb).
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-    await expect(crumbs).toContainText('Security');
-    await expect(crumbs.getByRole('link', { name: 'Admin API access' })).toHaveAttribute('href', '/console/t/system/api-clients');
+    await expect(crumbs).not.toContainText('Security');
+    await expect(crumbs.getByRole('listitem').first().getByRole('link', { name: 'Admin API access' })).toHaveAttribute(
+      'href',
+      '/console/t/system/api-clients',
+    );
     await expect(page.getByTestId('api-client-form').getByRole('link', { name: 'Cancel' })).toHaveAttribute(
       'href',
       '/console/t/system/api-clients',
@@ -214,7 +218,7 @@ test('console: admin API clients are created, rotated and deleted in Admin API a
     expect(await listedClientIds(page)).toContain(clientId);
     await expect(page.getByTestId(`api-client-rotate-${clientId}`)).toBeEnabled();
     await page.goBack();
-    await expect(page.getByRole('heading', { level: 1, name: 'New admin API client' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create admin API client' })).toBeVisible();
     expect(await page.content()).not.toContain(firstSecret);
   });
 

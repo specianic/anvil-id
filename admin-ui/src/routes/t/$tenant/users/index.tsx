@@ -9,8 +9,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { Download, Ellipsis, Plus, Search, Upload, X } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Download, Plus, Search, Upload, X } from "lucide-react";
+import { type FormEvent, useId, useMemo, useState } from "react";
 import { type UserView, api, unwrap } from "@/api/client";
 import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
 import { AddAdministrator } from "@/components/AddAdministrator";
@@ -20,6 +20,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { StatusBadge } from "@/components/StatusBadge";
+import { OverflowMenu, menuItemClass } from "@/components/OverflowMenu";
 import { NEW_USER, UserForm, type UserFormValues, useSmtpAvailable, userName } from "@/components/UserForm";
 import { StatusMessage, controlClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -39,7 +40,7 @@ function columnsFor(tenant: string) {
         <Link
           to="/t/$tenant/users/$userId"
           params={{ tenant, userId: info.row.original.id }}
-          className="font-medium break-all underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="font-medium wrap-anywhere underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           {info.getValue()}
         </Link>
@@ -102,67 +103,22 @@ function useExportAll(tenant: string) {
   return { mutation, status };
 }
 
-/**
- * The page's secondary actions (Import users, Export all) behind one disclosure button: a plain
- * button with aria-expanded that shows a list of links/buttons below it. Escape and a click outside
- * close it; activating an item closes it too.
- */
+/** The page's secondary actions (Import users, Export all) in the header's overflow menu. */
 function MoreActions({ tenant, exportAll }: { tenant: string; exportAll: ReturnType<typeof useExportAll>["mutation"] }) {
   const canExport = useCanExportUsers();
-  const [open, setOpen] = useState(false);
   const menuId = useId();
   const hintId = `${menuId}-export-hint`;
   const formatId = `${menuId}-export-format`;
-  const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointer);
-    return () => document.removeEventListener("pointerdown", onPointer);
-  }, [open]);
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape" && open) {
-      e.stopPropagation();
-      setOpen(false);
-      buttonRef.current?.focus();
-    }
-  };
-
-  const itemClass =
-    "hover:bg-accent focus-visible:bg-accent flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50";
-
   return (
-    <div ref={rootRef} className="relative" onKeyDown={onKeyDown}>
-      <Button
-        ref={buttonRef}
-        type="button"
-        variant="outline"
-        size="sm"
-        aria-expanded={open}
-        aria-controls={menuId}
-        onClick={() => setOpen((o) => !o)}
-        data-testid="users-more-actions"
-      >
-        <Ellipsis aria-hidden="true" />
-        Import and export
-      </Button>
-      <div
-        id={menuId}
-        hidden={!open}
-        className="bg-popover text-popover-foreground absolute right-0 z-20 mt-1 w-64 rounded-md border p-1 shadow-md"
-      >
-        <ul className="space-y-0.5">
+    <OverflowMenu label="Import and export" testId="users-more-actions">
+      {(close) => (
+        <>
           <li>
             <Link
               to="/t/$tenant/users/import"
               params={{ tenant }}
-              className={itemClass}
-              onClick={() => setOpen(false)}
+              className={menuItemClass}
+              onClick={close}
               data-testid="import-users-link"
             >
               <Upload aria-hidden="true" className="size-4" />
@@ -172,9 +128,9 @@ function MoreActions({ tenant, exportAll }: { tenant: string; exportAll: ReturnT
           <li>
             <button
               type="button"
-              className={itemClass}
+              className={menuItemClass}
               onClick={() => {
-                setOpen(false);
+                close();
                 exportAll.mutate();
               }}
               disabled={!canExport || exportAll.isPending}
@@ -185,7 +141,7 @@ function MoreActions({ tenant, exportAll }: { tenant: string; exportAll: ReturnT
               {exportAll.isPending ? "Exporting…" : "Export all users"}
             </button>
             <p id={formatId} className="text-muted-foreground px-3 pb-1 text-xs">
-              One JSON record per line (NDJSON)
+              One JSON record per user, one per line (JSON Lines)
             </p>
             {!canExport && (
               <p id={hintId} className="text-muted-foreground px-3 pb-2 text-xs" data-testid="export-scope-missing">
@@ -193,9 +149,9 @@ function MoreActions({ tenant, exportAll }: { tenant: string; exportAll: ReturnT
               </p>
             )}
           </li>
-        </ul>
-      </div>
-    </div>
+        </>
+      )}
+    </OverflowMenu>
   );
 }
 
@@ -300,7 +256,7 @@ function EmailSearch({ value, onSearch }: { value: string; onSearch: (email: str
           onChange={(e) => setDraft(e.target.value)}
           placeholder="name@example.com"
           autoComplete="off"
-          className={cn(controlClass, "h-9 min-w-64 flex-1 sm:max-w-sm")}
+          className={cn(controlClass, "h-9 min-w-0 flex-1 sm:min-w-64 sm:max-w-sm")}
           aria-describedby={`${id}-hint`}
           data-testid="user-search"
         />

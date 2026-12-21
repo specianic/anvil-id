@@ -216,7 +216,7 @@ test('the attributes page works without JavaScript', async ({ browser }) => {
 
 async function newAttributeForm(page: Page, slug: string, name: string): Promise<void> {
   await openTenantPage(page, slug, 'attributes/new');
-  await expect(page.getByRole('heading', { level: 1, name: 'New attribute' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Create attribute' })).toBeVisible();
   await page.getByTestId('attribute-name').fill(name);
   await page.getByLabel('Editable by the user').check();
 }

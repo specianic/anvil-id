@@ -25,7 +25,7 @@ function columnsFor(tenant: string) {
         <Link
           to="/t/$tenant/attributes/$attributeName"
           params={{ tenant, attributeName: info.getValue() }}
-          className="font-mono font-medium break-all underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="font-mono font-medium wrap-anywhere underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           {info.getValue()}
         </Link>

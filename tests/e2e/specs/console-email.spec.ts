@@ -131,6 +131,22 @@ test('console email: delivery status, template preview, variables, 422 and a tes
       );
       // Scaled, not shrunk: the frame keeps the email layout width and is scaled to the column.
       expect(fit.frame.width, `preview scaled to the column at ${viewport.width} px`).toBeLessThanOrEqual(fit.box.width + 0.5);
+      // 09.3-23 (re-review C): on desktop the email is shown at 90 % or more, not about 79 %.
+      if (viewport.width >= 1280) {
+        expect(fit.frame.width, 'preview scale at desktop width').toBeGreaterThanOrEqual(0.9 * 600 - 0.5);
+      }
+      // No empty band under the default email: the frame's layout height exceeds the email's
+      // content by at most 100 px (longer emails scroll inside the frame).
+      // The content's height is where the body's last child ends (the root's scrollHeight is never
+      // below the frame's height, so it cannot show a band).
+      const layout = await html.locator('html').evaluate((el) => {
+        const body = el.ownerDocument.body;
+        const bottoms = Array.from(body.children).map((c) => c.getBoundingClientRect().bottom + el.scrollTop);
+        const margin = parseFloat(getComputedStyle(body).marginBottom) || 0;
+        return { content: Math.max(0, ...bottoms) + margin, frame: el.clientHeight };
+      });
+      expect(layout.content, 'the email has content').toBeGreaterThan(100);
+      expect(layout.frame - Math.min(layout.content, layout.frame), `empty band under the email at ${viewport.width} px`).toBeLessThanOrEqual(100);
     }
     await page.setViewportSize({ width: 1280, height: 720 });
 

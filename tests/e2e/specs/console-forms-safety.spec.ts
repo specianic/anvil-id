@@ -34,7 +34,7 @@ test('console: slug fill, typed organization delete, unsaved-changes guards, att
   let orgId = '';
   await test.step('the organization slug follows the display name until it is edited', async () => {
     await openTenantPage(page, slug, 'organizations/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'New organization' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create organization' })).toBeVisible();
     const name = page.getByTestId('org-display-name');
     const orgSlug = page.getByTestId('org-slug');
     await name.fill('Globex Holdings Ltd.');
@@ -111,13 +111,13 @@ test('console: slug fill, typed organization delete, unsaved-changes guards, att
     await openTenantPage(page, slug, 'attributes');
     await page.getByTestId('new-attribute').click();
     await expect(page).toHaveURL((url) => url.pathname === `/console/t/${slug}/attributes/new`);
-    await expect(page.getByRole('heading', { level: 1, name: 'New attribute' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create attribute' })).toBeVisible();
     await expect(page.getByTestId('attribute-form')).toBeVisible();
     await expect(page.getByTestId('attribute-name')).toBeEnabled();
 
     // Opened directly too, not as an attribute named "new".
     await openTenantPage(page, slug, 'attributes/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'New attribute' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create attribute' })).toBeVisible();
     await expect(page.getByTestId('attribute-form')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'new', exact: true })).toHaveCount(0);
     await expectNoA11yViolations(page);
@@ -132,7 +132,7 @@ test('console: slug fill, typed organization delete, unsaved-changes guards, att
 
   await test.step('a dirty role form asks before leaving; Stay keeps the input', async () => {
     await openTenantPage(page, slug, 'roles/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'New role' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create role' })).toBeVisible();
     await expect(page.getByTestId('role-submit')).toHaveCount(1);
     await page.getByTestId('role-name').fill('draft-role');
     await mainNavLink(page, 'Users').click();
@@ -152,7 +152,7 @@ test('console: slug fill, typed organization delete, unsaved-changes guards, att
 
   await test.step('a dirty webhook form triggers the browser prompt when the tab closes', async () => {
     await openTenantPage(page, slug, 'webhooks/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'New webhook endpoint' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create endpoint' })).toBeVisible();
     await expect(page.getByTestId('webhook-submit')).toHaveCount(1);
     // Real key presses: browsers only show beforeunload prompts after a user gesture.
     await page.getByTestId('webhook-name').click();

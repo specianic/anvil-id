@@ -275,7 +275,7 @@ function EventPicker({
                         }
                       />
                       <div className="min-w-0">
-                        <label htmlFor={boxId} className="font-mono text-xs break-all">
+                        <label htmlFor={boxId} className="font-mono text-xs wrap-anywhere">
                           {e.label}
                         </label>
                         <p id={descId} className="text-muted-foreground text-xs">
@@ -335,7 +335,7 @@ export function OneTimeSecret({
       {children}
       <div className="space-y-1">
         <p className="text-muted-foreground">{label}</p>
-        <code className="block rounded bg-muted px-2 py-1 break-all" data-testid={testId}>
+        <code className="block rounded bg-muted px-2 py-1 wrap-anywhere" data-testid={testId}>
           {value}
         </code>
       </div>

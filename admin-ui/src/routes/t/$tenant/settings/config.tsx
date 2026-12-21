@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { OneTimeSecret } from "@/components/WebhookForm";
-import { CheckboxField, StatusMessage, fileInputClass } from "@/components/form";
+import { CheckboxField, StatusMessage, SummaryChevron, fileInputClass, summaryClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { labelFor, useTenant } from "@/lib/tenant";
@@ -117,8 +117,11 @@ function PlanView({ plan }: { plan: ConfigPlan }) {
       <ChangeList title="Create" changes={plan.creates} />
       <ChangeList title="Update" changes={plan.updates} />
       <ChangeList title="Delete (only with prune)" changes={plan.deletes} />
-      <details>
-        <summary className="cursor-pointer text-sm">Plan as text</summary>
+      <details className="group">
+        <summary className={summaryClass}>
+          <SummaryChevron />
+          Plan as text
+        </summary>
         {/* Long lines scroll inside a focusable, named region (keyboard users can scroll it). */}
         <div
           role="region"
@@ -327,7 +330,6 @@ function ConfigPage() {
       <PageHeader
         title={title}
         tenant={tenant}
-        crumbs={[{ label: "Overview", to: "/t/$tenant", params: { tenant } }, { label: title }]}
         description="Keep the tenant's setup in a file: download it, review the changes a file would make, then apply them."
       />
       <Download />

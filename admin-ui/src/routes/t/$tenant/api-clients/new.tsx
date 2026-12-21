@@ -76,7 +76,7 @@ function NewApiClientPage() {
   if (tenant !== SYSTEM_TENANT) {
     return (
       <section className="space-y-4">
-        <PageHeader title="New admin API client" tenant={tenant} />
+        <PageHeader title="Create admin API client" tenant={tenant} />
         <p className="text-sm" data-testid="api-clients-not-available">
           Admin API clients live in the system tenant.{" "}
           <Link to="/t/$tenant/api-clients" params={{ tenant: SYSTEM_TENANT }} className="underline underline-offset-4">
@@ -140,9 +140,9 @@ function CreateApiClient() {
   return (
     <section className="space-y-4">
       <PageHeader
-        title={created ? "Admin API client created" : "New admin API client"}
+        title={created ? "Admin API client created" : "Create admin API client"}
         tenant={SYSTEM_TENANT}
-        crumbs={apiClientsCrumbs(created ? "Admin API client created" : "New admin API client")}
+        crumbs={apiClientsCrumbs(created ? "Admin API client created" : "Create admin API client")}
       />
       {created ? (
         <div className="max-w-3xl space-y-4">
@@ -176,9 +176,8 @@ function CreateApiClient() {
       ) : (
         <form onSubmit={submit} noValidate className="max-w-3xl space-y-5" data-testid="api-client-form">
           <p className="text-muted-foreground text-sm">
-            The client is confidential: it gets tokens with the <code>client_credentials</code> grant and sends its
-            secret in the Authorization header (<code>client_secret_basic</code>). It has no redirect URIs and cannot
-            sign users in.
+            The client is confidential: it gets tokens with its own ID and secret, sent in the Authorization header
+            (the OAuth client credentials grant). It has no redirect URIs and cannot sign users in.
           </p>
           <TextField
             label="Name"

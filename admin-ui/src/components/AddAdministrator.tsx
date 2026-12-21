@@ -158,10 +158,10 @@ export function AddAdministrator({ primary = false }: { primary?: boolean }) {
           )}
           {error ? <RoleProblem error={error} /> : null}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={close} disabled={pending}>
+            <Button type="button" variant="outline" className="max-md:flex-1" onClick={close} disabled={pending}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending || (!existing && email.trim() === "")} data-testid="add-administrator-submit">
+            <Button type="submit" className="max-md:flex-1" disabled={pending || (!existing && email.trim() === "")} data-testid="add-administrator-submit">
               {pending ? "Working…" : existing ? "Assign administrator role" : "Invite administrator"}
             </Button>
           </div>

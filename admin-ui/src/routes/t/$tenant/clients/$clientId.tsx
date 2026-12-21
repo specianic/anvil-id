@@ -9,7 +9,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Info, KeyRound, ShieldCheck } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { type ClientView, api, unwrap } from "@/api/client";
-import { useTenant, useTenantView } from "@/lib/tenant";
+import { labelFor, useTenant, useTenantView } from "@/lib/tenant";
 import {
   AUTH_METHOD_LABELS,
   CREATED_BY_HINTS,
@@ -23,6 +23,7 @@ import { DangerZone } from "@/components/DangerZone";
 import { IntegrationCard } from "@/components/IntegrationCard";
 import { NextSteps } from "@/components/NextSteps";
 import { PageHeader } from "@/components/PageHeader";
+import { NotFound, isNotFound } from "@/components/NotFound";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { StatusBadge } from "@/components/StatusBadge";
 import { OneTimeSecret } from "@/components/WebhookForm";
@@ -262,6 +263,9 @@ function ClientPage() {
   const environment = client?.managed_by === "environment";
   const hasSecret = client ? usesSecret(client) : false;
 
+  if (isNotFound(query.error)) {
+    return <NotFound kind="application" tenant={tenant} list={{ label: labelFor("/t/$tenant/clients", tenant), to: "/t/$tenant/clients" }} />;
+  }
   return (
     <section className="space-y-4">
       <PageHeader

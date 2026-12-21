@@ -32,7 +32,7 @@ function NewOrganizationPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="New organization"
+        title="Create organization"
         tenant={tenant}
         crumbs={[
           {
@@ -40,7 +40,7 @@ function NewOrganizationPage() {
             to: "/t/$tenant/organizations",
             params: { tenant },
           },
-          { label: "New organization" },
+          { label: "Create organization" },
         ]}
         description="A business customer of your application. Members, roles, SSO and branding are set up once it exists."
       />

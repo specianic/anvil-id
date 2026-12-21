@@ -29,7 +29,7 @@ function columnsFor(tenant: string) {
         <Link
           to="/t/$tenant/roles/$roleName"
           params={{ tenant, roleName: info.getValue() }}
-          className="font-mono font-medium break-all underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="font-mono font-medium wrap-anywhere underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           {info.getValue()}
         </Link>
@@ -47,7 +47,7 @@ function columnsFor(tenant: string) {
         info.getValue().length === 0 ? (
           <span className="text-muted-foreground">None</span>
         ) : (
-          <code className="block text-xs max-md:break-all md:truncate" title={info.getValue().join(" ")}>
+          <code className="block text-xs max-md:wrap-anywhere md:truncate" title={info.getValue().join(" ")}>
             {info.getValue().join(" ")}
           </code>
         ),

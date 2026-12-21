@@ -31,7 +31,7 @@ function TenantIdentity({ tenant }: { tenant: TenantView }) {
           <dt className="text-muted-foreground">URL name</dt>
           <dd>
             <code data-testid="tenant-slug">{tenant.slug}</code>{" "}
-            <span className="text-muted-foreground">(the slug, used in URLs; cannot be changed)</span>
+            <span className="text-muted-foreground">(used in its URLs; cannot be changed)</span>
           </dd>
         </dl>
       </CardContent>
@@ -92,10 +92,6 @@ function TenantSettingsPage() {
       <PageHeader
         title={labelFor("/t/$tenant/tenant", tenant)}
         tenant={tenant}
-        crumbs={[
-          { label: "Overview", to: "/t/$tenant", params: { tenant } },
-          { label: labelFor("/t/$tenant/tenant", tenant) },
-        ]}
         description="The tenant's name and address, and deleting it."
       />
       {query.isPending ? (

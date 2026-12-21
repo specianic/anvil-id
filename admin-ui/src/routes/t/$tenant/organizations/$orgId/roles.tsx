@@ -103,7 +103,7 @@ function OrgRolesPage() {
             info.getValue().length === 0 ? (
               <span className="text-muted-foreground">None</span>
             ) : (
-              <code className="text-xs break-all" data-testid={`org-role-${info.row.original.name}`}>
+              <code className="text-xs wrap-anywhere" data-testid={`org-role-${info.row.original.name}`}>
                 {info.getValue().join(" ")}
               </code>
             ),
@@ -176,7 +176,7 @@ function OrgRolesPage() {
       <Modal
         open={editing !== null}
         onClose={() => setEditing(null)}
-        title={editing === "new" ? "New organization role" : `Edit role ${editing?.name ?? ""}`}
+        title={editing === "new" ? "Create role" : `Edit role ${editing?.name ?? ""}`}
       >
         {editing !== null && (
           <OrgRoleForm

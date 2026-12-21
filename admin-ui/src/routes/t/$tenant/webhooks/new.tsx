@@ -148,7 +148,7 @@ function NewWebhookPage() {
     },
   });
   const created = create.data;
-  const title = created ? "Endpoint created" : "New webhook endpoint";
+  const title = created ? "Endpoint created" : "Create endpoint";
 
   return (
     <section className="space-y-4">

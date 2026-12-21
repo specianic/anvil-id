@@ -295,7 +295,7 @@ function CopyValue({ label, value, testId }: { label: string; value: string; tes
       <dt className="text-sm font-medium">{label}</dt>
       <dd className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <code className="bg-muted rounded px-2 py-1 text-sm break-all" data-testid={testId}>
+          <code className="bg-muted rounded px-2 py-1 text-sm wrap-anywhere" data-testid={testId}>
             {value}
           </code>
           <Button
@@ -439,6 +439,7 @@ function MetadataImport({
       <Button
         type="submit"
         variant="outline"
+        className="max-md:w-full"
         disabled={disabled || importMetadata.isPending}
         data-testid="saml-import-metadata"
       >
@@ -646,7 +647,7 @@ export function SamlConnectionForm({
           />
           {values.metadata_url && (
             <p className="text-muted-foreground text-sm" data-testid="saml-metadata-source">
-              Imported from <code className="break-all">{values.metadata_url}</code>.
+              Imported from <code className="wrap-anywhere">{values.metadata_url}</code>.
             </p>
           )}
         </fieldset>

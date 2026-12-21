@@ -21,7 +21,7 @@
 //   run), `import-submit` (the import, enabled after a check); report `import-report`
 //   (`data-dry-run`), `import-count-{created|updated|unchanged|conflict|rejected|weak}`, rows
 //   `import-row` (`data-line`, `data-outcome`, `data-reason`, `data-weak`)
-// - user page: `user-export`, `export-user`, `export-user-gdpr`
+// - user page: `user-export`, `user-more-actions` (the header's overflow menu), `export-user`, `export-user-gdpr`
 // - CSV (07.1-15): `import-csv-errors` (items carry `data-line`), `import-docs-link`, `import-example`
 //
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
@@ -176,7 +176,13 @@ test('console: import users with a dry run, sign in with the old bcrypt password
     const user = (await tenantUsers(token, slug)).find((u) => u.email === bcryptEmail);
     if (!user) throw new Error(`imported user ${bcryptEmail} not found`);
     await openTenantPage(page, slug, `users/${user.id}`);
-    await expect(page.getByTestId('user-export')).toBeVisible();
+    // 09.3-23: the downloads are secondary actions in the header's overflow menu, on the h1's row.
+    const header = page.getByTestId('page-header-actions');
+    const more = header.getByTestId('user-more-actions');
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await expect(header.getByTestId('export-user')).toBeEnabled();
 
     const single = await download(page, 'export-user');
     expect(single.name).toBe(`user-${user.id}.json`);
@@ -184,6 +190,8 @@ test('console: import users with a dry run, sign in with the old bcrypt password
     expect(single.text).not.toContain('$2a$');
     expect(single.text).not.toContain('$argon2');
 
+    await expect(page.getByRole('status').filter({ hasText: `Downloaded user-${user.id}.json.` })).toBeVisible();
+    await more.click();
     const gdpr = await download(page, 'export-user-gdpr');
     expect(gdpr.name).toBe(`user-${user.id}.gdpr.json`);
     expect(gdpr.text).toContain(bcryptEmail);

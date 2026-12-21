@@ -97,7 +97,7 @@ function SessionsPage() {
         col.accessor("user_agent", {
           header: "User agent",
           meta: { truncate: true },
-          cell: (info) => <span className="text-xs max-md:break-all">{info.getValue() ?? "—"}</span>,
+          cell: (info) => <span className="text-xs max-md:wrap-anywhere">{info.getValue() ?? "—"}</span>,
         }),
         col.accessor("created_at", { header: "Created", meta: { mobile: "hidden" }, cell: (info) => formatDateTime(info.getValue()) }),
         col.accessor("last_seen_at", { header: "Last seen", cell: (info) => formatDateTime(info.getValue()) }),

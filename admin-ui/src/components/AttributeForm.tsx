@@ -17,7 +17,9 @@ import {
   SelectField,
   TextField,
   TextareaField,
+  SummaryChevron,
   fieldErrors,
+  summaryClass,
 } from "@/components/form";
 import { CodeBlock } from "@/components/CodeBlock";
 import { FormActions } from "@/components/FormActions";
@@ -494,10 +496,11 @@ export function AttributeForm({ mode, initial, submitLabel, pending, error, onSu
         <details
           open={rawOpen}
           onToggle={(e) => setRawOpen(e.currentTarget.open)}
-          className="space-y-3 rounded-md border p-4"
+          className="group space-y-3"
           data-testid="attribute-schema-editor"
         >
-          <summary className="cursor-pointer text-sm font-medium">
+          <summary className={summaryClass}>
+            <SummaryChevron />
             Edit as JSON Schema
           </summary>
           <div className="mt-3 space-y-2">

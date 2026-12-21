@@ -12,6 +12,7 @@ import { DangerZone } from "@/components/DangerZone";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
+import { NotFound, isNotFound } from "@/components/NotFound";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import {
   type RoleDto,
@@ -126,7 +127,7 @@ function AssignUser({ role }: { role: RoleDto }) {
             data-testid="role-assign-email"
           />
         </div>
-        <Button type="submit" variant="outline" className="sm:mt-6" disabled={assign.isPending} data-testid="role-assign-submit">
+        <Button type="submit" variant="outline" className="max-md:w-full md:mt-6" disabled={assign.isPending} data-testid="role-assign-submit">
           {assign.isPending ? "Assigning…" : "Assign role"}
         </Button>
       </div>
@@ -294,6 +295,9 @@ function RolePage() {
   });
 
   const name = query.data?.name ?? roleName;
+  if (isNotFound(query.error)) {
+    return <NotFound kind="role" tenant={tenant} list={{ label: labelFor("/t/$tenant/roles", tenant) || "Roles", to: "/t/$tenant/roles" }} />;
+  }
   return (
     <section className="space-y-4">
       <PageHeader

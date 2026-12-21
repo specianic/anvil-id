@@ -209,7 +209,7 @@ export function OrgRoleAssignments({ tenant, org, userId }: { tenant: string; or
             >
               <span className="font-mono font-medium">{r.name}</span>
               <ScopeBadge scope={r.scope} />
-              {r.permissions.length > 0 && <code className="text-muted-foreground text-xs break-all">{r.permissions.join(" ")}</code>}
+              {r.permissions.length > 0 && <code className="text-muted-foreground text-xs wrap-anywhere">{r.permissions.join(" ")}</code>}
               <Button
                 type="button"
                 variant="outline"

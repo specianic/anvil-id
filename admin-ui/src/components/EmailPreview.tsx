@@ -28,8 +28,13 @@ import { type EmailKind, TEMPLATE_FIELD_LABELS, type TemplateField } from "@/lib
 const DEBOUNCE_MS = 400;
 /** The layout width of the HTML preview, in CSS pixels: the width emails are designed for. */
 export const EMAIL_WIDTH = 600;
-/** The layout height of the HTML preview; longer emails scroll inside the frame. */
-const EMAIL_HEIGHT = 800;
+/**
+ * The layout height of the HTML preview; longer emails scroll inside the frame. The frame cannot
+ * follow its content's height: the sandbox (opaque origin) keeps the console from reading the
+ * frame's document, and the sandbox is not weakened for it. 520 px holds the default templates
+ * (about 470 px) without an empty band (09.3-23, re-review C: 800 px left about 260 px empty).
+ */
+const EMAIL_HEIGHT = 520;
 
 interface EmailPreviewProps {
   tenant: string;
@@ -97,7 +102,7 @@ function ScaledEmailFrame({ html }: { html: string }) {
   return (
     <div
       ref={boxRef}
-      className="w-full max-w-[602px] overflow-hidden rounded-md border bg-white h-[calc(var(--preview-height,800px)+2px)]"
+      className="w-full max-w-[602px] overflow-hidden rounded-md border bg-white h-[calc(var(--preview-height,520px)+2px)]"
       data-testid="email-preview-frame"
     >
       <iframe
@@ -106,7 +111,7 @@ function ScaledEmailFrame({ html }: { html: string }) {
         srcDoc={html}
         width={EMAIL_WIDTH}
         height={EMAIL_HEIGHT}
-        className="block h-[800px] w-[600px] origin-top-left bg-white [scale:var(--preview-scale,1)]"
+        className="block h-[520px] w-[600px] origin-top-left bg-white [scale:var(--preview-scale,1)]"
         data-testid="email-preview-html"
       />
     </div>
@@ -222,7 +227,7 @@ export function TestEmailForm({ tenant, variant = "default" }: { tenant: string;
         onChange={(e) => setTo(e.target.value)}
         errors={errors.to}
       />
-      <Button type="submit" variant={variant} disabled={send.isPending} aria-busy={send.isPending || undefined}>
+      <Button type="submit" variant={variant} className="max-md:w-full" disabled={send.isPending} aria-busy={send.isPending || undefined}>
         Send test email
       </Button>
       <div aria-live="polite" role="status" data-testid="smtp-test-result">

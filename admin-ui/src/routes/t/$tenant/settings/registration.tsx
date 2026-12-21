@@ -454,7 +454,7 @@ function InitialAccessTokens({ tenant }: { tenant: TenantView }) {
             />
           </div>
           {/* Secondary: the page's primary action is "Save registration settings" (one primary per page). */}
-          <Button type="submit" variant="outline" disabled={create.isPending} data-testid="create-iat">
+          <Button type="submit" variant="outline" className="max-md:w-full" disabled={create.isPending} data-testid="create-iat">
             {create.isPending ? "Creating…" : "Create token"}
           </Button>
         </form>
@@ -503,10 +503,6 @@ function RegistrationPage() {
       <PageHeader
         title={labelFor("/t/$tenant/settings/registration", tenant)}
         tenant={tenant}
-        crumbs={[
-          { label: "Overview", to: "/t/$tenant", params: { tenant } },
-          { label: labelFor("/t/$tenant/settings/registration", tenant) },
-        ]}
         description={
           <span data-testid="registration-explainer">
             Lets apps register themselves with this tenant (dynamic client registration, RFC 7591, and Client ID

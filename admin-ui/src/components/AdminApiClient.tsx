@@ -14,9 +14,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 export const ENVIRONMENT_CLIENT_DOCS_URL = "https://specianic.github.io/anvil-id/OPERATIONS.html#automation-admin-client";
 
 /** The breadcrumb of the Admin API access pages ("Security" has no page of its own). */
-export function apiClientsCrumbs(current?: string): Crumb[] {
-  const list: Crumb = { label: "Admin API access", to: "/t/$tenant/api-clients", params: { tenant: SYSTEM_TENANT } };
-  return current ? [{ label: "Security" }, list, { label: current }] : [{ label: "Security" }, { label: list.label }];
+export function apiClientsCrumbs(current: string): Crumb[] {
+  // A sidebar page (the list) has no breadcrumb; the pages below it start at the list (09.3-23).
+  return [{ label: "Admin API access", to: "/t/$tenant/api-clients", params: { tenant: SYSTEM_TENANT } }, { label: current }];
 }
 
 /** Shown next to disabled create, rotate and delete controls. */

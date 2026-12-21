@@ -169,7 +169,7 @@ function InvitationsPage() {
         col.accessor("email", {
           header: "Email",
           cell: (info) => (
-            <span className="break-all" data-testid="invitation-email">
+            <span className="wrap-anywhere" data-testid="invitation-email">
               {info.getValue()}
             </span>
           ),

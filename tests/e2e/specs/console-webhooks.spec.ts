@@ -61,7 +61,7 @@ test('console: webhook endpoint, signed test delivery, redelivery, rotation and 
 
   await test.step('the form refuses an endpoint without events', async () => {
     await page.getByTestId('new-webhook').click();
-    await expect(page.getByRole('heading', { level: 1, name: 'New webhook endpoint' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create endpoint' })).toBeVisible();
     await page.getByTestId('webhook-name').fill('sink');
     await page.getByTestId('webhook-url').fill(sink!.url);
     await page.getByTestId('webhook-submit').click();

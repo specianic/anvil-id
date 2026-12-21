@@ -142,12 +142,12 @@ function WebSteps({ client, issuer }: { client: ClientView; issuer: string }) {
         <li data-testid="next-steps-redirect">
           {registered ? (
             <>
-              The example signs in at <code className="font-mono break-all">{q.redirectUri}</code>, which is one of
+              The example signs in at <code className="font-mono wrap-anywhere">{q.redirectUri}</code>, which is one of
               this application&apos;s redirect URIs.
             </>
           ) : (
             <>
-              The example signs in at <code className="font-mono break-all">{q.redirectUri}</code>: add it to the
+              The example signs in at <code className="font-mono wrap-anywhere">{q.redirectUri}</code>: add it to the
               redirect URIs in the application&apos;s settings.
             </>
           )}

@@ -29,7 +29,7 @@ function leaveDialog(page: Page) {
 /** Opens the new-connection form for a generic OpenID Connect provider. */
 async function openNewOidcForm(page: Page, tenantSlug: string) {
   await openTenantPage(page, tenantSlug, 'connections/new');
-  await expect(page.getByRole('heading', { level: 1, name: 'New connection' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Create connection' })).toBeVisible();
   await page.getByTestId('connection-kind-oidc').check();
   const form = page.getByTestId('connection-form');
   await expect(form).toBeVisible();

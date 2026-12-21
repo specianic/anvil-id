@@ -13,7 +13,6 @@ import {
   ADMIN_WRITE_HINT,
   ENVIRONMENT_CLIENT_DOCS_URL,
   TokenRequest,
-  apiClientsCrumbs,
   isAdminApiClient,
   useCanWriteAdminClients,
 } from "@/components/AdminApiClient";
@@ -87,7 +86,7 @@ function columnsFor(canWrite: boolean, hintId: string, onAction: (a: Action) => 
       header: "Client ID",
       meta: { truncate: true },
       cell: (info) => (
-        <code className="text-xs max-md:break-all" data-testid="api-client-id">
+        <code className="text-xs max-md:wrap-anywhere" data-testid="api-client-id">
           {info.getValue()}
         </code>
       ),
@@ -230,7 +229,6 @@ function ApiClientsList() {
       <PageHeader
         title="Admin API access"
         tenant={SYSTEM_TENANT}
-        crumbs={apiClientsCrumbs()}
         description="Clients that scripts, CI jobs and test suites use to call the admin API."
         actions={
           canWrite ? (
@@ -255,9 +253,9 @@ function ApiClientsList() {
       )}
       <div className="text-muted-foreground max-w-3xl space-y-2 text-sm">
         <p>
-          An admin API client is a confidential client of the system tenant that gets access tokens with the{" "}
-          <code>client_credentials</code> grant and calls the admin API: provisioning scripts, CI jobs and test
-          suites. Its scopes decide what it may do. <strong>A client with admin:write is a full system
+          An admin API client is a confidential client of the system tenant that gets access tokens with its own ID
+          and secret (the OAuth client credentials grant) and calls the admin API: provisioning scripts, CI jobs and
+          test suites. Its scopes decide what it may do. <strong>A client with admin:write is a full system
           administrator</strong>; give a script only the scopes it needs.
         </p>
         <p>

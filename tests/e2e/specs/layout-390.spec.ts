@@ -333,7 +333,7 @@ test('console pages with the mobile menu', async ({ page }) => {
     {
       path: 't/default/connections/new',
       label: 'new connection',
-      ready: () => expect(page.getByRole('heading', { level: 1, name: 'New connection' })).toBeVisible(),
+      ready: () => expect(page.getByRole('heading', { level: 1, name: 'Create connection' })).toBeVisible(),
     },
     {
       path: 't/default/settings',

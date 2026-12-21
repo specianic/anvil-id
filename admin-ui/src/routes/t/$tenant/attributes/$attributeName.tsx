@@ -12,6 +12,7 @@ import {
 } from "@/components/AttributeForm";
 import { DangerZone } from "@/components/DangerZone";
 import { PageHeader } from "@/components/PageHeader";
+import { NotFound, isNotFound } from "@/components/NotFound";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -105,6 +106,9 @@ function AttributePage() {
         }),
       ),
   });
+  if (isNotFound(query.error)) {
+    return <NotFound kind="attribute" tenant={tenant} list={{ label: labelFor("/t/$tenant/attributes", tenant) || "Attributes", to: "/t/$tenant/attributes" }} />;
+  }
   return (
     <section className="space-y-4">
       <PageHeader

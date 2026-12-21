@@ -236,7 +236,7 @@ test('console: client PAR/agent/headless fields, tenant PAR and origins, hash pr
     await openTenantPage(page, slug, 'users');
     await openSectionFromNav(page, slug, 'Password import', 'password-profiles');
     await page.getByTestId('new-profile').click();
-    const dialog = page.getByRole('dialog', { name: 'New Firebase hash profile' });
+    const dialog = page.getByRole('dialog', { name: 'Create profile' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('profile-signer-key')).toHaveAttribute('type', 'password');
     await expectNoA11yViolations(page);

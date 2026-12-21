@@ -556,16 +556,17 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
           <CheckboxField
             label="Apps must send sign-in requests server-to-server first"
             name="require_pushed_authorization_requests"
-            hint="Pushed authorization requests (PAR, RFC 9126) for every application of this tenant: the request parameters never travel in the browser URL. Applications can also require it individually."
+            hint="Every application of this tenant first sends its sign-in request to AnvilID directly, so the request parameters never travel in the browser URL (pushed authorization requests, PAR). Applications can also require it individually."
             checked={values.require_par}
             onChange={(e) => set("require_par", e.target.checked)}
             errors={parErrors}
             data-testid="tenant-require-par"
           />
           <fieldset className="space-y-3 rounded-md border p-4" data-testid="headless-origins">
-            <legend className="px-1 text-sm font-medium">Browser apps that may build their own sign-in screens</legend>
+            {/* A short legend: a long one wraps across the fieldset border on a phone (re-review E). */}
+            <legend className="px-1 text-sm font-medium">Own sign-in screens</legend>
             <p className="text-muted-foreground text-sm">
-              Single-page apps on these exact origins may call the headless flow API from the browser. Use{" "}
+              Browser apps that build their own sign-in screens. Single-page apps on these exact origins may call the headless flow API from the browser. Use{" "}
               <code>https://host[:port]</code> without a path or wildcard; the app must be on the same site as the
               issuer. Empty: only the tenant's own origin. At most 50.
             </p>
@@ -577,7 +578,7 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
               <ul className="space-y-1">
                 {values.origins.map((origin) => (
                   <li key={origin} className="flex items-center gap-2" data-testid="headless-origin" data-origin={origin}>
-                    <code className="text-sm break-all">{origin}</code>
+                    <code className="text-sm wrap-anywhere">{origin}</code>
                     <Button
                       type="button"
                       variant="outline"
@@ -736,7 +737,6 @@ function SignInSettingsPage() {
       <PageHeader
         title={title}
         tenant={tenant}
-        crumbs={[{ label: "Overview", to: "/t/$tenant", params: { tenant } }, { label: title }]}
         description="Who can create an account, how people sign in, and what their tokens carry."
       />
       {query.isPending ? (

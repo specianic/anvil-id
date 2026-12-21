@@ -218,7 +218,7 @@ export function OrgForm({ editing, initial, submitLabel, pending, error, onSubmi
           hint={
             editing
               ? "The organization's slug: unique in the tenant. Applications may pass it as the organization authorization parameter."
-              : "The organization's slug, filled in from the display name until you change it. Unique in the tenant; applications may pass it as the organization authorization parameter."
+              : "The organization's URL name, filled in from the display name until you change it. Unique in the tenant; applications may pass it as the organization authorization parameter."
           }
           errors={local.slug ?? server.slug}
           autoComplete="off"

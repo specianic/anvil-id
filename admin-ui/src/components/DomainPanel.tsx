@@ -61,7 +61,7 @@ function CopyLine({ label, value, testId }: { label: string; value: string; test
       <dt className="text-sm font-medium">{label}</dt>
       <dd className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <code className="bg-muted rounded px-2 py-1 text-sm break-all" data-testid={testId}>
+          <code className="bg-muted rounded px-2 py-1 text-sm wrap-anywhere" data-testid={testId}>
             {value}
           </code>
           <Button
@@ -296,7 +296,7 @@ function DomainCard({
     <Card data-testid="domain-card" data-domain={domain.domain} data-status={domain.status}>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          <h2 className="break-all">{domain.domain}</h2>
+          <h2 className="wrap-anywhere">{domain.domain}</h2>
           <DomainStatus domain={domain} />
           {domain.routing && <StatusBadge tone="info">Routed</StatusBadge>}
         </CardTitle>

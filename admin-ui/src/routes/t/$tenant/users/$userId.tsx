@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { Ban, CircleCheck, KeyRound, MailCheck, Pencil, ShieldOff } from "lucide-react";
+import { Ban, CircleCheck, Download, KeyRound, MailCheck, Pencil, ShieldOff } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError, type UserView, api, unwrap } from "@/api/client";
 import { useAuth } from "@/auth/AuthProvider";
@@ -24,9 +24,11 @@ import {
   valueToText,
 } from "@/components/AttributeForm";
 import { ConfirmDialog, Modal } from "@/components/ConfirmDialog";
+import { NotFound, isNotFound } from "@/components/NotFound";
+import { OverflowMenu, menuItemClass } from "@/components/OverflowMenu";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { type RoleDto, RoleProblem } from "@/components/RoleForm";
-import { type FieldErrors, SelectField, StatusMessage, scrollCurrentIntoView, tabStripClass } from "@/components/form";
+import { type FieldErrors, SelectField, StatusMessage, scrollCurrentIntoView, TabStripFade, tabStripClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -106,10 +108,10 @@ function UserDetails({ user }: { user: UserView }) {
         <CardContent>
           <dl className="divide-y">
             <Field label="ID">
-              <code className="break-all">{user.id}</code>
+              <code className="wrap-anywhere">{user.id}</code>
             </Field>
             <Field label="Email">
-              <span className="break-all">{user.email}</span>
+              <span className="wrap-anywhere">{user.email}</span>
             </Field>
             <Field label="Email verified">{user.email_verified ? "Yes" : "No"}</Field>
             <Field label="Username">{user.username ?? "—"}</Field>
@@ -393,8 +395,8 @@ function UserAccountActions({ user, account }: { user: UserView; account: Accoun
           </div>
           {smtpAvailable === false && <NoSmtpWarning action="Sending a password reset" />}
           <p className="text-muted-foreground text-xs">
-            Edit and Block are at the top of the page. The password reset email links to the tenant's recovery page and
-            is valid for one hour. Blocked users get no reset email.
+            The password reset email links to the tenant's recovery page and is valid for one hour. Blocked users get no
+            reset email.
           </p>
         </CardContent>
       </Card>
@@ -500,7 +502,7 @@ function sessionColumns(revoke: (session: SessionView) => void) {
     sessionCol.accessor("ip", { header: "IP address", cell: (info) => info.getValue() ?? "—" }),
     sessionCol.accessor("user_agent", {
       header: "User agent",
-      cell: (info) => <span className="line-clamp-2 max-w-xs text-xs break-all">{info.getValue() ?? "—"}</span>,
+      cell: (info) => <span className="line-clamp-2 max-w-xs text-xs wrap-anywhere">{info.getValue() ?? "—"}</span>,
     }),
     sessionCol.accessor("amr", { header: "Methods", cell: (info) => <code className="text-xs">{info.getValue().join(", ")}</code> }),
     sessionCol.display({
@@ -525,7 +527,7 @@ const credentialCol = createColumnHelper<DataTableFeatures, CredentialView>();
 function credentialColumns(remove: (credential: CredentialView) => void) {
   return credentialCol.columns([
     credentialCol.accessor("kind", { header: "Kind", cell: (info) => CREDENTIAL_KIND_LABELS[info.getValue()] }),
-    credentialCol.accessor("label", { header: "Label", cell: (info) => <span className="break-all">{info.getValue()}</span> }),
+    credentialCol.accessor("label", { header: "Label", cell: (info) => <span className="wrap-anywhere">{info.getValue()}</span> }),
     credentialCol.accessor("created_at", { header: "Added", cell: (info) => formatDateTime(info.getValue()) }),
     credentialCol.accessor("last_used_at", { header: "Last used", cell: (info) => formatDateTime(info.getValue()) }),
     credentialCol.display({
@@ -563,7 +565,7 @@ function roleColumns(tenant: string, remove: (role: RoleDto) => void) {
     }),
     roleCol.accessor("permissions", {
       header: "Permissions",
-      cell: (info) => <code className="text-xs break-all">{info.getValue().join(" ") || "—"}</code>,
+      cell: (info) => <code className="text-xs wrap-anywhere">{info.getValue().join(" ") || "—"}</code>,
     }),
     roleCol.display({
       id: "actions",
@@ -831,7 +833,7 @@ function UserRoles({ userId }: { userId: string }) {
               data-testid="assign-role-select"
             />
           </div>
-          <Button type="submit" disabled={!selected || assign.isPending} data-testid="assign-role">
+          <Button type="submit" className="max-md:w-full" disabled={!selected || assign.isPending} data-testid="assign-role">
             {assign.isPending ? "Assigning…" : "Assign role"}
           </Button>
           <Link to="/t/$tenant/roles" params={{ tenant }} className="text-sm underline underline-offset-4">
@@ -986,7 +988,7 @@ function UserAttributesForm({
           </dl>
         </div>
       )}
-      <Button type="submit" disabled={save.isPending} data-testid="save-user-attributes">
+      <Button type="submit" className="max-md:w-full" disabled={save.isPending} data-testid="save-user-attributes">
         {save.isPending ? "Saving…" : "Save attributes"}
       </Button>
       <StatusMessage message={status} />
@@ -1061,39 +1063,41 @@ function Tabs({ active, onSelect }: { active: TabId; onSelect: (tab: TabId) => v
   // Only on mount: a tab chosen later was clicked or reached by arrow keys, so it is in view.
   useEffect(() => scrollCurrentIntoView(refs.current[active]), []);
   return (
-    <div role="tablist" aria-label="User sections" className={tabStripClass}>
-      {TABS.map((t) => (
-        <button
-          key={t.id}
-          ref={(el) => {
-            refs.current[t.id] = el;
-          }}
-          type="button"
-          role="tab"
-          id={`tab-${t.id}`}
-          aria-selected={active === t.id}
-          aria-controls={active === t.id ? `panel-${t.id}` : undefined}
-          tabIndex={active === t.id ? 0 : -1}
-          onClick={() => onSelect(t.id)}
-          onKeyDown={onKeyDown}
-          className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-sm whitespace-nowrap focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${
-            active === t.id ? "border-foreground font-medium" : "text-muted-foreground border-transparent"
-          }`}
-        >
-          {t.label}
-        </button>
-      ))}
-    </div>
+    <TabStripFade>
+      <div role="tablist" aria-label="User sections" className={tabStripClass} data-tab-strip="">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            ref={(el) => {
+              refs.current[t.id] = el;
+            }}
+            type="button"
+            role="tab"
+            id={`tab-${t.id}`}
+            aria-selected={active === t.id}
+            aria-controls={active === t.id ? `panel-${t.id}` : undefined}
+            tabIndex={active === t.id ? 0 : -1}
+            onClick={() => onSelect(t.id)}
+            onKeyDown={onKeyDown}
+            className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-sm whitespace-nowrap focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${
+              active === t.id ? "border-foreground font-medium" : "text-muted-foreground border-transparent"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+    </TabStripFade>
   );
 }
 
 /**
- * "Export" (the user's record) and "GDPR export" (the data-subject bundle) downloads. Disabled with
- * an explanation when the token lacks admin:users:export / admin:write. Never password hashes.
+ * "Export" (the user's record) and "GDPR export" (the data-subject bundle) downloads, offered in
+ * the header's overflow menu (UserMoreActions); the outcome is shown under the header. Disabled
+ * with an explanation when the token lacks admin:users:export / admin:write. Never password hashes.
  */
-function UserExport({ userId }: { userId: string }) {
+function useUserExport(userId: string) {
   const tenant = useTenant();
-  const canExport = useCanExportUsers();
   const [status, setStatus] = useState<string | null>(null);
   const download = useMutation({
     mutationFn: async (profile: "user" | "gdpr") => {
@@ -1110,38 +1114,51 @@ function UserExport({ userId }: { userId: string }) {
     onMutate: () => setStatus(null),
     onSuccess: (filename) => setStatus(`Downloaded ${filename}.`),
   });
+  return { download, status };
+}
+
+type UserExport = ReturnType<typeof useUserExport>;
+
+/** The header's overflow menu: the export downloads (secondary actions). */
+function UserMoreActions({ userId, exporter }: { userId: string; exporter: UserExport }) {
+  const canExport = useCanExportUsers();
+  const { download } = exporter;
   const hintId = `user-export-hint-${userId}`;
+  const item = (close: () => void, profile: "user" | "gdpr", label: string, testId: string) => (
+    <li>
+      <button
+        type="button"
+        className={menuItemClass}
+        onClick={() => {
+          close();
+          download.mutate(profile);
+        }}
+        disabled={!canExport || download.isPending}
+        aria-describedby={canExport ? undefined : hintId}
+        data-testid={testId}
+      >
+        <Download aria-hidden="true" className="size-4" />
+        {label}
+      </button>
+    </li>
+  );
   return (
-    <div className="space-y-2" data-testid="user-export">
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => download.mutate("user")}
-          disabled={!canExport || download.isPending}
-          aria-describedby={canExport ? undefined : hintId}
-          data-testid="export-user"
-        >
-          Export
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => download.mutate("gdpr")}
-          disabled={!canExport || download.isPending}
-          aria-describedby={canExport ? undefined : hintId}
-          data-testid="export-user-gdpr"
-        >
-          GDPR export
-        </Button>
-      </div>
-      {!canExport && (
-        <p id={hintId} className="text-muted-foreground text-xs" data-testid="export-scope-missing">
-          {EXPORT_SCOPE_HINT}
-        </p>
-      )}
-      {download.error ? <ProblemAlert error={download.error} /> : null}
-      <StatusMessage message={status} />
+    <div data-testid="user-export">
+      <OverflowMenu label="More actions" testId="user-more-actions">
+        {(close) => (
+          <>
+            {item(close, "user", "Export (JSON)", "export-user")}
+            {item(close, "gdpr", "GDPR export", "export-user-gdpr")}
+            {!canExport && (
+              <li>
+                <p id={hintId} className="text-muted-foreground px-3 pb-2 text-xs" data-testid="export-scope-missing">
+                  {EXPORT_SCOPE_HINT}
+                </p>
+              </li>
+            )}
+          </>
+        )}
+      </OverflowMenu>
     </div>
   );
 }
@@ -1161,6 +1178,9 @@ function UserPage() {
   });
 
   if (query.isSuccess) return <UserLoaded user={query.data} />;
+  if (isNotFound(query.error)) {
+    return <NotFound kind={tenant === SYSTEM_TENANT ? "administrator" : "user"} tenant={tenant} list={{ label: labelFor("/t/$tenant/users", tenant), to: "/t/$tenant/users" }} />;
+  }
   return (
     <section className="space-y-4">
       <PageHeader title="User" tenant={tenant} crumbs={usersCrumbs(tenant, "User")} />
@@ -1189,6 +1209,7 @@ function UserLoaded({ user }: { user: UserView }) {
   const title = userName(user) ?? user.email;
   const { update } = account;
   const headerError = update.error && !account.editing && !account.confirmBlock ? update.error : null;
+  const exporter = useUserExport(user.id);
 
   return (
     <section className="space-y-4">
@@ -1196,12 +1217,18 @@ function UserLoaded({ user }: { user: UserView }) {
         title={title}
         tenant={tenant}
         crumbs={usersCrumbs(tenant, title)}
-        description={title === user.email ? undefined : <span className="break-all">{user.email}</span>}
-        actions={<UserHeaderActions user={user} account={account} />}
+        description={title === user.email ? undefined : <span className="wrap-anywhere">{user.email}</span>}
+        actions={
+          <>
+            <UserHeaderActions user={user} account={account} />
+            <UserMoreActions userId={user.id} exporter={exporter} />
+          </>
+        }
       />
       <StatusMessage message={account.status} />
+      <StatusMessage message={exporter.status} />
       {headerError ? <RoleProblem error={headerError} /> : null}
-      <UserExport userId={user.id} />
+      {exporter.download.error ? <ProblemAlert error={exporter.download.error} /> : null}
       <Tabs active={tab} onSelect={(next) => void navigate({ search: next === "overview" ? {} : { tab: next }, replace: true })} />
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="focus:outline-none">
         {tab === "overview" && (

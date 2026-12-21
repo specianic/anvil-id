@@ -285,7 +285,7 @@ function ImportUsersPage() {
       }
       const bytes = new Blob([converted.ndjson]).size;
       if (bytes > MAX_BYTES) {
-        setFileError(`Converted to NDJSON the file is ${bytes.toLocaleString()} bytes; one import holds at most 1 MiB. Split it into several files.`);
+        setFileError(`Converted to JSON Lines the file is ${bytes.toLocaleString()} bytes; one import holds at most 1 MiB. Split it into several files.`);
         return;
       }
       setUpload({ name: file.name, text: converted.ndjson, records: converted.records, sourceLines: converted.sourceLines });
@@ -328,7 +328,7 @@ function ImportUsersPage() {
         crumbs={[{ label: labelFor("/t/$tenant/users", tenant), to: "/t/$tenant/users", params: { tenant } }, { label: "Import users" }]}
         description={
           <>
-            Upload users, optionally with their existing password hashes, as CSV or NDJSON. Users sign in with their old
+            Upload users, optionally with their existing password hashes, as CSV or JSON Lines. Users sign in with their old
             passwords; each hash is replaced by an Argon2id hash at the first sign-in. Firebase hashes need a{" "}
             <Link to="/t/$tenant/password-profiles" params={{ tenant }} className="text-link underline underline-offset-4">
               password import profile
@@ -341,7 +341,7 @@ function ImportUsersPage() {
         <ol className="space-y-4" aria-label="Import steps">
           <Step n={1} title="Download the template" testId="import-step-template">
             <p className="text-muted-foreground text-sm">
-              A CSV file with a header row naming the fields, or NDJSON with one user per line. Start from the example or
+              A CSV file with a header row naming the fields, or JSON Lines with one user per line. Start from the example or
               read the format.
             </p>
             <div className="flex flex-wrap items-center gap-3 text-sm">

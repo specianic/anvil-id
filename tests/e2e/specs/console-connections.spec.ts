@@ -74,7 +74,7 @@ test('admin console: create, edit, rotate and delete a connection', async ({ pag
 
   await test.step('create a Google connection with a secret', async () => {
     await page.getByTestId('new-connection').click();
-    await expect(page.getByRole('heading', { level: 1, name: 'New connection' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create connection' })).toBeVisible();
     const sso = page.getByTestId('connection-enterprise-sso');
     await expect(sso).toContainText('Enterprise SSO for one customer?');
     await expect(sso.getByRole('link', { name: 'Organizations → SSO' })).toHaveAttribute(

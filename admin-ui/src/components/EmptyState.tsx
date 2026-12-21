@@ -16,7 +16,8 @@
 //   every console stop that shows an EmptyState (lib/ux-gate.ts `empty`).
 // - Create wording: a control that opens a create flow reads "Create <noun>" with the Plus icon,
 //   in the empty state and in the page header alike. Actions that add people keep their verb
-//   ("Add administrator", "Add member", "Invite"); page titles of create pages stay "New <noun>".
+//   ("Add administrator", "Add member", "Invite"). The create page (or dialog) it opens has the
+//   same words as its title ("Create role" opens "Create role", 09.3-23).
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";

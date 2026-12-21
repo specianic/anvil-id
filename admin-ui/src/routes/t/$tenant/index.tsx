@@ -152,7 +152,6 @@ function Overview({ view }: { view: TenantView }) {
     <div className="space-y-4" data-testid="tenant-overview">
       <PageHeader
         title={view.display_name}
-        crumbs={[{ label: "Overview" }]}
         description={
           view.slug === SYSTEM_TENANT ? (
             <>

@@ -187,7 +187,7 @@ export function UserForm({ mode, initial, pending, error, onSubmit, smtpAvailabl
             />
           </>
         )}
-        <Button type="submit" disabled={pending} data-testid="user-form-save">
+        <Button type="submit" className="max-md:w-full" disabled={pending} data-testid="user-form-save">
           {pending ? "Saving…" : create ? (values.method === "invite" ? "Create and invite" : "Create user") : "Save"}
         </Button>
       </form>

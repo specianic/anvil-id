@@ -41,7 +41,7 @@ const COLUMNS = col.columns([
             </Badge>
           )}
         </span>
-        <span className="text-muted-foreground block font-mono text-xs break-all">{info.row.original.client_id}</span>
+        <span className="text-muted-foreground block font-mono text-xs wrap-anywhere">{info.row.original.client_id}</span>
       </span>
     ),
   }),

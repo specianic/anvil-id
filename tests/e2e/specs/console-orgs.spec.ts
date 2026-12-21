@@ -79,7 +79,7 @@ test('console: organizations with members, org roles, invitations and client pol
   let orgId = '';
   await test.step('create the organization acme', async () => {
     await page.getByTestId('new-org').click();
-    await expect(page.getByRole('heading', { level: 1, name: 'New organization' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create organization' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Organizations' })).toBeVisible();
     // The URL name (slug) is filled in from the display name.
     await page.getByTestId('org-display-name').fill('Acme Corp');
@@ -125,7 +125,7 @@ test('console: organizations with members, org roles, invitations and client pol
     await expectNoA11yViolations(page);
 
     await page.getByTestId('new-org-role').click();
-    const dialog = page.getByRole('dialog', { name: 'New organization role' });
+    const dialog = page.getByRole('dialog', { name: 'Create role' });
     await expect(dialog).toBeVisible();
     await dialog.getByTestId('org-role-name').fill('billing');
     // Admin permissions are refused inside organizations (also by the API).

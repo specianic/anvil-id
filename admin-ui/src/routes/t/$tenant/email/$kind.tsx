@@ -153,7 +153,9 @@ function TemplateEditor({ kind, template }: { kind: EmailKind; template: EmailTe
           Reset to default
         </Button>
       </div>
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* The preview column is wide enough that the 600 px email is scaled to 90 % at least
+          (09.3-23, re-review C); below xl the preview follows the form at full width. */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_542px]">
         <div className="min-w-0 space-y-4">
           <div className="text-sm">
             <h2 className="font-medium">Available variables</h2>

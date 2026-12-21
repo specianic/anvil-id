@@ -33,7 +33,7 @@ function columnsFor(tenant: string) {
     col.accessor("url", {
       header: "URL",
       meta: { mobile: "subtitle", truncate: true },
-      cell: (info) => <code className="text-xs max-md:break-all">{info.getValue()}</code>,
+      cell: (info) => <code className="text-xs max-md:wrap-anywhere">{info.getValue()}</code>,
     }),
     col.accessor("events", {
       header: "Events",
@@ -66,7 +66,7 @@ function WebhooksPage() {
       <PageHeader
         title="Webhooks"
         tenant={tenant}
-        description="Each endpoint receives the events it subscribes to, signed with its own secret (Standard Webhooks). Payloads carry ids only; fetch details through the admin API."
+        description="Each endpoint receives the events it subscribes to, signed with its own secret. Payloads carry ids only; fetch details through the admin API."
         actions={
           empty ? undefined : (
             <Button asChild size="sm">

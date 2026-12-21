@@ -3,6 +3,7 @@
 // first and explains the overlap: by default the new key is published before it signs, and a
 // retired key stays in the JWKS until the tokens it signed have expired.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
@@ -54,7 +55,7 @@ const COLUMNS = col.columns([
   col.accessor("kid", {
     header: "Key ID",
     meta: { mobile: "title", truncate: true },
-    cell: (info) => <code className="text-xs max-md:break-all">{info.getValue()}</code>,
+    cell: (info) => <code className="text-xs max-md:wrap-anywhere">{info.getValue()}</code>,
   }),
   col.accessor("alg", { header: "Algorithm", meta: { mobile: "subtitle" } }),
   col.accessor("state", { header: "State", meta: { mobile: "badge" }, cell: (info) => <StateBadge state={info.getValue()} /> }),
@@ -122,13 +123,11 @@ function KeysPage() {
       <PageHeader
         title={labelFor("/t/$tenant/keys", tenant)}
         tenant={tenant}
-        crumbs={[
-          { label: "Overview", to: "/t/$tenant", params: { tenant } },
-          { label: labelFor("/t/$tenant/keys", tenant) },
-        ]}
         description="Keys that sign this tenant's tokens; apps check signatures with the public keys at the JWKS URL."
         actions={
-          <Button onClick={openDialog} disabled={enabledAlgs.length === 0} data-testid="rotate-key">
+          // A disruptive action, not the page's primary one: outline, and it opens a confirmation.
+          <Button variant="outline" onClick={openDialog} disabled={enabledAlgs.length === 0} data-testid="rotate-key">
+            <RefreshCw aria-hidden="true" />
             Rotate key
           </Button>
         }
@@ -154,6 +153,7 @@ function KeysPage() {
             AnvilID creates a signing key for every tenant. Rotate keys to create a new one.
           </EmptyState>
         }
+        itemNoun="signing keys"
         pager={pager}
         nextCursor={null}
       />

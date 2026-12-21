@@ -27,9 +27,9 @@ function NewRolePage() {
   return (
     <section className="space-y-4">
       <PageHeader
-        title="New role"
+        title="Create role"
         tenant={tenant}
-        crumbs={[{ label: labelFor("/t/$tenant/roles", tenant) || "Roles", to: "/t/$tenant/roles", params: { tenant } }, { label: "New role" }]}
+        crumbs={[{ label: labelFor("/t/$tenant/roles", tenant) || "Roles", to: "/t/$tenant/roles", params: { tenant } }, { label: "Create role" }]}
         description="A named set of permissions. You assign it to users after creating it."
       />
       <RoleForm

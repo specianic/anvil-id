@@ -40,7 +40,7 @@ test('console: define a role, assign it, map the claim and see it in the ID toke
 
   await test.step('bad permission syntax is refused in the form', async () => {
     await page.getByTestId('new-role').click();
-    await expect(page.getByRole('heading', { level: 1, name: 'New role' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create role' })).toBeVisible();
     await page.getByTestId('role-permission-input').fill('docs:read bad#perm');
     await page.getByTestId('role-permission-add').click();
     await expect(page.getByTestId('role-form')).toContainText('“bad#perm” is not a valid permission');

@@ -247,7 +247,7 @@ export function navGroupsFor(tenant: string): { group: string | null; pages: Nav
 /** Installation-wide pages, shown as the navigation on /tenants and /tenants/new. */
 export const INSTALLATION_PAGES = [
   { to: "/tenants", label: "Tenants" },
-  { to: "/tenants/new", label: "New tenant" },
+  { to: "/tenants/new", label: "Create tenant" },
   { to: "/t/$tenant", label: "System tenant", params: { tenant: SYSTEM_TENANT } },
 ] as const;
 

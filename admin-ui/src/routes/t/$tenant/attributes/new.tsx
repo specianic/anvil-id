@@ -29,11 +29,11 @@ function NewAttributePage() {
   return (
     <section className="space-y-4">
       <PageHeader
-        title="New attribute"
+        title="Create attribute"
         tenant={tenant}
         crumbs={[
           { label: labelFor("/t/$tenant/attributes", tenant) || "Attributes", to: "/t/$tenant/attributes", params: { tenant } },
-          { label: "New attribute" },
+          { label: "Create attribute" },
         ]}
         description="A custom field on user profiles. Pick its type; the JSON Schema is generated for you."
       />

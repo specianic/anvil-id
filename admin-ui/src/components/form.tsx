@@ -1,7 +1,8 @@
 // Accessible form controls for the console: every control has a visible label, field errors are
 // linked with aria-describedby/aria-invalid, and nothing uses inline styles (the console CSP has
 // style-src 'self').
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { ApiError } from "@/api/client";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +46,63 @@ export const fileInputClass = cn(
  * scrolls the current item into view on mount (scrollCurrentIntoView).
  */
 export const tabStripClass = "flex gap-1 overflow-x-auto overflow-y-hidden border-b whitespace-nowrap";
+
+/**
+ * The overflow cue of a tab strip (09.3-23, re-review K): wraps the strip (its only child, the
+ * element with tabStripClass) and fades the edge where more tabs are hidden, so a cut tab ("A…")
+ * reads as "scroll for more". `data-more-start` / `data-more-end` say which edges have hidden
+ * tabs; they follow scrolling and resizing.
+ */
+export function TabStripFade({ children }: { children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ start: false, end: false });
+  useEffect(() => {
+    const strip = root.current?.querySelector<HTMLElement>("[data-tab-strip]");
+    if (!strip) return;
+    const update = () => {
+      const max = strip.scrollWidth - strip.clientWidth;
+      setMore({ start: strip.scrollLeft > 1, end: max - strip.scrollLeft > 1 });
+    };
+    update();
+    strip.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(strip);
+    return () => {
+      strip.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, []);
+  return (
+    <div
+      ref={root}
+      className={cn(
+        "relative",
+        "before:from-background before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-8 before:bg-linear-to-r before:to-transparent before:opacity-0 before:transition-opacity",
+        "after:from-background after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-10 after:bg-linear-to-l after:to-transparent after:opacity-0 after:transition-opacity",
+        more.start && "before:opacity-100",
+        more.end && "after:opacity-100",
+      )}
+      data-tab-strip-fade=""
+      data-more-start={more.start ? "true" : "false"}
+      data-more-end={more.end ? "true" : "false"}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The one disclosure look (09.3-23, re-review G): a chevron that turns when open, then the label, no
+ * box. A <details> uses it on its <summary> (the details element needs the `group` class); a
+ * button disclosure (ClientForm "Advanced settings") shows ChevronRight / ChevronDown the same way.
+ */
+export const summaryClass =
+  "flex w-fit cursor-pointer list-none items-center gap-2 rounded-sm text-sm font-medium [&::-webkit-details-marker]:hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
+
+/** The chevron of a <summary> with summaryClass (rotates while the group's details is open). */
+export function SummaryChevron() {
+  return <ChevronRight aria-hidden="true" className="size-4 shrink-0 transition-transform group-open:rotate-90" />;
+}
 
 /** Brings the current tab of a tab strip into view (no vertical page scroll beyond "nearest"). */
 export function scrollCurrentIntoView(el: Element | null | undefined): void {

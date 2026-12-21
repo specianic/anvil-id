@@ -711,7 +711,7 @@ test('changed console pages', async ({ page, browser }) => {
     [`t/default/users/${user.id}`, () => expect(page.getByRole('heading', { level: 1, name: user.email })).toBeVisible()],
     ['t/default/clients/new', () => expect(page.getByTestId('app-type-picker')).toBeVisible()],
     [`t/default/clients/${s.clients.web.client_id}`, () => expect(page.getByTestId('integration-card')).toBeVisible()],
-    ['t/default/connections/new', () => expect(page.getByRole('heading', { level: 1, name: 'New connection' })).toBeVisible()],
+    ['t/default/connections/new', () => expect(page.getByRole('heading', { level: 1, name: 'Create connection' })).toBeVisible()],
     ['t/default/settings', () => expect(page.getByTestId('login-settings-form')).toBeVisible()],
     ['tenants/new', () => expect(page.getByTestId('tenant-form')).toBeVisible()],
   ];

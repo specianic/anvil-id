@@ -79,11 +79,11 @@ function NewConnectionPage() {
   return (
     <section className="space-y-6">
       <PageHeader
-        title="New connection"
+        title="Create connection"
         tenant={tenant}
         crumbs={[
           { label: listLabel, to: "/t/$tenant/connections", params: { tenant } },
-          { label: "New connection" },
+          { label: "Create connection" },
         ]}
         description="Let users sign in with an account they already have. Choose the provider, register the callback URL there, paste the client ID and secret here, then enable the connection."
       />

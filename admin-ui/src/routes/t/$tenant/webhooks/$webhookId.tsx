@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DangerZone } from "@/components/DangerZone";
 import { DeliveryLog, deliveriesQueryKey } from "@/components/DeliveryLog";
 import { PageHeader } from "@/components/PageHeader";
+import { NotFound, isNotFound } from "@/components/NotFound";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import {
   OneTimeSecret,
@@ -29,7 +30,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-4 py-2">
       <dt className="text-muted-foreground text-sm">{label}</dt>
-      <dd className="col-span-2 text-sm break-all">{children}</dd>
+      <dd className="col-span-2 text-sm wrap-anywhere">{children}</dd>
     </div>
   );
 }
@@ -277,13 +278,16 @@ function WebhookPage() {
   });
 
   const title = query.data?.name ?? "Webhook endpoint";
+  if (isNotFound(query.error)) {
+    return <NotFound kind="webhook endpoint" tenant={tenant} list={{ label: "Webhooks", to: "/t/$tenant/webhooks" }} />;
+  }
   return (
     <section className="space-y-4">
       <PageHeader
         title={title}
         tenant={tenant}
         crumbs={[{ label: "Webhooks", to: "/t/$tenant/webhooks", params: { tenant } }, { label: title }]}
-        description={query.data ? <code className="text-xs break-all">{query.data.url}</code> : undefined}
+        description={query.data ? <code className="text-xs wrap-anywhere">{query.data.url}</code> : undefined}
       />
       {query.isPending ? (
         <div role="status" aria-label="Loading endpoint" className="space-y-2">

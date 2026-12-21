@@ -206,7 +206,7 @@ function RedirectUri({ connection }: { connection: ConnectionView }) {
       </h3>
       <p className="text-muted-foreground text-sm">Register this callback URL at the provider.</p>
       <div className="flex flex-wrap items-center gap-2">
-        <code className="bg-muted rounded px-2 py-1 text-sm break-all" data-testid="connection-redirect-uri">
+        <code className="bg-muted rounded px-2 py-1 text-sm wrap-anywhere" data-testid="connection-redirect-uri">
           {connection.redirect_uri}
         </code>
         <Button type="button" variant="outline" size="sm" onClick={() => void copy()} data-testid="copy-redirect-uri">

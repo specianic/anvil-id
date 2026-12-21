@@ -1154,11 +1154,11 @@ export function SecretRotation({
           errors={errors.secret}
         />
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={mutation.isPending} data-testid="rotate-connection-secret">
+          <Button type="submit" className="max-md:flex-1" disabled={mutation.isPending} data-testid="rotate-connection-secret">
             {mutation.isPending && mutation.variables === "set" ? "Saving…" : apple ? "Replace key" : "Rotate secret"}
           </Button>
           {configured && (
-            <Button type="button" variant="outline" onClick={() => setConfirmClear(true)}>
+            <Button type="button" variant="outline" className="max-md:flex-1" onClick={() => setConfirmClear(true)}>
               Remove {apple ? "key" : "secret"}
             </Button>
           )}

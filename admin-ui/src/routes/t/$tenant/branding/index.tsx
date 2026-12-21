@@ -40,7 +40,6 @@ function TenantBrandingPage() {
       <PageHeader
         title="Branding"
         tenant={tenant}
-        crumbs={[{ label: "Overview", to: "/t/$tenant", params: { tenant } }, { label: "Branding" }]}
         description={
           <>
             Your brand colour, logo and look on this tenant's sign-in and consent pages. To brand a single

@@ -35,6 +35,10 @@ const ADMIN_ROLE = "administrator";
 /** Largest page the list endpoints return; the checklist only needs "none / some / how many". */
 const PAGE = 200;
 
+function lowerFirst(s: string): string {
+  return s.charAt(0).toLowerCase() + s.slice(1);
+}
+
 export const REGISTRATION_LABELS: Record<RegistrationMode, string> = {
   open: "Open: anyone can create an account",
   invite_only: "Invite only: people join through an invitation",
@@ -309,7 +313,8 @@ export function GettingStarted({ tenant, checklist }: { tenant: TenantView; chec
           Choose who can sign up
         </Link>
       ),
-      detail: `Currently: ${REGISTRATION_LABELS[tenant.settings.registration]}.`,
+      // "Currently open: anyone can …" (one colon: the label has its own).
+      detail: `Currently ${lowerFirst(REGISTRATION_LABELS[tenant.settings.registration])}.`,
       body: <>Decide whether anyone may create an account on the sign-in page, only invited people, or nobody.</>,
     },
     logo: {

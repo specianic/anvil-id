@@ -10,7 +10,7 @@
 //
 // A `mono` value (URLs, ids, keys) wraps instead of scrolling sideways, so the whole value is
 // readable on a 390 px phone and the copy button stays visible: it is a read-only textarea that
-// breaks anywhere (`break-all`) and grows with its content (`field-sizing: content`; browsers
+// breaks where it must (`wrap-anywhere`: at a hyphen first, mid-token only when a token does not fit) and grows with its content (`field-sizing: content`; browsers
 // without it get the height set from script through the CSSOM, which the console CSP allows).
 import { Check, Copy } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -95,7 +95,7 @@ export function CopyField({ label, value, mono }: CopyFieldProps) {
             onFocus={(e) => e.currentTarget.select()}
             className={cn(
               controlClass,
-              "bg-muted min-w-0 flex-1 resize-none overflow-hidden font-mono break-all [field-sizing:content]",
+              "bg-muted min-w-0 flex-1 resize-none overflow-hidden font-mono wrap-anywhere [field-sizing:content]",
             )}
           />
         ) : (

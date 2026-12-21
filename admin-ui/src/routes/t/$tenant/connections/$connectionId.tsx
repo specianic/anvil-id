@@ -19,6 +19,7 @@ import {
 } from "@/components/ConnectionForm";
 import { DangerZone } from "@/components/DangerZone";
 import { PageHeader } from "@/components/PageHeader";
+import { NotFound, isNotFound } from "@/components/NotFound";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { StatusMessage } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
@@ -56,7 +57,7 @@ function RedirectUri({ connection }: { connection: ConnectionView }) {
           Register this callback URL at {KIND_LABELS[connection.kind]} (it may be called "authorized redirect URI").
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <code className="bg-muted rounded px-2 py-1 text-sm break-all" data-testid="connection-redirect-uri">
+          <code className="bg-muted rounded px-2 py-1 text-sm wrap-anywhere" data-testid="connection-redirect-uri">
             {connection.redirect_uri}
           </code>
           <Button type="button" variant="outline" size="sm" onClick={() => void copy()} data-testid="copy-redirect-uri">
@@ -300,6 +301,9 @@ function ConnectionPage() {
   });
   const connection = query.data;
 
+  if (isNotFound(query.error)) {
+    return <NotFound kind="connection" tenant={tenant} list={{ label: labelFor("/t/$tenant/connections", tenant), to: "/t/$tenant/connections" }} />;
+  }
   return (
     <section className="space-y-4">
       <PageHeader

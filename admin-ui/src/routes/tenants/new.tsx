@@ -131,8 +131,8 @@ function NewTenantPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="New tenant"
-        crumbs={[{ label: "Tenants", to: "/tenants" }, { label: "New tenant" }]}
+        title="Create tenant"
+        crumbs={[{ label: "Tenants", to: "/tenants" }, { label: "Create tenant" }]}
         description="A tenant has its own users, apps, signing keys and issuer URL."
       />
       <Card>
