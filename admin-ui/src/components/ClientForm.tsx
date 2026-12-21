@@ -46,13 +46,18 @@ type OrgClientPolicy = components["schemas"]["OrgClientPolicy"];
 type ClientKind = components["schemas"]["ClientKind"];
 export type CreateClient = components["schemas"]["CreateClient"];
 export type UpdateClient = components["schemas"]["UpdateClient"];
+export type JwksSource = "uri" | "inline";
 
 export interface ClientFormValues {
   name: string;
   client_type: ClientType;
   application_type: ApplicationType;
   auth_method: ClientAuthMethod;
+  /** Where a private_key_jwt client's public keys come from: a key set URL or a pasted key set. */
+  jwks_source: JwksSource;
   jwks: string;
+  /** The key set URL (`jwks_uri`); used when `jwks_source` is `uri`. */
+  jwks_uri: string;
   redirect_uris: string;
   grant_types: GrantType[];
   scopes: string;
@@ -82,7 +87,9 @@ export interface ClientFormValues {
 /** Values every app type shares; the type's defaults (APP_TYPES) are applied on top. */
 const BASE_VALUES: Omit<ClientFormValues, keyof AppTypeDefaults> = {
   name: "",
+  jwks_source: "uri",
   jwks: "",
+  jwks_uri: "",
   redirect_uris: "",
   token_format: "jwt",
   id_token_signed_response_alg: "RS256",
@@ -111,7 +118,10 @@ export function valuesFromClient(client: ClientView): ClientFormValues {
     client_type: client.client_type,
     application_type: client.application_type,
     auth_method: client.auth_method,
+    // An existing client without either keeps the pasted-set editor (what it had before 1.5).
+    jwks_source: client.jwks_uri ? "uri" : "inline",
     jwks: client.jwks ? JSON.stringify(client.jwks, null, 2) : "",
+    jwks_uri: client.jwks_uri ?? "",
     redirect_uris: client.redirect_uris.join("\n"),
     grant_types: [...client.grant_types],
     scopes: client.scopes.join(" "),
@@ -183,7 +193,7 @@ export class LocalFieldError extends Error {
 }
 
 function parseJwks(values: ClientFormValues): Record<string, never> | null {
-  if (values.auth_method !== "private_key_jwt") return null;
+  if (values.auth_method !== "private_key_jwt" || values.jwks_source !== "inline") return null;
   if (values.jwks.trim() === "") return null;
   try {
     const parsed: unknown = JSON.parse(values.jwks);
@@ -192,6 +202,15 @@ function parseJwks(values: ClientFormValues): Record<string, never> | null {
   } catch {
     throw new LocalFieldError("jwks", "The JWK Set must be a JSON object.");
   }
+}
+
+/**
+ * The keys of a private_key_jwt client: exactly one of `jwks` and `jwks_uri` (the server refuses
+ * both), the other sent as null so switching the source clears the old one.
+ */
+function keyFields(values: ClientFormValues): { jwks: Record<string, never> | null; jwks_uri: string | null } {
+  const uri = values.auth_method === "private_key_jwt" && values.jwks_source === "uri" ? optionalUri(values.jwks_uri) : null;
+  return { jwks: parseJwks(values), jwks_uri: uri };
 }
 
 export function createBody(values: ClientFormValues): CreateClient {
@@ -204,7 +223,7 @@ export function createBody(values: ClientFormValues): CreateClient {
     client_type: values.client_type,
     application_type: values.application_type,
     auth_method: confidential ? values.auth_method : "none",
-    jwks: parseJwks(values),
+    ...keyFields(values),
     redirect_uris: users ? lines(values.redirect_uris) : [],
     grant_types: values.grant_types,
     scopes: tokens(values.scopes),
@@ -234,7 +253,7 @@ export function updateBody(values: ClientFormValues): UpdateClient {
     ...logoutAndPolicy(values),
     ...v10Fields(values),
   };
-  if (values.auth_method === "private_key_jwt") body.jwks = parseJwks(values);
+  if (values.auth_method === "private_key_jwt") Object.assign(body, keyFields(values));
   return body;
 }
 
@@ -279,6 +298,7 @@ const FORM_FIELDS = new Set([
   "application_type",
   "auth_method",
   "jwks",
+  "jwks_uri",
   "redirect_uris",
   "grant_types",
   "scopes",
@@ -385,6 +405,7 @@ const CREATE_COLLAPSED_FIELDS = [
   "client_type",
   "auth_method",
   "jwks",
+  "jwks_uri",
   "initiate_login_uri",
   "grant_types",
   "consent_mode",
@@ -468,7 +489,9 @@ export function ClientForm({
       ...v,
       ...defaults,
       grant_types: [...defaults.grant_types],
+      jwks_source: "uri",
       jwks: "",
+      jwks_uri: "",
       can_introspect: false,
       headless_native: false,
       id_token_scope_claims: false,
@@ -556,17 +579,47 @@ export function ClientForm({
 
   const jwksField =
     values.auth_method === "private_key_jwt" ? (
-      <div className="sm:col-span-2">
-        <TextareaField
-          label="Public keys"
-          name="jwks"
-          rows={6}
-          hint="The app's public keys as a JSON Web Key Set (JWKS), used to check its signed assertions (private_key_jwt)."
-          value={values.jwks}
-          onChange={(e) => set("jwks", e.target.value)}
-          errors={errors.jwks}
-        />
-      </div>
+      <>
+        <div className="sm:col-span-2">
+          <SelectField
+            label="Public keys"
+            name="jwks_source"
+            value={values.jwks_source}
+            onChange={(e) => set("jwks_source", e.target.value as JwksSource)}
+            options={[
+              { value: "uri", label: "Key set URL (the app publishes its keys)" },
+              { value: "inline", label: "Paste key set" },
+            ]}
+            hint="Where AnvilID finds the public keys that check the app's signed assertions (private_key_jwt). A key set URL picks up key rotation without editing this application."
+          />
+        </div>
+        {values.jwks_source === "uri" ? (
+          <div className="sm:col-span-2">
+            <TextField
+              label="Key set URL"
+              name="jwks_uri"
+              type="url"
+              placeholder="https://app.example.com/.well-known/jwks.json"
+              hint="The app's JSON Web Key Set (OIDC jwks_uri). https (http only on localhost in development mode); private and internal addresses are refused. Cached for the response's max-age (5 minutes to 24 hours) and fetched again when a new key appears."
+              value={values.jwks_uri}
+              onChange={(e) => set("jwks_uri", e.target.value)}
+              errors={errors.jwks_uri}
+            />
+          </div>
+        ) : (
+          <div className="sm:col-span-2">
+            <TextareaField
+              label="Key set"
+              name="jwks"
+              rows={6}
+              hint="The app's public keys as a JSON Web Key Set (JWKS). Private keys are refused."
+              value={values.jwks}
+              onChange={(e) => set("jwks", e.target.value)}
+              errors={errors.jwks}
+            />
+          </div>
+        )}
+      </>
     ) : null;
 
   const homePageField = users ? (

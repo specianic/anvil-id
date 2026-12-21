@@ -1907,6 +1907,11 @@ export interface components {
             initiate_login_uri?: string | null;
             /** @description Inline public JWK Set (`private_key_jwt` only). */
             jwks?: Record<string, never> | null;
+            /**
+             * @description URL of the client's public JWK Set (`private_key_jwt` only; never together with `jwks`).
+             *     AnvilID fetches it through its SSRF-guarded outbound client and caches it.
+             */
+            jwks_uri?: string | null;
             managed_by?: components["schemas"]["ClientManagedBy"] | null;
             /**
              * Format: date-time
@@ -2080,9 +2085,16 @@ export interface components {
             id_token_signed_response_alg?: string | null;
             /** @description Where the app starts a sign-in (OIDC `initiate_login_uri`); the rules of `client_uri`. */
             initiate_login_uri?: string | null;
-            /** @description Inline public JWK Set, required for `private_key_jwt`. */
+            /** @description Inline public JWK Set. `private_key_jwt` needs this or `jwks_uri`. */
             jwks?: Record<string, never> | null;
-            /** @description Not supported in this release (rejected with 422). */
+            /**
+             * @description URL of the client's public JWK Set, for `private_key_jwt` (RFC 7591 §2): an absolute
+             *     `https` URL without userinfo or fragment (plain `http` only to `localhost` or a loopback
+             *     address, and fetched only in development mode). Never together with `jwks` (422). The set
+             *     is fetched through the SSRF-guarded outbound client (private and link-local addresses
+             *     refused), cached per `Cache-Control: max-age` within 5 minutes to 24 hours, and refetched
+             *     at most once a minute for an assertion with an unknown `kid`.
+             */
             jwks_uri?: string | null;
             mfa_policy?: components["schemas"]["MfaPolicy"] | null;
             name: string;
@@ -3532,7 +3544,13 @@ export interface components {
             id_token_signed_response_alg?: string | null;
             /** @description `null` removes the initiate-login URI; the rules of `CreateClient.client_uri`. */
             initiate_login_uri?: string | null;
+            /** @description `null` removes the inline JWK Set. Switching to `jwks_uri` sends `jwks: null` with it. */
             jwks?: Record<string, never> | null;
+            /**
+             * @description `null` removes the JWK Set URL; the rules of `CreateClient.jwks_uri`. Switching to an
+             *     inline `jwks` sends `jwks_uri: null` with it (both set is refused with 422).
+             */
+            jwks_uri?: string | null;
             mfa_policy?: components["schemas"]["MfaPolicy"] | null;
             name?: string | null;
             organization?: components["schemas"]["OrgClientPolicy"] | null;
