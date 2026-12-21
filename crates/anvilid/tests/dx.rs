@@ -12,7 +12,7 @@
 //!   (success, stdout+stderr).
 //! - [`secret`] returns a fresh random-looking 64-character test secret.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -32,9 +32,20 @@ const ADMIN_SCOPE: &str = "admin:read admin:write";
 // ---------------------------------------------------------------------------------------------
 
 /// A free TCP port on 127.0.0.1.
+/// A free port that no other test in this binary was given. The tests run in parallel and the
+/// listener is dropped before `anvilid` binds the port, so the OS can hand the same port to a
+/// second test in between; that test's server then fails to bind while its readiness probe
+/// reaches the first test's server (a `404` for a tenant only the other server has).
 fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
-    listener.local_addr().expect("local addr").port()
+    static GIVEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+    let mut given = GIVEN.lock().expect("port registry");
+    loop {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let port = listener.local_addr().expect("local addr").port();
+        if given.insert(port) {
+            return port;
+        }
+    }
 }
 
 /// A fresh 64-character test secret (hex of time, process id and a counter): unique per call,
