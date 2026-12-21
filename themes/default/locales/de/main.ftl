@@ -99,6 +99,7 @@ account-credential_not_found = Diese Anmeldemethode existiert nicht mehr.
 account-try_again = Gleichzeitig wurde eine andere Änderung vorgenommen. Bitte versuchen Sie es erneut.
 account-passkey_registered = Passkey hinzugefügt.
 account-passkey_removed = Passkey entfernt.
+account-passkey_renamed = Passkey umbenannt.
 account-totp_removed = Authenticator-App entfernt. Ihre Wiederherstellungscodes wurden gelöscht.
 account-totp_enrolled = Authenticator-App eingerichtet.
 account-recovery_codes_regenerated = Neue Wiederherstellungscodes wurden erstellt. Die alten Codes funktionieren nicht mehr.

@@ -194,6 +194,7 @@ macro_rules! storage_contract_tests {
             recovery_code_notice_enqueued_only_on_success,
             delete_totp_removes_recovery_codes,
             delete_credential_only_own_and_never_password,
+            rename_passkey_only_own_passkey,
             list_credentials_summarises_every_kind,
             credentials_isolated_by_tenant,
             // consent

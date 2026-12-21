@@ -2028,3 +2028,128 @@ async fn passkey_not_set_up_shares_the_warning_tone_with_the_authenticator_app()
         "{html}"
     );
 }
+
+/// 1.3.1: a passkey can be renamed from its row without JavaScript. Only the owner's passkeys,
+/// never the TOTP credential; the label rules of adding apply; no fresh sign-in is needed (a
+/// display name only); the CSRF binding is enforced; the rename is audited.
+#[tokio::test]
+async fn renaming_a_passkey_works_without_javascript_and_only_for_its_owner() {
+    let app = signed_in().await;
+    let tenant = default_tenant(&app);
+    let user = user_id(&app, EMAIL).await;
+    register(&app, "", "bob@example.com", PASSWORD).await;
+    login(&app, "", EMAIL, PASSWORD).await;
+    let bob = user_id(&app, "bob@example.com").await;
+    let mine = fake_passkey(b"alice-rename", "Passkey");
+    let his = fake_passkey(b"bob-rename", "His");
+    for (owner, key) in [(user, &mine), (bob, &his)] {
+        app.storage()
+            .users()
+            .create_passkey(tenant.id, owner, key)
+            .await
+            .expect("store");
+    }
+    let label_of = |owner: UserId, id: anvil_core::model::CredentialId| {
+        let app = &app;
+        async move {
+            app.storage()
+                .users()
+                .passkeys(tenant.id, owner)
+                .await
+                .expect("passkeys")
+                .into_iter()
+                .find(|p| p.id == id)
+                .map(|p| p.label)
+        }
+    };
+    enrol_totp(&app).await;
+
+    // Twenty minutes after sign-in: renaming needs no fresh sign-in.
+    app.clock().advance(Duration::from_secs(20 * 60));
+    let html = open_page(&app).await;
+    let csrf = csrf_from(&html);
+    assert!(
+        html.contains(&format!(
+            "<details class=\"anvil-rename\" id=\"passkey-rename-{}\"",
+            mine.id
+        )),
+        "every passkey row has a rename disclosure"
+    );
+    assert!(
+        html.contains(&format!("id=\"label-{}\" name=\"label\"", mine.id))
+            && html.contains("value=\"Passkey\""),
+        "the field is prefilled with the current name"
+    );
+    let action = action_of(&app, &html, &format!("credential-rename-{}", mine.id));
+
+    // A missing or wrong CSRF token: the csrf page, nothing renamed.
+    for pairs in [
+        vec![("label", "Work laptop")],
+        vec![("csrf_token", "wrong"), ("label", "Work laptop")],
+    ] {
+        let resp = post(&app, &action, &pairs).await;
+        assert_eq!(resp.status, 403, "{}", resp.text());
+    }
+    assert_eq!(label_of(user, mine.id).await.as_deref(), Some("Passkey"));
+
+    // Bob's passkey, the TOTP credential or garbage in Alice's form: not found.
+    let totp_id = app
+        .storage()
+        .users()
+        .totp(tenant.id, user)
+        .await
+        .expect("totp")
+        .expect("enrolled")
+        .id;
+    for other in [
+        his.id.to_string(),
+        totp_id.to_string(),
+        "not-a-uuid".to_owned(),
+    ] {
+        let path = action.replace(&mine.id.to_string(), &other);
+        let resp = post(&app, &path, &[("csrf_token", &csrf), ("label", "Stolen")]).await;
+        assert_eq!(resp.status, 400, "{other}: {}", resp.text());
+        assert_eq!(
+            message_keys(&resp.html()),
+            vec!["account.credential_not_found".to_owned()]
+        );
+    }
+    assert_eq!(label_of(bob, his.id).await.as_deref(), Some("His"));
+
+    // Too long or with control characters: refused, nothing renamed.
+    let long = "x".repeat(65);
+    for bad in [long.as_str(), "bad\u{7}name"] {
+        let resp = post(&app, &action, &[("csrf_token", &csrf), ("label", bad)]).await;
+        assert_eq!(resp.status, 400, "{}", resp.text());
+        assert_eq!(
+            message_keys(&resp.html()),
+            vec!["account.invalid_label".to_owned()]
+        );
+    }
+    assert_eq!(label_of(user, mine.id).await.as_deref(), Some("Passkey"));
+
+    let resp = post(
+        &app,
+        &action,
+        &[("csrf_token", &csrf), ("label", "  Work laptop  ")],
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    assert_eq!(
+        message_keys(&resp.html()),
+        vec!["account.passkey_renamed".to_owned()]
+    );
+    assert!(resp.html().contains("<bdi>Work laptop</bdi>"));
+    assert_eq!(
+        label_of(user, mine.id).await.as_deref(),
+        Some("Work laptop")
+    );
+    assert_eq!(
+        audit_actions(&app)
+            .await
+            .into_iter()
+            .filter(|(a, _)| *a == AuditAction::PasskeyRenamed)
+            .collect::<Vec<_>>(),
+        vec![(AuditAction::PasskeyRenamed, ActorKind::User)]
+    );
+}

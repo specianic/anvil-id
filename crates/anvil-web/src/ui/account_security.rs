@@ -10,6 +10,7 @@
 //! | `POST /ui/account/security/totp/confirm?flow=` | confirms it; shows the recovery codes once |
 //! | `POST /ui/account/security/recovery-codes?flow=` | new recovery codes (old set invalidated); confirmation step first |
 //! | `POST /ui/account/security/credentials/{id}/delete?flow=` | removes a passkey or the TOTP; confirmation step first |
+//! | `POST /ui/account/security/credentials/{id}/rename?flow=` | renames a passkey (field `label`; no fresh sign-in needed) |
 //!
 //! The two destructive POSTs answer without `confirm=yes` with the confirmation step
 //! ([`super::account_confirm`]) after checking the binding and the recent sign-in; nothing changes
@@ -91,6 +92,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/ui/account/security/credentials/{id}/delete",
             post(remove_credential),
+        )
+        .route(
+            "/ui/account/security/credentials/{id}/rename",
+            post(rename_passkey),
         )
 }
 
@@ -340,6 +345,7 @@ struct CredentialRow {
     last_used: Option<String>,
     last_used_iso: Option<String>,
     delete_url: String,
+    rename_url: String,
     /// The passkey this answer just registered.
     added: bool,
 }
@@ -357,6 +363,11 @@ fn row(tenant: &ResolvedTenant, flow: FlowId, c: &CredentialSummary) -> Credenti
         delete_url: flow_url(
             tenant,
             &format!("/ui/account/security/credentials/{}/delete", c.id),
+            flow,
+        ),
+        rename_url: flow_url(
+            tenant,
+            &format!("/ui/account/security/credentials/{}/rename", c.id),
             flow,
         ),
         added: false,
@@ -1106,6 +1117,68 @@ async fn remove_credential(
                 sub.flow_id,
                 &sub.csrf,
                 vec![PageMessage::info(key)],
+                StatusCode::OK,
+                CookieJar::new(),
+            )
+            .await
+        }
+        Err(e) => refused(&state, &tenant, &sub, e).await,
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "axum handler: one argument per extractor"
+)]
+async fn rename_passkey(
+    State(state): State<AppState>,
+    tenant: ResolvedTenant,
+    locale: RequestLocale,
+    jar: CookieJar,
+    AuditContext(ctx): AuditContext,
+    Path(id): Path<String>,
+    Query(q): Query<UiQuery>,
+    form: Result<Form<SecurityForm>, FormRejection>,
+) -> Response {
+    let form = match form {
+        Ok(Form(form)) => form,
+        Err(e) => return rejected_form(&state, Some(&tenant), &locale.0, &e),
+    };
+    let sub = match submission(&state, &tenant, &locale, &jar, &q, form.csrf_token).await {
+        Ok(s) => s,
+        Err(resp) => return *resp,
+    };
+    let Ok(id) = uuid::Uuid::parse_str(&id).map(CredentialId) else {
+        return refused(
+            &state,
+            &tenant,
+            &sub,
+            AccountFailure::CredentialNotFound.into(),
+        )
+        .await;
+    };
+    match state
+        .ui_account_service()
+        .rename_passkey(
+            &tenant.tenant,
+            &sub.session,
+            &sub.binding(),
+            id,
+            form.label.as_deref().unwrap_or_default(),
+            &ctx,
+        )
+        .await
+    {
+        Ok(_) => {
+            render_overview(
+                &state,
+                &tenant,
+                &sub.locale,
+                &sub.session,
+                &sub.header,
+                sub.flow_id,
+                &sub.csrf,
+                vec![PageMessage::info("account.passkey_renamed")],
                 StatusCode::OK,
                 CookieJar::new(),
             )

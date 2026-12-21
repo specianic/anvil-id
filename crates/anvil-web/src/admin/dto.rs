@@ -162,6 +162,7 @@ wire_enum!(
         SecondFactorFailed,
         PasskeyRegistered,
         PasskeyRemoved,
+        PasskeyRenamed,
         PasskeyCloneSuspected,
         TotpEnrolled,
         TotpRemoved,

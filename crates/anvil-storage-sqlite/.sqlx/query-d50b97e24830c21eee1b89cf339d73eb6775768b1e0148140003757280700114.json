@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE credential SET label = ?4, updated_at = ?5\n          WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3 AND kind = 'webauthn'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "d50b97e24830c21eee1b89cf339d73eb6775768b1e0148140003757280700114"
+}

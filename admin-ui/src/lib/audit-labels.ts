@@ -24,6 +24,7 @@ export const AUDIT_ACTIONS: Record<AuditAction, { label: string; group: AuditGro
   second_factor_failed: { label: "Second factor failed", group: "Sign-in" },
   passkey_registered: { label: "Passkey registered", group: "Sign-in" },
   passkey_removed: { label: "Passkey removed", group: "Sign-in" },
+  passkey_renamed: { label: "Passkey renamed", group: "Sign-in" },
   passkey_clone_suspected: { label: "Passkey clone suspected", group: "Sign-in" },
   totp_enrolled: { label: "Authenticator app enrolled", group: "Sign-in" },
   totp_removed: { label: "Authenticator app removed", group: "Sign-in" },

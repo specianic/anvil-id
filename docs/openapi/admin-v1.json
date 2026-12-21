@@ -13155,6 +13155,7 @@
           "second_factor_failed",
           "passkey_registered",
           "passkey_removed",
+          "passkey_renamed",
           "passkey_clone_suspected",
           "totp_enrolled",
           "totp_removed",

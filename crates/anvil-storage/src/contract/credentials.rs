@@ -696,3 +696,70 @@ pub async fn credentials_isolated_by_tenant(s: &TestStorage) {
         Some(0)
     );
 }
+
+pub async fn rename_passkey_only_own_passkey(s: &TestStorage) {
+    let tenant = seed_tenant(s).await;
+    let alice = seed_user(s, tenant).await;
+    let bob = seed_user(s, tenant).await;
+    let users = s.storage.users();
+    let key = seed_passkey(s, tenant, alice.id).await;
+    seed_totp(s, tenant, alice.id, 1).await;
+    let label_of = |list: Vec<anvil_core::model::PasskeyCredential>| {
+        list.into_iter().find(|p| p.id == key.id).map(|p| p.label)
+    };
+
+    assert!(
+        !users
+            .rename_passkey(tenant, bob.id, key.id, "Stolen", now_ms())
+            .await
+            .expect("rename"),
+        "another user's passkey must not be renamed"
+    );
+    assert_eq!(
+        label_of(users.passkeys(tenant, alice.id).await.expect("passkeys")),
+        Some(key.label.clone())
+    );
+
+    let others = users
+        .list_credentials(tenant, alice.id)
+        .await
+        .expect("list_credentials");
+    for kind in [CredentialKind::Password, CredentialKind::Totp] {
+        let id = others
+            .iter()
+            .find(|c| c.kind == kind)
+            .expect("the seed user has this credential")
+            .id;
+        assert!(
+            !users
+                .rename_passkey(tenant, alice.id, id, "Renamed", now_ms())
+                .await
+                .expect("rename"),
+            "only passkeys can be renamed ({kind:?})"
+        );
+    }
+    assert!(
+        !users
+            .rename_passkey(
+                tenant,
+                alice.id,
+                CredentialId::new_v7(),
+                "Renamed",
+                now_ms()
+            )
+            .await
+            .expect("rename"),
+        "an unknown id renames nothing"
+    );
+
+    assert!(
+        users
+            .rename_passkey(tenant, alice.id, key.id, "Work laptop", now_ms())
+            .await
+            .expect("rename")
+    );
+    assert_eq!(
+        label_of(users.passkeys(tenant, alice.id).await.expect("passkeys")).as_deref(),
+        Some("Work laptop")
+    );
+}

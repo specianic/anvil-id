@@ -603,6 +603,17 @@ impl UserRepo for PgUsers {
         credentials::advance_totp_step(&self.pool, tenant, user, step, now).await
     }
 
+    async fn rename_passkey(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        id: CredentialId,
+        label: &str,
+        now: OffsetDateTime,
+    ) -> Result<bool, StorageError> {
+        credentials::rename_passkey(&self.pool, tenant, user, id, label, now).await
+    }
+
     async fn delete_credential(
         &self,
         tenant: TenantId,

@@ -332,6 +332,31 @@ pub(crate) async fn advance_totp_step(
     })
 }
 
+/// Sets the label of one of `user`'s passkeys; `false` when no such passkey exists.
+pub(crate) async fn rename_passkey(
+    writer: &SqlitePool,
+    tenant: TenantId,
+    user: UserId,
+    id: CredentialId,
+    label: &str,
+    now: OffsetDateTime,
+) -> Result<bool, StorageError> {
+    let now_ms = odt_to_ms(now);
+    let done = sqlx::query!(
+        "UPDATE credential SET label = ?4, updated_at = ?5
+          WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3 AND kind = 'webauthn'",
+        tenant.0,
+        user.0,
+        id.0,
+        label,
+        now_ms,
+    )
+    .execute(writer)
+    .await
+    .map_err(map_err)?;
+    Ok(done.rows_affected() == 1)
+}
+
 /// Deletes a passkey or TOTP credential of `user` (never a password); deleting the TOTP also
 /// deletes the recovery codes, in the same transaction.
 pub(crate) async fn delete(

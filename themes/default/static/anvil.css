@@ -1642,6 +1642,34 @@ main.anvil-account-main {
   font-weight: 600;
 }
 
+/* Rename disclosure under a passkey's name (no JavaScript): a link-styled summary, then the
+   name field and its Save button on one row that wraps on narrow screens. */
+.anvil-rename > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--anvil-link);
+  cursor: pointer;
+  list-style: none;
+}
+
+.anvil-rename > summary::-webkit-details-marker {
+  display: none;
+}
+
+.anvil-rename > form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--anvil-space-2);
+  align-items: center;
+  padding-bottom: var(--anvil-space-2);
+}
+
+.anvil-rename input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
 /* The passkey name field shows only once webauthn.js revealed the Add button: without
    JavaScript (or WebAuthn) there is no field without its button. */
 form[data-webauthn]:has([data-webauthn-trigger][hidden]) .anvil-passkey-name,

@@ -635,6 +635,45 @@ impl AccountService {
         .ok_or_else(|| AccountFailure::CredentialNotFound.into())
     }
 
+    /// Renames one of the user's passkeys, audited `passkey_renamed`. The label follows the
+    /// rules of [`Self::finish_passkey`] (trimmed; empty means the default name). Like a profile
+    /// edit it needs the flow binding but not a fresh sign-in: the label is only a display name.
+    /// Another user's passkey, the TOTP credential or an unknown id is
+    /// [`AccountFailure::CredentialNotFound`]; nothing changes.
+    pub async fn rename_passkey(
+        &self,
+        tenant: &Tenant,
+        session: &BrowserSession,
+        binding: &SettingsBinding<'_>,
+        id: CredentialId,
+        label: &str,
+        ctx: &RequestContext,
+    ) -> Result<String, AccountError> {
+        self.open_with(tenant.id, session, binding, false).await?;
+        let label = normalize_label(label).ok_or(AccountFailure::InvalidLabel)?;
+        let now = self.clock.now();
+        if !self
+            .storage
+            .users()
+            .rename_passkey(tenant.id, session.user_id, id, &label, now)
+            .await?
+        {
+            return Err(AccountFailure::CredentialNotFound.into());
+        }
+        self.audit()
+            .record(
+                tenant.id,
+                AuditActor::user(session.user_id),
+                AuditAction::PasskeyRenamed,
+                Some(id.to_string()),
+                AuditOutcome::Success,
+                ctx,
+                AuditDetails::credential(CredentialKind::Webauthn),
+            )
+            .await?;
+        Ok(label)
+    }
+
     /// Admin view: every credential of `user` (password, passkeys, TOTP) without secrets.
     /// `NotFound` if the user does not exist in the tenant.
     pub async fn admin_list(

@@ -328,6 +328,30 @@ pub(crate) async fn advance_totp_step(
     })
 }
 
+/// Sets the label of one of `user`'s passkeys; `false` when no such passkey exists.
+pub(crate) async fn rename_passkey(
+    pool: &PgPool,
+    tenant: TenantId,
+    user: UserId,
+    id: CredentialId,
+    label: &str,
+    now: OffsetDateTime,
+) -> Result<bool, StorageError> {
+    let done = sqlx::query!(
+        "UPDATE credential SET label = $4, updated_at = $5
+          WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND kind = 'webauthn'",
+        tenant.0,
+        user.0,
+        id.0,
+        label,
+        now,
+    )
+    .execute(pool)
+    .await
+    .map_err(map_err)?;
+    Ok(done.rows_affected() == 1)
+}
+
 pub(crate) async fn delete_credential(
     pool: &PgPool,
     tenant: TenantId,

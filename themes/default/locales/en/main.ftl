@@ -108,6 +108,7 @@ account-credential_not_found = That sign-in method no longer exists.
 account-try_again = Another change happened at the same time. Please try again.
 account-passkey_registered = Passkey added.
 account-passkey_removed = Passkey removed.
+account-passkey_renamed = Passkey renamed.
 account-totp_removed = Authenticator app removed. Your recovery codes were deleted.
 account-totp_enrolled = Authenticator app set up.
 account-recovery_codes_regenerated = New recovery codes created. The old codes no longer work.

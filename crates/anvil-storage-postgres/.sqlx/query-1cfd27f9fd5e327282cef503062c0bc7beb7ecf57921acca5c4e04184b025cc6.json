@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE credential SET label = $4, updated_at = $5\n          WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND kind = 'webauthn'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1cfd27f9fd5e327282cef503062c0bc7beb7ecf57921acca5c4e04184b025cc6"
+}

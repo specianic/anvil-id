@@ -78,6 +78,7 @@ fn classify(action: AuditAction) -> Option<(WebhookEventType, Subject)> {
         | A::SecondFactorFailed
         | A::PasskeyRegistered
         | A::PasskeyRemoved
+        | A::PasskeyRenamed
         | A::PasskeyCloneSuspected
         | A::TotpEnrolled
         | A::TotpRemoved

@@ -384,6 +384,17 @@ pub trait UserRepo: Send + Sync {
         now: OffsetDateTime,
     ) -> Result<CounterOutcome, StorageError>;
 
+    /// Sets the label of one of `user`'s passkeys (and `updated_at = now`). Never touches another
+    /// user's credential, a password or the TOTP credential. `false` if no such passkey exists.
+    async fn rename_passkey(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        id: CredentialId,
+        label: &str,
+        now: OffsetDateTime,
+    ) -> Result<bool, StorageError>;
+
     /// Deletes one passkey or TOTP credential of `user`. Deleting the TOTP credential also
     /// deletes the user's recovery codes in the same transaction. Passwords cannot be deleted
     /// through this method. `false` if no such credential of this user exists.

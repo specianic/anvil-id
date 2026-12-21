@@ -615,6 +615,17 @@ impl UserRepo for SqliteUsers {
         credentials::advance_totp_step(&self.writer, tenant, user, step, now).await
     }
 
+    async fn rename_passkey(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        id: CredentialId,
+        label: &str,
+        now: OffsetDateTime,
+    ) -> Result<bool, StorageError> {
+        credentials::rename_passkey(&self.writer, tenant, user, id, label, now).await
+    }
+
     async fn delete_credential(
         &self,
         tenant: TenantId,
