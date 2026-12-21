@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT email AS \"email!\", created_at AS \"created_at!\", expires_at AS \"expires_at!\"\n                 FROM self_service_token\n                WHERE tenant_id = ?1 AND user_id = ?2 AND kind = ?3\n                  AND consumed_at IS NULL AND expires_at > ?4\n                ORDER BY created_at DESC, token_hash DESC\n                LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "email!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "self_service_token",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "name": "created_at!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_service_token",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "expires_at!",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "self_service_token",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "dff228877849a83f37651d4e9f0320969395991bbe981d8bd9acf0f749bda02a"
+}

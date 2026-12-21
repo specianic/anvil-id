@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE self_service_token SET consumed_at = $4\n              WHERE tenant_id = $1 AND user_id = $2 AND kind = $3\n                AND consumed_at IS NULL AND expires_at > $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "82ee85280aeb2167d4cfffc8f0d99dfd0b13ede7e246cb958ed204b0500987d7"
+}

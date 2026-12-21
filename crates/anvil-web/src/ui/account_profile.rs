@@ -6,6 +6,8 @@
 //! | `POST /ui/account/profile?flow=` | saves it (audited `profile_updated`) |
 //! | `GET  /ui/account/email` | current address and the change form; starts a settings flow |
 //! | `POST /ui/account/email?flow=` | sends a confirmation link to the new address (re-auth) |
+//! | `POST /ui/account/email/change/resend?flow=` | sends the pending change's confirmation link again (re-auth) |
+//! | `POST /ui/account/email/change/cancel?flow=` | cancels the pending change: its link stops working |
 //! | `GET  /ui/account/email/confirm?token=` | shows a "Confirm new email" button only |
 //! | `POST /ui/account/email/confirm` | consumes the link token and switches the address |
 //! | `GET  /ui/account/password` | set or change the password; starts a settings flow |
@@ -33,7 +35,7 @@ use axum::extract::rejection::FormRejection;
 use axum::extract::{Form, Query, RawQuery, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum_extra::extract::cookie::CookieJar;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
@@ -42,6 +44,7 @@ use super::account_attributes::attributes_nav_or_page;
 use super::account_security::{account_header, client_id_param};
 use super::consent::{PageMessage, account_locale, localized};
 use super::flash::{self, Flash, FlashValues};
+use super::format::{human, iso};
 use super::login::{UiQuery, csrf_page, rejected_form};
 use super::nav::{AccountSection, NavContext};
 use crate::errors::core_error_page_in;
@@ -54,6 +57,9 @@ use crate::tenant::ResolvedTenant;
 const PROFILE: &str = "/ui/account/profile";
 const EMAIL: &str = "/ui/account/email";
 const EMAIL_CONFIRM: &str = "/ui/account/email/confirm";
+/// Sends the pending email change's link again / cancels it (`AccountService`, `email_change`).
+const EMAIL_RESEND: &str = "/ui/account/email/change/resend";
+const EMAIL_CANCEL: &str = "/ui/account/email/change/cancel";
 const PASSWORD: &str = "/ui/account/password";
 
 /// Form ids (the flash belongs to one form).
@@ -67,6 +73,8 @@ pub(super) fn routes() -> Router<AppState> {
         .route(PROFILE, get(profile_show).post(profile_submit))
         .route(EMAIL, get(email_show).post(email_submit))
         .route(EMAIL_CONFIRM, get(confirm_show).post(confirm_submit))
+        .route(EMAIL_RESEND, post(resend_submit))
+        .route(EMAIL_CANCEL, post(cancel_submit))
         .route(PASSWORD, get(password_show).post(password_submit))
 }
 
@@ -677,6 +685,14 @@ async fn render_email(
         Ok(p) => p,
         Err(e) => return core_error_page_in(state, Some(tenant), loc, &e),
     };
+    let pending = match state
+        .ui_account_service()
+        .pending_email_change(&tenant.tenant, session)
+        .await
+    {
+        Ok(p) => p,
+        Err(e) => return core_error_page_in(state, Some(tenant), loc, &e),
+    };
     let attributes_nav = match attributes_nav_or_page(state, tenant, loc).await {
         Ok(f) => f,
         Err(page) => return *page,
@@ -686,8 +702,24 @@ async fn render_email(
         Ok(h) => h,
         Err(page) => return *page,
     };
+    let pending = pending.map(|p| PendingView {
+        email: p.email,
+        sent: human(p.created_at),
+        sent_iso: iso(p.created_at),
+        resend_action: format!(
+            "{}{}",
+            flow_url(tenant, EMAIL_RESEND, bound.flow_id),
+            header.client_query_tail()
+        ),
+        cancel_action: format!(
+            "{}{}",
+            flow_url(tenant, EMAIL_CANCEL, bound.flow_id),
+            header.client_query_tail()
+        ),
+    });
     let ctx = minijinja::context! {
         page => PageContext::for_tenant(state, tenant, loc, "title.account_email").into_value(),
+
         account_base => tenant.base_path(),
         account_nav => "email",
         account_attributes_nav => attributes_nav,
@@ -698,6 +730,7 @@ async fn render_email(
         action => format!("{}{}", flow_url(tenant, EMAIL, bound.flow_id), header.client_query_tail()),
         email => profile.email,
         email_verified => profile.email_verified,
+        pending => minijinja::Value::from(minijinja::value::Serde(&pending)),
         recent_auth => profile.recent_auth,
         login_url => NavContext::login_returning_to(tenant, AccountSection::Email),
     };
@@ -815,6 +848,152 @@ async fn email_submit(
             sub.refused_redirect(
                 &state,
                 &tenant,
+                EMAIL,
+                EMAIL_FORM,
+                failure,
+                status,
+                FlashValues::default(),
+            )
+            .await
+        }
+    }
+}
+
+/// A pending email change as the email page shows it.
+#[derive(Serialize)]
+struct PendingView {
+    email: String,
+    sent: String,
+    sent_iso: String,
+    resend_action: String,
+    cancel_action: String,
+}
+
+/// `POST /ui/account/email/change/resend?flow=`: the pending change's link again (re-auth).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "axum handler: one argument per extractor"
+)]
+async fn resend_submit(
+    State(state): State<AppState>,
+    tenant: ResolvedTenant,
+    locale: RequestLocale,
+    jar: CookieJar,
+    AuditContext(ctx): AuditContext,
+    Query(q): Query<UiQuery>,
+    RawQuery(raw): RawQuery,
+    form: Result<Form<AccountForm>, FormRejection>,
+) -> Response {
+    let form = match form {
+        Ok(Form(form)) => form,
+        Err(e) => return rejected_form(&state, Some(&tenant), &locale.0, &e),
+    };
+    let sub = match submission(
+        &state,
+        &tenant,
+        &locale,
+        &jar,
+        &q,
+        raw.as_deref(),
+        form.csrf_token.clone(),
+        AccountSection::Email,
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(resp) => return *resp,
+    };
+    let result = state
+        .ui_account_service()
+        .resend_email_change(
+            &tenant.tenant,
+            &sub.session,
+            &sub.binding(),
+            &tenant.ui_url(EMAIL_CONFIRM),
+            &ctx,
+        )
+        .await;
+    pending_answer(
+        &state,
+        &tenant,
+        &sub,
+        result.map(|()| "account.email_change_sent"),
+    )
+    .await
+}
+
+/// `POST /ui/account/email/change/cancel?flow=`: withdraws the pending change's link.
+async fn cancel_submit(
+    State(state): State<AppState>,
+    tenant: ResolvedTenant,
+    locale: RequestLocale,
+    jar: CookieJar,
+    Query(q): Query<UiQuery>,
+    RawQuery(raw): RawQuery,
+    form: Result<Form<AccountForm>, FormRejection>,
+) -> Response {
+    let form = match form {
+        Ok(Form(form)) => form,
+        Err(e) => return rejected_form(&state, Some(&tenant), &locale.0, &e),
+    };
+    let sub = match submission(
+        &state,
+        &tenant,
+        &locale,
+        &jar,
+        &q,
+        raw.as_deref(),
+        form.csrf_token.clone(),
+        AccountSection::Email,
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(resp) => return *resp,
+    };
+    let result = state
+        .ui_account_service()
+        .cancel_email_change(&tenant.tenant, &sub.session, &sub.binding())
+        .await;
+    let message = result.map(|cancelled| {
+        if cancelled {
+            "account.email_change_cancelled"
+        } else {
+            AccountFailure::EmailChangeNotPending.key()
+        }
+    });
+    pending_answer(&state, &tenant, &sub, message).await
+}
+
+/// The email page after a resend or cancel: the page with `message`, or the refusal through
+/// Post/Redirect/Get like the change form.
+async fn pending_answer(
+    state: &AppState,
+    tenant: &ResolvedTenant,
+    sub: &Submission,
+    result: Result<&'static str, AccountError>,
+) -> Response {
+    match result {
+        Ok(message) => {
+            render_email(
+                state,
+                tenant,
+                &sub.locale,
+                sub.bound(),
+                &sub.session,
+                vec![PageMessage::info(message)],
+                StatusCode::OK,
+            )
+            .await
+        }
+        Err(e) => {
+            let (failure, status) = match classify(state, tenant, &sub.locale, e) {
+                Ok(c) => c,
+                Err(resp) => return *resp,
+            };
+            sub.refused_redirect(
+                state,
+                tenant,
                 EMAIL,
                 EMAIL_FORM,
                 failure,

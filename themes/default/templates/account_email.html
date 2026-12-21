@@ -21,6 +21,25 @@
     so it is not a second region named by the h1 next to #account-content (axe landmark-unique). -#}
 <section class="anvil-account-section" id="email">
 <p>{{ t("email_change.current") }} <strong id="current-email"><bdi>{{ email }}</bdi></strong> {% if email_verified %}<span class="anvil-badge" id="email-verified">{{ t("account_overview.email_verified") }}</span>{% else %}<span class="anvil-status-warn" id="email-unverified">{{ t("account_overview.email_unverified") }}</span>{% endif %}</p>
+{#- A pending email change (pending: {email, sent, sent_iso, resend_action, cancel_action}, or
+    none): #email-pending with #email-pending-address, form email-pending-resend (submit
+    email-pending-resend-submit, needs a recent sign-in) and form email-pending-cancel (submit
+    email-pending-cancel-submit: the emailed link stops working). Same CSRF token and flow. -#}
+{% if pending %}
+<div class="anvil-message anvil-message-info" id="email-pending">
+<p>{{ t("email_pending.waiting_before") }} <strong><bdi id="email-pending-address">{{ pending.email }}</bdi></strong> {{ t("email_pending.waiting_sent") }} <time datetime="{{ pending.sent_iso }}">{{ pending.sent }}</time>{{ t("email_pending.waiting_after") }}</p>
+<div class="anvil-actions">
+<form id="email-pending-resend" method="post" action="{{ pending.resend_action }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<button type="submit" id="email-pending-resend-submit" class="anvil-secondary anvil-button-secondary">{{ t("email_pending.resend") }}</button>
+</form>
+<form id="email-pending-cancel" method="post" action="{{ pending.cancel_action }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<button type="submit" id="email-pending-cancel-submit" class="anvil-secondary anvil-button-secondary">{{ t("email_pending.cancel") }}</button>
+</form>
+</div>
+</div>
+{% endif %}
 <form id="email-change" method="post" action="{{ action }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <div class="anvil-field">

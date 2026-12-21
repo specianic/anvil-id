@@ -73,9 +73,9 @@ use crate::model::{
     NewTokenFamily, NewTotp, NewUser, NewWebhookEndpoint, OrgDomain, OrgDomainId, OrgDomainUpdate,
     OrgId, OrgInvitation, OrgInvitationId, OrgMembership, Organization, OrganizationUpdate,
     OutboxEmail, OutboxId, Page, PageRequest, PasskeyCredential, PasswordCredential,
-    RecoveryCodeHash, RecoveryNotice, RefreshToken, ReplayKind, RevokeReason, Role, RoleAssignment,
-    RoleId, RoleUpdate, RpSession, SamlAssertionData, SecretHash, SessionId, SigningKey,
-    SigningKeyId, SmtpSettings, SmtpTls, Tenant, TenantId, TenantUpdate, TokenFamily,
+    PendingEmailChange, RecoveryCodeHash, RecoveryNotice, RefreshToken, ReplayKind, RevokeReason,
+    Role, RoleAssignment, RoleId, RoleUpdate, RpSession, SamlAssertionData, SecretHash, SessionId,
+    SigningKey, SigningKeyId, SmtpSettings, SmtpTls, Tenant, TenantId, TenantUpdate, TokenFamily,
     TokenFamilyId, TotpCredential, User, UserId, UserUpdate, WebhookDelivery, WebhookDeliveryId,
     WebhookEndpoint, WebhookEndpointId, WebhookEndpointUpdate, WebhookEvent, WebhookResult,
 };
@@ -248,6 +248,28 @@ pub trait UserRepo: Send + Sync {
         token_hash: &SecretHash,
         now: OffsetDateTime,
     ) -> Result<bool, StorageError>;
+
+    /// The user's newest pending `EmailChange` token (unconsumed, `expires_at > now`, this
+    /// tenant): the address it was issued for and when. Read-only, for the account email page;
+    /// never the token hash. `None` when no change is pending.
+    async fn pending_email_change(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        now: OffsetDateTime,
+    ) -> Result<Option<PendingEmailChange>, StorageError>;
+
+    /// Withdraws the user's pending self-service tokens of `kind` (unconsumed, `expires_at >
+    /// now`) by setting `consumed_at = now`, in one statement: their links stop working exactly
+    /// like used ones. Returns how many were withdrawn. Other kinds, users and tenants are left
+    /// alone.
+    async fn withdraw_self_service_tokens(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        kind: SelfServiceKind,
+        now: OffsetDateTime,
+    ) -> Result<u64, StorageError>;
 
     /// Sets `last_login_at = now`. A missing user is not an error.
     async fn record_login(

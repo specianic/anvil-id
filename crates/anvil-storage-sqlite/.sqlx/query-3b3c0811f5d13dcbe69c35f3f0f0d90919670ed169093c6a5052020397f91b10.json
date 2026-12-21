@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE self_service_token SET consumed_at = ?4\n              WHERE tenant_id = ?1 AND user_id = ?2 AND kind = ?3\n                AND consumed_at IS NULL AND expires_at > ?4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "3b3c0811f5d13dcbe69c35f3f0f0d90919670ed169093c6a5052020397f91b10"
+}

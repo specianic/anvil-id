@@ -3,8 +3,8 @@
 use anvil_core::model::{
     CounterOutcome, CredentialId, CredentialSummary, NewEmail, NewPasskey, NewPasswordCredential,
     NewSelfServiceToken, NewTotp, NewUser, Page, PageRequest, PasskeyCredential,
-    PasswordCredential, RecoveryCodeHash, RecoveryNotice, RevokeReason, SecretHash,
-    SelfServiceKind, TenantId, TotpCredential, User, UserId, UserStatus, UserUpdate,
+    PasswordCredential, PendingEmailChange, RecoveryCodeHash, RecoveryNotice, RevokeReason,
+    SecretHash, SelfServiceKind, TenantId, TotpCredential, User, UserId, UserStatus, UserUpdate,
 };
 use anvil_core::ports::{StorageError, UserRepo};
 use sqlx::{SqliteConnection, SqlitePool};
@@ -807,6 +807,63 @@ impl UserRepo for SqliteUsers {
         .await
         .map_err(map_err)?;
         Ok(found.is_some())
+    }
+
+    async fn pending_email_change(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        now: OffsetDateTime,
+    ) -> Result<Option<PendingEmailChange>, StorageError> {
+        let kind = SelfServiceKind::EmailChange.as_str();
+        let now_ms = odt_to_ms(now);
+        let row = sqlx::query!(
+            r#"SELECT email AS "email!", created_at AS "created_at!", expires_at AS "expires_at!"
+                 FROM self_service_token
+                WHERE tenant_id = ?1 AND user_id = ?2 AND kind = ?3
+                  AND consumed_at IS NULL AND expires_at > ?4
+                ORDER BY created_at DESC, token_hash DESC
+                LIMIT 1"#,
+            tenant.0,
+            user.0,
+            kind,
+            now_ms,
+        )
+        .fetch_optional(&self.reader)
+        .await
+        .map_err(map_err)?;
+        row.map(|r| {
+            Ok(PendingEmailChange {
+                email: r.email,
+                created_at: ms_to_odt(r.created_at)?,
+                expires_at: ms_to_odt(r.expires_at)?,
+            })
+        })
+        .transpose()
+    }
+
+    async fn withdraw_self_service_tokens(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        kind: SelfServiceKind,
+        now: OffsetDateTime,
+    ) -> Result<u64, StorageError> {
+        let kind = kind.as_str();
+        let now_ms = odt_to_ms(now);
+        let done = sqlx::query!(
+            "UPDATE self_service_token SET consumed_at = ?4
+              WHERE tenant_id = ?1 AND user_id = ?2 AND kind = ?3
+                AND consumed_at IS NULL AND expires_at > ?4",
+            tenant.0,
+            user.0,
+            kind,
+            now_ms,
+        )
+        .execute(&self.writer)
+        .await
+        .map_err(map_err)?;
+        Ok(done.rows_affected())
     }
 }
 

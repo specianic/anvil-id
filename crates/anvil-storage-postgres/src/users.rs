@@ -4,8 +4,8 @@
 use anvil_core::model::{
     CounterOutcome, CredentialId, CredentialSummary, NewEmail, NewPasskey, NewPasswordCredential,
     NewSelfServiceToken, NewTotp, NewUser, Page, PageRequest, PasskeyCredential,
-    PasswordCredential, RecoveryCodeHash, RecoveryNotice, RevokeReason, SecretHash,
-    SelfServiceKind, TenantId, TotpCredential, User, UserId, UserStatus, UserUpdate,
+    PasswordCredential, PendingEmailChange, RecoveryCodeHash, RecoveryNotice, RevokeReason,
+    SecretHash, SelfServiceKind, TenantId, TotpCredential, User, UserId, UserStatus, UserUpdate,
 };
 use anvil_core::ports::{StorageError, UserRepo};
 use sqlx::PgPool;
@@ -790,6 +790,56 @@ impl UserRepo for PgUsers {
         .await
         .map_err(map_err)?;
         Ok(found.is_some())
+    }
+
+    async fn pending_email_change(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        now: OffsetDateTime,
+    ) -> Result<Option<PendingEmailChange>, StorageError> {
+        let row = sqlx::query!(
+            "SELECT email, created_at, expires_at
+               FROM self_service_token
+              WHERE tenant_id = $1 AND user_id = $2 AND kind = $3
+                AND consumed_at IS NULL AND expires_at > $4
+              ORDER BY created_at DESC, token_hash DESC
+              LIMIT 1",
+            tenant.0,
+            user.0,
+            SelfServiceKind::EmailChange.as_str(),
+            now,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_err)?;
+        Ok(row.map(|r| PendingEmailChange {
+            email: r.email,
+            created_at: r.created_at,
+            expires_at: r.expires_at,
+        }))
+    }
+
+    async fn withdraw_self_service_tokens(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        kind: SelfServiceKind,
+        now: OffsetDateTime,
+    ) -> Result<u64, StorageError> {
+        let done = sqlx::query!(
+            "UPDATE self_service_token SET consumed_at = $4
+              WHERE tenant_id = $1 AND user_id = $2 AND kind = $3
+                AND consumed_at IS NULL AND expires_at > $4",
+            tenant.0,
+            user.0,
+            kind.as_str(),
+            now,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(map_err)?;
+        Ok(done.rows_affected())
     }
 }
 

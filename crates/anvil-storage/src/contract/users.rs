@@ -1634,3 +1634,167 @@ pub async fn peek_self_service_token_never_consumes(s: &TestStorage) {
             .expect("peek")
     );
 }
+
+/// `pending_email_change` reports the newest unconsumed, unexpired `EmailChange` token of the user
+/// (address and times, never the hash); `withdraw_self_service_tokens` consumes exactly the
+/// user's pending tokens of one kind, after which the link can no longer complete and nothing is
+/// pending. Other kinds, users and tenants are untouched.
+pub async fn pending_email_change_and_withdrawal(s: &TestStorage) {
+    let tenant = seed_tenant(s).await;
+    let other_tenant = seed_tenant(s).await;
+    let user = seed_user(s, tenant).await;
+    let other = seed_user(s, tenant).await;
+    let users = s.storage.users();
+    let now = now_ms();
+    assert_eq!(
+        users
+            .pending_email_change(tenant, user.id, now)
+            .await
+            .expect("pending"),
+        None
+    );
+
+    let issue = |kind, who: UserId, email: &str, ttl, offset_ms: i64| {
+        let mut t = new_self_service_token(kind, who, email, ttl);
+        t.created_at += Duration::milliseconds(offset_ms);
+        t
+    };
+    let older = issue(
+        SelfServiceKind::EmailChange,
+        user.id,
+        "first@example.test",
+        Duration::hours(1),
+        0,
+    );
+    let newer = issue(
+        SelfServiceKind::EmailChange,
+        user.id,
+        "second@example.test",
+        Duration::hours(1),
+        1,
+    );
+    let expired = issue(
+        SelfServiceKind::EmailChange,
+        user.id,
+        "expired@example.test",
+        Duration::seconds(-1),
+        2,
+    );
+    let verification = issue(
+        SelfServiceKind::Verification,
+        user.id,
+        &user.email,
+        Duration::hours(1),
+        3,
+    );
+    let others = issue(
+        SelfServiceKind::EmailChange,
+        other.id,
+        "other@example.test",
+        Duration::hours(1),
+        4,
+    );
+    for t in [&older, &newer, &expired, &verification, &others] {
+        users
+            .issue_self_service_token(tenant, t, None)
+            .await
+            .expect("issue");
+    }
+
+    let pending = users
+        .pending_email_change(tenant, user.id, now)
+        .await
+        .expect("pending")
+        .expect("a change is pending");
+    assert_eq!(pending.email, "second@example.test", "the newest one");
+    assert_eq!(pending.created_at, newer.created_at);
+    assert_eq!(pending.expires_at, newer.expires_at);
+    assert_eq!(
+        users
+            .pending_email_change(other_tenant, user.id, now)
+            .await
+            .expect("pending"),
+        None,
+        "tenant isolation"
+    );
+
+    // Another tenant withdraws nothing.
+    assert_eq!(
+        users
+            .withdraw_self_service_tokens(other_tenant, user.id, SelfServiceKind::EmailChange, now)
+            .await
+            .expect("withdraw"),
+        0
+    );
+    // The two pending email changes, not the expired one, the verification or the other user's.
+    assert_eq!(
+        users
+            .withdraw_self_service_tokens(tenant, user.id, SelfServiceKind::EmailChange, now)
+            .await
+            .expect("withdraw"),
+        2
+    );
+    assert_eq!(
+        users
+            .pending_email_change(tenant, user.id, now)
+            .await
+            .expect("pending"),
+        None
+    );
+    for t in [&older, &newer] {
+        assert!(
+            !users
+                .peek_self_service_token(tenant, SelfServiceKind::EmailChange, &t.token_hash, now)
+                .await
+                .expect("peek"),
+            "a withdrawn link is no longer usable"
+        );
+        assert!(
+            users
+                .complete_email_change(tenant, &t.token_hash, now, None)
+                .await
+                .expect("complete")
+                .is_none(),
+            "a withdrawn link cannot complete"
+        );
+    }
+    assert_eq!(
+        users
+            .get(tenant, user.id)
+            .await
+            .expect("get")
+            .expect("user")
+            .email,
+        user.email,
+        "unchanged"
+    );
+    assert!(
+        users
+            .peek_self_service_token(
+                tenant,
+                SelfServiceKind::Verification,
+                &verification.token_hash,
+                now
+            )
+            .await
+            .expect("peek"),
+        "other kinds stay"
+    );
+    assert_eq!(
+        users
+            .pending_email_change(tenant, other.id, now)
+            .await
+            .expect("pending")
+            .map(|p| p.email),
+        Some("other@example.test".to_owned()),
+        "other users stay"
+    );
+    // Nothing left to withdraw.
+    assert_eq!(
+        users
+            .withdraw_self_service_tokens(tenant, user.id, SelfServiceKind::EmailChange, now)
+            .await
+            .expect("withdraw"),
+        0
+    );
+}

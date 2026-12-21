@@ -377,6 +377,15 @@ pub struct SelfServiceToken {
     pub consumed_at: Option<OffsetDateTime>,
 }
 
+/// A pending email change as the account page shows it (from the newest unconsumed, unexpired
+/// `EmailChange` token): the new address and when the link was sent. No token material.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingEmailChange {
+    pub email: String,
+    pub created_at: OffsetDateTime,
+    pub expires_at: OffsetDateTime,
+}
+
 /// A self-service token to be stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewSelfServiceToken {

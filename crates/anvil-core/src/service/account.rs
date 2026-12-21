@@ -55,6 +55,8 @@ use crate::ports::{
     RelyingParty, Storage, StorageError,
 };
 
+mod email_change;
+
 /// Number of recovery codes in a set.
 pub const RECOVERY_CODE_COUNT: usize = 10;
 
@@ -107,6 +109,8 @@ pub enum AccountFailure {
     LastSignInMethod,
     /// No such linked identity of this user.
     LinkNotFound,
+    /// No email change is pending (nothing to send again).
+    EmailChangeNotPending,
 }
 
 impl AccountFailure {
@@ -135,6 +139,7 @@ impl AccountFailure {
         Self::Overloaded,
         Self::LastSignInMethod,
         Self::LinkNotFound,
+        Self::EmailChangeNotPending,
     ];
 
     /// The stable message key.
@@ -163,6 +168,7 @@ impl AccountFailure {
             Self::Overloaded => "account.overloaded",
             Self::LastSignInMethod => "account.last_sign_in_method",
             Self::LinkNotFound => "account.link_not_found",
+            Self::EmailChangeNotPending => "account.email_change_not_pending",
         }
     }
 }
@@ -889,7 +895,11 @@ impl AccountService {
     ///
     /// An address that another account of the tenant already uses gets the same `Ok(())` as a
     /// free one, so the page does not reveal which addresses are registered; nothing is sent
-    /// and the attempt is audited as a failure (`email_taken`).
+    /// and the attempt is audited as a failure (`email_taken`). Its token record is stored all
+    /// the same (its token is never sent anywhere), so the page shows the same pending change.
+    ///
+    /// One change is pending at a time: a new request withdraws the user's earlier
+    /// email-change links first ([`crate::ports::UserRepo::withdraw_self_service_tokens`]).
     pub async fn request_email_change(
         &self,
         tenant: &Tenant,
@@ -906,7 +916,23 @@ impl AccountService {
             return Err(AccountFailure::EmailUnchanged.into());
         }
         let users = self.storage.users();
+        let now = self.clock.now();
+        users
+            .withdraw_self_service_tokens(tenant.id, user.id, SelfServiceKind::EmailChange, now)
+            .await?;
         if users.get_by_email(tenant.id, &new_email).await?.is_some() {
+            // The same pending record as a free address, with a token nobody ever receives.
+            let record = NewSelfServiceToken {
+                token_hash: SecretHash(secret_hash(&random_token())),
+                kind: SelfServiceKind::EmailChange,
+                user_id: user.id,
+                email: new_email,
+                created_at: now,
+                expires_at: now + EMAIL_CHANGE_TOKEN_TTL,
+            };
+            users
+                .issue_self_service_token(tenant.id, &record, None)
+                .await?;
             self.audit()
                 .record(
                     tenant.id,
@@ -920,7 +946,6 @@ impl AccountService {
                 .await?;
             return Ok(());
         }
-        let now = self.clock.now();
         let token = random_token();
         let hash = secret_hash(&token);
         let sealed = self
