@@ -9,3 +9,11 @@ heading-recovery_codes_gone = Nothing to show
 signin-identifier_required = Enter your email address.
 signin-password_required = Enter your password.
 signin-email_code_hint = No password? We can email a sign-in code or link to the address above.
+
+# Recovery-code sign-in for passkey-only users ("Lost your passkey?", 1.5).
+login-lost_passkey = Lost your passkey? Use a recovery code
+title-login_recovery_code = Sign in with a recovery code
+login_recovery_code-explain = Lost your passkey? Enter your email address and one of the recovery codes you saved. Each code works only once.
+login_recovery_code-submit = Sign in
+login_recovery_code-other_way = Use another way to sign in
+login-recovery_code_invalid = That email address and recovery code do not work together. Check both and try again.

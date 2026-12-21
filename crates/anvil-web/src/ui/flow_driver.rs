@@ -37,6 +37,7 @@ use anvil_core::flow::form::{FormDescription, FormMessage};
 use anvil_core::flow::login::FlowBindingKind;
 use anvil_core::flow::login::{
     IDENTIFY_FORM_ID, IdentifyInput, SSO_CHOICE_FORM_ID, UPSTREAM_LINK_FORM_ID,
+    recovery_code_sign_in_form,
 };
 use anvil_core::model::{
     ActorKind, AuditAction, AuditActor, AuditDetails, AuditOutcome, AuthRequestId, BrowserSession,
@@ -211,6 +212,14 @@ pub(crate) enum Throttle<'a> {
         ip: IpAddr,
         captcha: CaptchaAnswer<'a>,
     },
+    /// A recovery-code sign-in ("Lost your passkey?"): the keys and CAPTCHA tier of a password
+    /// for the typed identifier, so one address has one brute-force budget whichever secret is
+    /// guessed. A lock shows the recovery-code form again.
+    RecoveryCode {
+        identifier: &'a str,
+        ip: IpAddr,
+        captcha: CaptchaAnswer<'a>,
+    },
     /// A passkey assertion at sign-in: keyed by client IP (a passkey names no identifier before
     /// it is verified). A lock shows the sign-in form again.
     Passkey { ip: IpAddr },
@@ -229,6 +238,8 @@ pub(crate) enum Throttle<'a> {
 enum DenyAnswer {
     /// The tenant's initial sign-in form, bound to the posted flow, with this identifier echoed.
     SignInForm,
+    /// The recovery-code sign-in form, bound to the posted flow, with this identifier echoed.
+    RecoveryCodeForm,
     /// A plain 429.
     Throttled,
 }
@@ -270,6 +281,15 @@ fn gate(throttle: &Throttle<'_>, tenant: TenantId, captcha_available: bool) -> O
                 loose,
                 captcha_available,
                 DenyAnswer::SignInForm,
+            ))
+        }
+        Throttle::RecoveryCode { identifier, ip, .. } => {
+            let (strict, loose) = attempt_keys(tenant, identifier, ip);
+            Some(gate(
+                strict,
+                loose,
+                captcha_available,
+                DenyAnswer::RecoveryCodeForm,
             ))
         }
         Throttle::Passkey { ip } => {
@@ -321,6 +341,12 @@ fn count(
     match (throttle, attempt) {
         (Throttle::Password { .. }, AuthAttempt::PasswordFailed { .. }) => Some(failed(pair())),
         (Throttle::Password { .. }, AuthAttempt::PasswordSucceeded { .. }) => {
+            Some(succeeded(pair()))
+        }
+        (Throttle::RecoveryCode { .. }, AuthAttempt::RecoveryCodeSignInFailed { .. }) => {
+            Some(failed(pair()))
+        }
+        (Throttle::RecoveryCode { .. }, AuthAttempt::RecoveryCodeSignInSucceeded { .. }) => {
             Some(succeeded(pair()))
         }
         (Throttle::Passkey { .. }, AuthAttempt::PasskeyFailed) => Some(failed(single())),
@@ -483,6 +509,28 @@ pub(crate) async fn start_native_login(
         .await
 }
 
+/// The form a gate answer shows for `throttle`: the recovery-code form for a recovery-code
+/// sign-in ([`recovery_code_sign_in_form`]), the tenant's initial sign-in form otherwise
+/// ([`posted_login_form`]); bound to `flow` and the submitted CSRF token, `identifier` echoed.
+async fn posted_form(
+    state: &AppState,
+    tenant: &ResolvedTenant,
+    throttle: &Throttle<'_>,
+    flow: FlowId,
+    csrf: &str,
+    identifier: &str,
+) -> Result<FormDescription, CoreError> {
+    if !matches!(throttle, Throttle::RecoveryCode { .. }) {
+        return posted_login_form(state, tenant, flow, csrf, identifier).await;
+    }
+    let echoed = identifier.trim();
+    let form =
+        recovery_code_sign_in_form((!echoed.is_empty()).then(|| echoed.to_owned()), Vec::new());
+    let cx = Cx::without_rp(tenant);
+    let ctx = RequestContext::default();
+    Ok(bind_form(form, &cx.flow(tenant, &ctx), flow, csrf))
+}
+
 /// The form a new sign-in of this tenant starts with (`FlowService::initial_login_form`: the
 /// email-first form in a tenant with a routable domain, the combined form otherwise), bound to
 /// `flow` and the submitted CSRF token, with `identifier` echoed. Used when the gate answers
@@ -533,13 +581,21 @@ pub(crate) async fn submit(
             Decision::Deny { retry_after } => {
                 return match gate.on_deny {
                     DenyAnswer::Throttled => DriveOutcome::Throttled { retry_after },
-                    DenyAnswer::SignInForm => {
+                    DenyAnswer::SignInForm | DenyAnswer::RecoveryCodeForm => {
                         let identifier = match throttle {
-                            Throttle::Password { identifier, .. } => identifier,
+                            Throttle::Password { identifier, .. }
+                            | Throttle::RecoveryCode { identifier, .. } => identifier,
                             _ => "",
                         };
-                        match posted_login_form(state, tenant, flow, binding.csrf(), identifier)
-                            .await
+                        match posted_form(
+                            state,
+                            tenant,
+                            &throttle,
+                            flow,
+                            binding.csrf(),
+                            identifier,
+                        )
+                        .await
                         {
                             Ok(form) => DriveOutcome::Locked {
                                 form,
@@ -558,13 +614,25 @@ pub(crate) async fn submit(
                         identifier,
                         ip,
                         captcha: answer,
+                    }
+                    | Throttle::RecoveryCode {
+                        identifier,
+                        ip,
+                        captcha: answer,
                     },
                 ) = (captcha, throttle)
                     && gate.captcha
                     && let Err(key) = verify_captcha(state, tenant, ctx, settings, answer, ip).await
                 {
-                    return match posted_login_form(state, tenant, flow, binding.csrf(), identifier)
-                        .await
+                    return match posted_form(
+                        state,
+                        tenant,
+                        &throttle,
+                        flow,
+                        binding.csrf(),
+                        identifier,
+                    )
+                    .await
                     {
                         Ok(mut form) => {
                             form.messages = vec![FormMessage::error(key)];
@@ -936,6 +1004,9 @@ pub(crate) enum LoginMethod {
     Upstream { slug: String, name: String },
     /// "Continue with single sign-on" (the choice step of identifier-first sign-in).
     Sso,
+    /// "Lost your passkey? Use a recovery code" (`passkey_recovery_codes`, offered wherever the
+    /// passkey sign-in is).
+    RecoveryCode,
 }
 
 /// The sign-in methods `form` offers in `tenant`, in display order. Pure: the upstream
@@ -984,6 +1055,13 @@ pub(super) fn login_methods(
     }
     if id == SSO_CHOICE_FORM_ID {
         methods.push(LoginMethod::Sso);
+    }
+    // The way back for a lost passkey, wherever a fresh passkey sign-in is offered.
+    if settings.passkey_recovery_codes
+        && matches!(id, "login" | IDENTIFY_FORM_ID)
+        && methods.contains(&LoginMethod::Passkey)
+    {
+        methods.push(LoginMethod::RecoveryCode);
     }
     methods
 }
@@ -1119,6 +1197,7 @@ async fn load_step(
         require_verified_email: settings.require_verified_email,
         policy: state.config().password_policy,
         email_code: email_code_enabled(&tenant.tenant),
+        recovery_code_sign_in: settings.passkey_recovery_codes,
     };
     let form = current_form(&flow_state, Vec::new(), &env);
     let cx = Cx::without_rp(tenant);
@@ -1297,7 +1376,43 @@ mod tests {
         let t = tenant(ISSUER, TenantSettings::default());
         assert_eq!(
             login_methods(&password_form(), &t, &SignInChoices::default()),
-            vec![LoginMethod::Password, LoginMethod::Passkey]
+            vec![
+                LoginMethod::Password,
+                LoginMethod::Passkey,
+                LoginMethod::RecoveryCode
+            ]
+        );
+    }
+
+    #[test]
+    fn the_recovery_code_sign_in_follows_the_tenant_switch_and_the_passkey() {
+        let off = tenant(
+            ISSUER,
+            TenantSettings {
+                passkey_recovery_codes: false,
+                ..TenantSettings::default()
+            },
+        );
+        assert_eq!(
+            login_methods(&password_form(), &off, &SignInChoices::default()),
+            vec![LoginMethod::Password, LoginMethod::Passkey],
+            "switched off: no recovery-code sign-in"
+        );
+        // No passkey sign-in (not a relying party), so no lost passkey either.
+        let no_rp = tenant("http://127.0.0.1:8080", TenantSettings::default());
+        assert!(
+            !login_methods(&password_form(), &no_rp, &SignInChoices::default())
+                .contains(&LoginMethod::RecoveryCode)
+        );
+        // Never on a link confirmation (it proves an existing account for the link).
+        let t = tenant(ISSUER, TenantSettings::default());
+        let link = form(
+            UPSTREAM_LINK_FORM_ID,
+            vec![field("password", FieldKind::Password)],
+        );
+        assert!(
+            !login_methods(&link, &t, &SignInChoices::default())
+                .contains(&LoginMethod::RecoveryCode)
         );
     }
 
@@ -1324,7 +1439,8 @@ mod tests {
                 LoginMethod::Password,
                 LoginMethod::Passkey,
                 LoginMethod::EmailCode,
-                LoginMethod::MagicLink
+                LoginMethod::MagicLink,
+                LoginMethod::RecoveryCode
             ]
         );
         let mut unbound = password_form();
@@ -1355,6 +1471,7 @@ mod tests {
                     slug: "google".into(),
                     name: "Google".into()
                 },
+                LoginMethod::RecoveryCode,
             ]
         );
         let link = form(
@@ -1435,6 +1552,7 @@ mod tests {
                     slug: "github".into(),
                     name: "GitHub".into()
                 },
+                LoginMethod::RecoveryCode,
             ],
             "email-first page: no password field, no email code form"
         );

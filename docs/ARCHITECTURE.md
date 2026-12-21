@@ -560,6 +560,8 @@ both backends, expired token families). Deleting a client also deletes its clien
   `urn:anvilid:acr:pwd`. A second factor after either adds `otp` and `mfa` (`["fed","otp","mfa"]`,
   `["otp","mfa"]`) with `acr` `urn:anvilid:acr:mfa`. A step-up never adds the primary method
   (a stepped-up `["fed"]` session never claims `pwd`).
+- **`amr`/`acr` added in 1.5:** a recovery code on its own ("Lost your passkey?", below) `["otp"]`
+  with `acr` `urn:anvilid:acr:pwd`: single factor, never `mfa`.
 
 ### 8.3 Logout (0.3)
 
@@ -679,14 +681,27 @@ Login flow:
   factor enrols one during sign-in: an authenticator app (recovery codes shown once) or, since 0.4,
   a passkey.
 - **Passkey as the second factor (0.4):** whether a user has a second factor is answered in one
-  place (`service::authorize::second_factor_methods`: TOTP or at least one passkey; recovery codes
-  only back up TOTP), used by the login engine, the step-up path and the authorization decision.
+  place (`service::authorize::second_factor_methods`: TOTP or at least one passkey; as a second
+  factor, recovery codes only back up TOTP), used by the login engine, the step-up path and the
+  authorization decision.
   The second-factor step accepts a TOTP code, a recovery code or a passkey assertion. The passkey
   challenge is issued at that step and stored in its own field of the flow state (a challenge of
   the sign-in page is never accepted there), taken out with a compare-and-swap before verification
   (single use), and the assertion must come from one of the step user's own passkeys (user handle
   and credential id checked before the signature). Success signs in like a passkey sign-in
   (`["hwk"|"swk","user","mfa"]`, MFA `acr`) or upgrades the step-up session in place.
+- **Recovery codes for passkey-only users (1.5, `policy::recovery_codes`):** a user without a
+  password and without TOTP who has a passkey may create recovery codes on the account security
+  page, in a tenant with `passkey_recovery_codes` on (the default). "Lost your passkey? Use a
+  recovery code" on the sign-in page (and the headless method `recovery_code_sign_in`) signs such
+  a user in with one code: consumed with the single conditional update, audited
+  `recovery_code_used` with the notice email, limited by the password limiter keys of the address,
+  every refusal the same message. The session is single factor (`["otp"]`, pwd `acr`); no second
+  factor is asked (the lost passkey is the user's only one), so it never satisfies a multi-factor
+  requirement, and the codes are never offered as a second factor. The browser lands on the
+  security page to add a new passkey. Removing the last passkey without TOTP deletes the codes in
+  the same transaction. Turning the setting off refuses creating and using them (stored codes are
+  kept).
 - An existing single-factor session is re-checked only when the request asks for an `acr` or the
   effective policy is `required`. `acr_values=urn:anvilid:acr:mfa` (or an essential `acr` claim)
   steps the session up in place: same session id and cookie, `amr` gains `otp` and `mfa`,

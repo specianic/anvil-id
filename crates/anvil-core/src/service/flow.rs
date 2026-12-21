@@ -148,8 +148,8 @@ use time::{Duration, OffsetDateTime};
 
 use super::account::SettingsBinding;
 use super::account::{
-    TotpEnrolment, create_confirmed_totp, enrolment, open_pending_totp, pending_totp_step,
-    seal_pending_totp,
+    TotpEnrolment, create_confirmed_totp, enrolment, open_pending_totp, passkey_recovery_codes,
+    pending_totp_step, seal_pending_totp,
 };
 use super::audit::AuditService;
 use super::authorize::{mfa_context, second_factor_methods};
@@ -319,6 +319,16 @@ pub enum AuthAttempt {
     /// A right email code (`subject` is the user).
     EmailCodeSucceeded {
         subject: UserId,
+    },
+    /// A refused recovery-code sign-in (unknown, blocked or not passkey-only account, no codes,
+    /// wrong or used code: indistinguishable). Keyed like a password attempt.
+    RecoveryCodeSignInFailed {
+        ident_hash: [u8; 32],
+    },
+    /// A recovery code signed `user` in (single factor).
+    RecoveryCodeSignInSucceeded {
+        ident_hash: [u8; 32],
+        user: UserId,
     },
 }
 
@@ -912,6 +922,7 @@ impl FlowService {
             require_verified_email: cx.tenant.settings.require_verified_email,
             policy: self.policy,
             email_code: email_code_enabled(cx.tenant),
+            recovery_code_sign_in: cx.tenant.settings.passkey_recovery_codes,
         }
     }
 
@@ -3041,6 +3052,78 @@ impl FlowService {
         )))))
     }
 
+    /// [`Effect::SignInWithRecoveryCode`] (`crate::policy::recovery_codes`). The code is hashed
+    /// before the account is looked up; a code is consumed only for an active passkey-only user
+    /// (verified email when the tenant requires it), with a single conditional update and the
+    /// `recovery_code_used` notice in the same transaction, audited `recovery_code_used`. Every
+    /// refusal is the same [`Failure::InvalidCredentials`], audited `login_failed` (method
+    /// `recovery_code`) and counted like a failed password for the address.
+    async fn sign_in_with_recovery_code(
+        &self,
+        cx: &FlowContext<'_>,
+        exec: &mut Exec<'_>,
+        env: &FlowEnv,
+        email: &str,
+        code: &SecretString,
+    ) -> Result<Step, CoreError> {
+        const METHOD: &str = "recovery_code";
+        let tenant = cx.tenant.id;
+        // A domain that forces SSO: refused before any account lookup, like a password.
+        if self.local_sign_in_refused(tenant, email).await? {
+            let state = decode_state(exec.state_json)?;
+            return self.refuse_local(cx, exec, &state, METHOD).await;
+        }
+        let ident_hash = identifier_hash(email);
+        let lookup = recovery_code_lookup(&self.kek, code.expose_secret());
+        let users = self.storage.users();
+        let user = users.get_by_email(tenant, email).await?;
+        let target = user.as_ref().map(|u| u.id);
+        let mut accepted = None;
+        if let (Some(user), Some(hash)) = (user, lookup)
+            && user.status == UserStatus::Active
+            && (user.email_verified || !env.require_verified_email)
+            && passkey_recovery_codes(self.storage.as_ref(), cx.tenant, user.id).await?
+        {
+            let now = self.clock.now();
+            let remaining = users
+                .recovery_codes_remaining(tenant, user.id)
+                .await?
+                .saturating_sub(1);
+            let notice = recovery_code_used_email(&self.kek, cx, &user.email, remaining, now)?;
+            if users
+                .consume_recovery_code(tenant, user.id, &hash, now, Some(&notice))
+                .await?
+            {
+                self.audit_user(
+                    cx,
+                    AuditAction::RecoveryCodeUsed,
+                    user.id,
+                    AuditOutcome::Success,
+                    AuditDetails::count("remaining", u64::from(remaining)),
+                )
+                .await?;
+                accepted = Some(user);
+            }
+        }
+        match accepted {
+            Some(user) => {
+                exec.attempt = Some(AuthAttempt::RecoveryCodeSignInSucceeded {
+                    ident_hash,
+                    user: user.id,
+                });
+                exec.method = METHOD;
+                exec.subject = Some(user);
+                Ok(Step::Continue)
+            }
+            None => {
+                exec.attempt = Some(AuthAttempt::RecoveryCodeSignInFailed { ident_hash });
+                self.audit_login_failed(cx, target, AuditDetails::login(METHOD))
+                    .await?;
+                Ok(Step::Fail(Failure::InvalidCredentials))
+            }
+        }
+    }
+
     /// The second factors `user` can use at the second-factor step.
     async fn second_factor_methods(
         &self,
@@ -3230,6 +3313,10 @@ impl FlowService {
                     }
                 }
                 self.second_factor_result(cx, exec, *user_id, accepted, "recovery_code")
+                    .await
+            }
+            Effect::SignInWithRecoveryCode { email, code } => {
+                self.sign_in_with_recovery_code(cx, exec, env, email, code)
                     .await
             }
             Effect::ConfirmTotpEnrolment {

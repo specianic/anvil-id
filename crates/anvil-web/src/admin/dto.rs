@@ -396,6 +396,9 @@ pub struct TenantSettings {
     /// Link an upstream identity automatically when it asserts a trusted, verified email equal
     /// to an existing account's verified email.
     pub auto_link: bool,
+    /// Users who sign in with passkeys only may create recovery codes and sign in with one when
+    /// they lose their passkey (single factor, never multi-factor).
+    pub passkey_recovery_codes: bool,
     /// Whether upstream sign-in may create accounts; `null` follows `registration`.
     pub upstream_registration: Option<bool>,
     /// Page language when neither `ui_locales` nor `Accept-Language` matches.
@@ -429,6 +432,7 @@ impl From<CoreTenantSettings> for TenantSettings {
             email_otp: s.email_otp,
             magic_link: s.magic_link,
             auto_link: s.auto_link,
+            passkey_recovery_codes: s.passkey_recovery_codes,
             upstream_registration: s.upstream_registration,
             default_locale: s.default_locale,
             claims: s.claims.into(),
@@ -719,6 +723,8 @@ pub struct NewTenantSettings {
     pub magic_link: bool,
     /// Default `true`.
     pub auto_link: bool,
+    /// Default `true`: passkey-only users may use recovery codes.
+    pub passkey_recovery_codes: bool,
     /// Default `null` (follow `registration`).
     pub upstream_registration: Option<bool>,
     /// Default `en`; a language tag such as `de` or `pt-BR`.
@@ -748,6 +754,7 @@ impl Default for NewTenantSettings {
             email_otp: core.email_otp,
             magic_link: core.magic_link,
             auto_link: core.auto_link,
+            passkey_recovery_codes: core.passkey_recovery_codes,
             upstream_registration: core.upstream_registration,
             default_locale: core.default_locale,
             claims: core.claims.into(),
@@ -771,6 +778,7 @@ impl From<NewTenantSettings> for CoreTenantSettings {
             email_otp: s.email_otp,
             magic_link: s.magic_link,
             auto_link: s.auto_link,
+            passkey_recovery_codes: s.passkey_recovery_codes,
             upstream_registration: s.upstream_registration,
             default_locale: s.default_locale,
             cimd: s.cimd.into(),
@@ -809,6 +817,10 @@ pub struct TenantSettingsPatch {
     pub magic_link: Option<bool>,
     #[serde(default)]
     pub auto_link: Option<bool>,
+    /// Off refuses creating recovery codes for passkey-only users and signing in with them;
+    /// stored codes are kept and work again when it is turned back on.
+    #[serde(default)]
+    pub passkey_recovery_codes: Option<bool>,
     /// `null` follows `registration`.
     #[serde(default, deserialize_with = "double_option")]
     #[schema(value_type = Option<bool>)]
@@ -855,6 +867,7 @@ impl TenantSettingsPatch {
             || self.email_otp.is_some()
             || self.magic_link.is_some()
             || self.auto_link.is_some()
+            || self.passkey_recovery_codes.is_some()
             || self.upstream_registration.is_some()
             || self.default_locale.is_some()
             || self.claims.is_some()
@@ -876,6 +889,9 @@ impl TenantSettingsPatch {
             email_otp: self.email_otp.unwrap_or(current.email_otp),
             magic_link: self.magic_link.unwrap_or(current.magic_link),
             auto_link: self.auto_link.unwrap_or(current.auto_link),
+            passkey_recovery_codes: self
+                .passkey_recovery_codes
+                .unwrap_or(current.passkey_recovery_codes),
             upstream_registration: self
                 .upstream_registration
                 .unwrap_or(current.upstream_registration),

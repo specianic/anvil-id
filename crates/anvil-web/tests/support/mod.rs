@@ -432,6 +432,14 @@ impl TestApp {
         self.jar.lock().expect("jar lock").clear();
     }
 
+    /// Puts a cookie into the jar, as if the server had set it.
+    pub fn set_cookie(&self, name: &str, value: &str) {
+        self.jar
+            .lock()
+            .expect("jar lock")
+            .insert(name.to_owned(), value.to_owned());
+    }
+
     /// Sends a request from `peer` (overrides any `ConnectInfo` already set), like [`Self::send`].
     pub async fn send_from(&self, peer: SocketAddr, mut req: Request<Body>) -> TestResponse {
         req.extensions_mut().insert(ConnectInfo(peer));

@@ -87,6 +87,11 @@ pub struct TenantSettings {
     /// an existing account's verified email.
     #[serde(default = "default_true")]
     pub auto_link: bool,
+    /// Users who sign in with passkeys only (no password, no authenticator app) may create
+    /// recovery codes and sign in with one when they lose their passkey
+    /// (`crate::policy::recovery_codes`). On by default; off refuses both.
+    #[serde(default = "default_true")]
+    pub passkey_recovery_codes: bool,
     /// Whether upstream sign-in may create accounts; `None` follows `registration`.
     pub upstream_registration: Option<bool>,
     /// Page language when neither `ui_locales` nor `Accept-Language` matches.
@@ -202,6 +207,7 @@ impl Default for TenantSettings {
             email_otp: false,
             magic_link: false,
             auto_link: true,
+            passkey_recovery_codes: true,
             upstream_registration: None,
             default_locale: default_locale(),
             dcr: DcrSettings::default(),
@@ -682,6 +688,10 @@ mod tests {
         assert!(!s.email_otp);
         assert!(!s.magic_link);
         assert!(s.auto_link);
+        assert!(
+            s.passkey_recovery_codes,
+            "on by default for stored settings"
+        );
         assert_eq!(s.upstream_registration, None);
         assert_eq!(s.default_locale, "en");
         for p in MfaPolicy::ALL {

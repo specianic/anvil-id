@@ -618,6 +618,11 @@ a.anvil-button-secondary:hover {
   margin-top: var(--anvil-space-4);
 }
 
+/* "Lost your passkey? Use a recovery code": a link-styled button under the sign-in choices. */
+.anvil-recovery-code-start {
+  margin-top: var(--anvil-space-3);
+}
+
 /* An empty WebAuthn status line (sign-in and account pages) takes no space or form gap. */
 [data-webauthn-status]:empty {
   display: none;

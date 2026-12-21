@@ -58,7 +58,7 @@ Every answer that is not an error is a `FlowResponse`:
 
 | `step` | Meaning |
 |---|---|
-| `form` | Render `form` and submit it. `form.id` names the step: `login`, `login-identify` (email first), `login-sso-choice`, `second-factor`, `mfa-enroll` (with `form.totp`), `email-code`, `registration`, `recovery`, `recovery-reset`, `verification`. |
+| `form` | Render `form` and submit it. `form.id` names the step: `login`, `login-identify` (email first), `login-sso-choice`, `second-factor`, `mfa-enroll` (with `form.totp`), `email-code`, `login-recovery-code`, `registration`, `recovery`, `recovery-reset`, `verification`. |
 | `message` | The flow finished with `message` (for example "check your email"). |
 | `completed` | Signed in (or stepped up). The session cookie is set on the AnvilID origin. Navigate the top-level window to `result.continue_to`. Show `result.recovery_codes` first if present. |
 | `browser_required` | Navigate the top-level window to `url`, the built-in sign-in page. Social, OIDC, SAML and enterprise single sign-on need top-level redirects and the provider's callback, so the built-in pages finish them. |
@@ -92,12 +92,24 @@ present, else `recovery_request` (recovery). Other login methods:
 | `identify` | `identifier`; on `login-sso-choice` also `choice` = `sso`, `password` or `change` |
 | `totp` | `code`, `factor_token` (second factor and enrolment confirmation) |
 | `recovery_code` | `recovery_code`, `factor_token` |
+| `recovery_code_sign_in` | `identifier`, `recovery_code` (offered as method kind `recovery_code`; see below) |
 | `email_code_request` | `email` (or only `factor_token` for a new email) |
 | `email_code` | `code`, `factor_token` |
 | `upstream` | `slug` (answers `browser_required`) |
 
 When `form.captcha` is present, the next submission must include the widget response:
 `"captcha": {"turnstile": "…"}` or `{"hcaptcha": "…"}`.
+
+`recovery_code_sign_in` is the "Lost your passkey?" sign-in. A form that offers it lists the
+method kind `recovery_code`; it is offered while the tenant setting `passkey_recovery_codes` is
+on (otherwise the method answers 400 `method_not_available`). It signs in only users who sign in
+with passkeys only (no password, no authenticator app) with one of the recovery codes they
+created on their account page. Every refusal (unknown address, another kind of account, a wrong
+or used code) answers the same `login-recovery-code` form with the message
+`login.recovery_code_invalid`, and attempts count against the same brute-force limits as a
+password for that address. The session is single factor (`amr` `["otp"]`, the password `acr`):
+it never satisfies a multi-factor requirement. Send the user to the account security page to
+add a new passkey.
 
 ## Versioning rules
 
@@ -254,7 +266,8 @@ App                                   AnvilID
 3. Read the current step with `GET /api/flows/v1/login/{flow_id}` and submit steps with
    `POST /api/flows/v1/login/{flow_id}`. Both send `Authorization: AnvilFlow <flow_token>`. The
    submission body and the methods are the same as in browser mode (`password`, `identify`,
-   `totp`, `recovery_code`, `email_code_request`, `email_code`). Hidden fields such as
+   `totp`, `recovery_code`, `recovery_code_sign_in`, `email_code_request`, `email_code`). Hidden
+   fields such as
    `factor_token` are sent back unchanged.
 4. When sign-in completes, the answer is `step: completed` with `result.code`, `result.iss`
    and `result.state`. Check that `iss` is the issuer you expect and that `state` matches.

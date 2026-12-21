@@ -49,6 +49,7 @@ use crate::model::{
     RequestContext, SecretHash, SelfServiceKind, TOTP_SEED_PURPOSE, Tenant, TenantId, User, UserId,
     UserUpdate, credential_aad, normalize_email, seal_payload,
 };
+use crate::policy::recovery_codes::backs_up_passkey;
 use crate::policy::{PasswordPolicy, check_password};
 use crate::ports::{
     BreachChecker, Clock, DeleteLinkOutcome, PasskeyCeremonies, PasskeyUser, PasswordHasher,
@@ -82,7 +83,8 @@ pub enum AccountFailure {
     TotpNotPending,
     /// The confirmation code is wrong (the pending secret is kept).
     TotpInvalidCode,
-    /// Recovery codes need an enrolled TOTP credential.
+    /// Recovery codes need an enrolled TOTP credential (or, for a user without a password, a
+    /// passkey in a tenant that allows passkey recovery codes).
     TotpRequired,
     /// No such passkey or TOTP credential of this user.
     CredentialNotFound,
@@ -225,6 +227,9 @@ pub struct AccountOverview {
     pub passkeys: Vec<CredentialSummary>,
     pub totp: Option<CredentialSummary>,
     pub recovery_codes_remaining: u32,
+    /// Recovery codes back up this user's passkey ([`passkey_recovery_codes`]): the page offers
+    /// creating them without an authenticator app.
+    pub passkey_recovery_codes: bool,
     /// The session may change credentials now (signed in within [`REAUTH_WINDOW`](crate::flow::settings::REAUTH_WINDOW)).
     pub recent_auth: bool,
 }
@@ -289,9 +294,12 @@ impl AccountService {
     /// The credentials of the session's user.
     pub async fn overview(
         &self,
-        tenant: TenantId,
+        tenant: &Tenant,
         session: &BrowserSession,
     ) -> Result<AccountOverview, CoreError> {
+        let passkey_codes =
+            passkey_recovery_codes(self.storage.as_ref(), tenant, session.user_id).await?;
+        let tenant = tenant.id;
         let users = self.storage.users();
         let all = users.list_credentials(tenant, session.user_id).await?;
         let passkeys = all
@@ -307,8 +315,22 @@ impl AccountService {
             passkeys,
             totp,
             recovery_codes_remaining,
+            passkey_recovery_codes: passkey_codes,
             recent_auth: is_recent_auth(session.auth_time, self.clock.now()),
         })
+    }
+
+    /// Whether the session's user may create recovery codes now: they back up the enrolled TOTP,
+    /// or the passkey of a passkey-only user ([`passkey_recovery_codes`]).
+    async fn may_hold_recovery_codes(
+        &self,
+        tenant: &Tenant,
+        user: UserId,
+    ) -> Result<bool, CoreError> {
+        if self.storage.users().totp(tenant.id, user).await?.is_some() {
+            return Ok(true);
+        }
+        passkey_recovery_codes(self.storage.as_ref(), tenant, user).await
     }
 
     /// Checks the binding, the flow owner and the recent authentication. Changes nothing.
@@ -597,7 +619,9 @@ impl AccountService {
     }
 
     /// Replaces the user's recovery codes (the old set stops working) and returns the new codes
-    /// (shown once). Requires an enrolled TOTP credential.
+    /// (shown once). Requires an enrolled TOTP credential, or a passkey-only user in a tenant
+    /// that allows recovery codes for them ([`passkey_recovery_codes`]); otherwise
+    /// [`AccountFailure::TotpRequired`] and nothing changes.
     pub async fn regenerate_recovery_codes(
         &self,
         tenant: &Tenant,
@@ -606,10 +630,13 @@ impl AccountService {
         ctx: &RequestContext,
     ) -> Result<Vec<SecretString>, AccountError> {
         self.open(tenant.id, session, binding).await?;
-        let users = self.storage.users();
-        if users.totp(tenant.id, session.user_id).await?.is_none() {
+        if !self
+            .may_hold_recovery_codes(tenant, session.user_id)
+            .await?
+        {
             return Err(AccountFailure::TotpRequired.into());
         }
+        let users = self.storage.users();
         let (codes, hashes) = new_recovery_codes(&self.kek)?;
         users
             .replace_recovery_codes(tenant.id, session.user_id, &hashes, self.clock.now())
@@ -1539,6 +1566,24 @@ pub(crate) fn enrolment(
         otpauth_uri: SecretString::from(uri),
         secret_base32: SecretString::from(secret.to_base32().as_str().to_owned()),
     })
+}
+
+/// Whether recovery codes back up the passkey of `user` in `tenant`
+/// ([`crate::policy::recovery_codes::backs_up_passkey`] over the tenant setting and the user's
+/// stored credentials). Read only.
+pub async fn passkey_recovery_codes(
+    storage: &dyn Storage,
+    tenant: &Tenant,
+    user: UserId,
+) -> Result<bool, CoreError> {
+    if !tenant.settings.passkey_recovery_codes {
+        return Ok(false);
+    }
+    let users = storage.users();
+    let has_password = users.password(tenant.id, user).await?.is_some();
+    let has_totp = users.totp(tenant.id, user).await?.is_some();
+    let has_passkey = !users.passkeys(tenant.id, user).await?.is_empty();
+    Ok(backs_up_passkey(true, has_password, has_totp, has_passkey))
 }
 
 /// A fresh recovery-code set: the plaintext codes (shown once) and their peppered hashes.

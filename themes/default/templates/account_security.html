@@ -1,7 +1,8 @@
 {#- Account security page (plan 03-14). Variables (besides page/account_base/account_nav):
       csrf_token, messages [{level, key, text}], recent_auth, login_url,
       passkeys [{id, label, created, created_iso, last_used, last_used_iso, delete_url}],
-      totp (same shape or none), recovery_codes_remaining,
+      totp (same shape or none), recovery_codes_remaining, passkey_recovery_codes (the codes back
+      up the passkey of a passkey-only user: the recovery-codes row without the app),
       passkey_url, passkey_options_url, totp_url, recovery_codes_url,
       added_passkey (label of the passkey this answer just registered, or none)
     Selectors: forms passkey-register, totp-begin, recovery-codes-regenerate and
@@ -125,6 +126,17 @@
 <button type="submit" id="totp-begin-submit" class="anvil-button-secondary">{{ t("security.set_up_totp") }}</button>
 </form>
 {%- endcall %}
+{% if passkey_recovery_codes %}
+{% if recovery_codes_remaining > 0 %}{% set codes_status %}{{ t("security.recovery_codes_left") }} <strong id="recovery-codes-count">{{ recovery_codes_remaining }}</strong>{% endset %}{% else %}{% set codes_status = t("security.status_not_set_up") %}{% endif %}
+{% call methods.method_row("method-recovery-codes", "recovery-codes-heading", 3, t("security.recovery_codes_heading"), t("security.passkey_recovery_codes_intro"),
+    "anvil-status-ok" if recovery_codes_remaining > 2 else ("anvil-status-warn" if recovery_codes_remaining > 0 else "anvil-status-off"), codes_status,
+    desc_id="recovery-codes-intro", status_id="recovery-codes-remaining") -%}
+<form id="recovery-codes-regenerate" method="post" action="{{ recovery_codes_url }}">
+{{ csrf() }}
+<button type="submit" id="recovery-codes-regenerate-submit" class="anvil-button-secondary">{{ t("security.new_recovery_codes") if recovery_codes_remaining > 0 else t("security.create_recovery_codes") }}</button>
+</form>
+{%- endcall %}
+{% endif %}
 {% endif %}
 </section>
 {% if account_deletion %}

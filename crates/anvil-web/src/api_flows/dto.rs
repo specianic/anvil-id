@@ -230,6 +230,9 @@ pub enum MethodDto {
     Upstream { slug: String, name: String },
     /// "Continue with single sign-on" (submit `method: identify` with `choice: sso`).
     Sso,
+    /// "Lost your passkey?": submit `method: recovery_code_sign_in` with `identifier` and
+    /// `recovery_code` (users who sign in with passkeys only; single factor).
+    RecoveryCode,
 }
 
 impl From<&LoginMethod> for MethodDto {
@@ -244,6 +247,7 @@ impl From<&LoginMethod> for MethodDto {
                 name: name.clone(),
             },
             LoginMethod::Sso => Self::Sso,
+            LoginMethod::RecoveryCode => Self::RecoveryCode,
         }
     }
 }
@@ -428,6 +432,9 @@ pub enum SubmitMethod {
     Totp,
     /// Login, second factor: `recovery_code`, `factor_token`.
     RecoveryCode,
+    /// Login, "Lost your passkey?" (a sign-in step or `login-recovery-code`): `identifier`,
+    /// `recovery_code`. Single factor; only for users who sign in with passkeys only.
+    RecoveryCodeSignIn,
     /// Login: send a sign-in email to `email` (or, with `factor_token` only, a new one).
     EmailCodeRequest,
     /// Login, email step: `code`, `factor_token`.

@@ -8,7 +8,7 @@
 //! | `POST /ui/account/security/passkey?flow=` | finishes the passkey registration |
 //! | `POST /ui/account/security/totp?flow=` | starts TOTP enrolment (QR code + key) |
 //! | `POST /ui/account/security/totp/confirm?flow=` | confirms it; shows the recovery codes once |
-//! | `POST /ui/account/security/recovery-codes?flow=` | new recovery codes (old set invalidated); confirmation step first |
+//! | `POST /ui/account/security/recovery-codes?flow=` | new recovery codes (old set invalidated); confirmation step first while a set exists |
 //! | `POST /ui/account/security/credentials/{id}/delete?flow=` | removes a passkey or the TOTP; confirmation step first |
 //! | `POST /ui/account/security/credentials/{id}/rename?flow=` | renames a passkey (field `label`; no fresh sign-in needed) |
 //! | `POST /ui/account/security/delete?flow=` | deletes the account (tenant switch `allow_account_deletion`); confirmation step first |
@@ -28,6 +28,12 @@
 //! otherwise the `csrf` error page (403). Changes need a sign-in within the last 15 minutes
 //! (`AccountService`); a refusal re-renders the page with a message (400). Everything but adding a
 //! passkey works without JavaScript.
+//!
+//! Recovery codes back up the authenticator app, or (`anvil_core::policy::recovery_codes`) the
+//! passkey of a user who signs in with passkeys only, in a tenant with `passkey_recovery_codes`
+//! on: such a user gets the recovery-codes row without the authenticator app. After a
+//! recovery-code sign-in the page is opened with `?notice=recovery_code_sign_in` and asks for a
+//! new passkey (a fixed message; nothing from the query is echoed).
 //!
 //! Pages of this module allow `script-src 'self'` (webauthn.js) and `connect-src 'self'` (its
 //! options request); every other directive equals the default CSP.
@@ -467,7 +473,7 @@ async fn render_overview_with(
     let Binding { flow, csrf } = binding;
     let overview = match state
         .ui_account_service()
-        .overview(tenant.tenant.id, session)
+        .overview(&tenant.tenant, session)
         .await
     {
         Ok(o) => o,
@@ -501,6 +507,7 @@ async fn render_overview_with(
         passkeys => minijinja::Value::from(minijinja::value::Serde(&passkeys)),
         totp => minijinja::Value::from(minijinja::value::Serde(&totp)),
         recovery_codes_remaining => overview.recovery_codes_remaining,
+        passkey_recovery_codes => overview.passkey_recovery_codes,
         passkey_url => flow_url(tenant, "/ui/account/security/passkey", flow),
         passkey_options_url => flow_url(tenant, "/ui/account/security/passkey/options", flow),
         totp_url => flow_url(tenant, "/ui/account/security/totp", flow),
@@ -669,6 +676,10 @@ fn render_enrolment(
     )
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "page renderer threads the request's header and the codes' factor"
+)]
 fn render_codes(
     state: &AppState,
     tenant: &ResolvedTenant,
@@ -677,6 +688,7 @@ fn render_codes(
     message: PageMessage,
     attributes_nav: bool,
     header: &AccountHeader,
+    for_passkey: bool,
 ) -> Response {
     let message = message.localized(state, loc);
     let codes: Vec<String> = codes.iter().map(|c| c.expose_secret().to_owned()).collect();
@@ -690,6 +702,7 @@ fn render_codes(
         message => minijinja::Value::from(minijinja::value::Serde(&message)),
         codes => codes,
         codes_text => codes_text,
+        for_passkey => for_passkey,
         security_url => tenant.ui_url(PAGE),
     };
     render(
@@ -759,13 +772,26 @@ async fn show(
                 &loc,
                 &s,
                 &header,
-                Vec::new(),
+                notice_messages(query.as_deref()),
                 StatusCode::OK,
             )
             .await
         }
         Ok(None) => to_login(&tenant),
         Err(e) => core_error_page_in(&state, Some(&tenant), &locale.0, &e),
+    }
+}
+
+/// The fixed message of a `?notice=` the page was opened with: after a recovery-code sign-in
+/// ([`super::recovery_code_sign_in::NOTICE`]) the request to add a new passkey. Any other value is
+/// ignored; nothing from the query is echoed.
+fn notice_messages(query: Option<&str>) -> Vec<PageMessage> {
+    let recovery_code = url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .any(|(k, v)| k == "notice" && v == super::recovery_code_sign_in::NOTICE);
+    if recovery_code {
+        vec![PageMessage::info("account.signed_in_with_recovery_code")]
+    } else {
+        Vec::new()
     }
 }
 
@@ -961,6 +987,7 @@ async fn totp_confirm(
             PageMessage::info("account.totp_enrolled"),
             attributes_nav,
             &sub.header,
+            false,
         ),
         Err(AccountError::Failure(AccountFailure::TotpInvalidCode)) => {
             // The pending secret is kept: show the same QR code again with the error.
@@ -1000,22 +1027,30 @@ async fn recovery_codes(
         Ok(s) => s,
         Err(resp) => return *resp,
     };
-    if !confirmed(form.confirm.as_deref()) {
-        // Binding and recent sign-in first, then the enrolled TOTP the codes belong to.
-        let service = state.ui_account_service();
-        if let Err(e) = service
-            .check_change(tenant.tenant.id, &sub.session, &sub.binding())
-            .await
-        {
-            return refused(&state, &tenant, &sub, e).await;
+    // Binding and recent sign-in first, then the factor the codes back up: the enrolled TOTP or
+    // (passkey-only users) the passkey.
+    let service = state.ui_account_service();
+    if let Err(e) = service
+        .check_change(tenant.tenant.id, &sub.session, &sub.binding())
+        .await
+    {
+        return refused(&state, &tenant, &sub, e).await;
+    }
+    let overview = match service.overview(&tenant.tenant, &sub.session).await {
+        Ok(o) if o.totp.is_some() || o.passkey_recovery_codes => o,
+        Ok(_) => {
+            return refused(&state, &tenant, &sub, AccountFailure::TotpRequired.into()).await;
         }
-        match service.overview(tenant.tenant.id, &sub.session).await {
-            Ok(o) if o.totp.is_some() => {}
-            Ok(_) => {
-                return refused(&state, &tenant, &sub, AccountFailure::TotpRequired.into()).await;
-            }
-            Err(e) => return core_error_page_in(&state, Some(&tenant), &sub.locale, &e),
-        }
+        Err(e) => return core_error_page_in(&state, Some(&tenant), &sub.locale, &e),
+    };
+    let for_passkey = overview.totp.is_none();
+    let message = if overview.recovery_codes_remaining == 0 {
+        "account.recovery_codes_created"
+    } else {
+        "account.recovery_codes_regenerated"
+    };
+    // Creating the first set invalidates nothing: no confirmation step.
+    if !confirmed(form.confirm.as_deref()) && overview.recovery_codes_remaining > 0 {
         return ask(
             &state,
             &tenant,
@@ -1041,9 +1076,10 @@ async fn recovery_codes(
             &tenant,
             &sub.locale,
             &codes,
-            PageMessage::info("account.recovery_codes_regenerated"),
+            PageMessage::info(message),
             attributes_nav,
             &sub.header,
+            for_passkey,
         ),
         Err(e) => refused(&state, &tenant, &sub, e).await,
     }
@@ -1089,7 +1125,7 @@ async fn remove_credential(
         {
             return refused(&state, &tenant, &sub, e).await;
         }
-        let overview = match service.overview(tenant.tenant.id, &sub.session).await {
+        let overview = match service.overview(&tenant.tenant, &sub.session).await {
             Ok(o) => o,
             Err(e) => return core_error_page_in(&state, Some(&tenant), &sub.locale, &e),
         };

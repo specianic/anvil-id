@@ -22,6 +22,15 @@ All notable changes to AnvilID are recorded here. The format follows
   webhook); the system tenant's last administrator is refused. On by default; turn it off per
   tenant with the new setting `allow_account_deletion` (admin API, tenant YAML, console
   "Account deletion").
+- Recovery codes for people who sign in with a passkey only (no password, no authenticator
+  app): they create them on the account security page and sign in with one from "Lost your
+  passkey? Use a recovery code" on the sign-in page (also in the headless flow API, method
+  `recovery_code_sign_in`). Each code works once; attempts share the brute-force limits of a
+  password for the address; refusals do not reveal whether an account exists. The session is
+  single factor (`amr` `otp`) and never satisfies a multi-factor requirement; the user is sent to
+  the security page to add a new passkey. Removing the last passkey without an authenticator
+  app deletes the codes. On by default; the tenant setting `passkey_recovery_codes` (admin API,
+  console sign-in settings) turns it off.
 
 ## [1.4.0] - 2026-12-21
 

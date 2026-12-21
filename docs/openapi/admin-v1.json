@@ -16159,6 +16159,11 @@
               "require_pushed_authorization_requests": false
             }
           },
+          "passkey_recovery_codes": {
+            "type": "boolean",
+            "description": "Default `true`: passkey-only users may use recovery codes.",
+            "default": true
+          },
           "registration": {
             "$ref": "#/components/schemas/RegistrationMode",
             "default": "open"
@@ -17509,6 +17514,7 @@
           "email_otp",
           "magic_link",
           "auto_link",
+          "passkey_recovery_codes",
           "default_locale",
           "claims",
           "dcr",
@@ -17572,6 +17578,10 @@
           "par": {
             "$ref": "#/components/schemas/ParSettings",
             "description": "Pushed authorization request policy (RFC 9126)."
+          },
+          "passkey_recovery_codes": {
+            "type": "boolean",
+            "description": "Users who sign in with passkeys only may create recovery codes and sign in with one when\nthey lose their passkey (single factor, never multi-factor)."
           },
           "registration": {
             "$ref": "#/components/schemas/RegistrationMode"
@@ -17707,6 +17717,13 @@
                 "type": "null"
               }
             ]
+          },
+          "passkey_recovery_codes": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Off refuses creating recovery codes for passkey-only users and signing in with them;\nstored codes are kept and work again when it is turned back on."
           },
           "registration": {
             "oneOf": [

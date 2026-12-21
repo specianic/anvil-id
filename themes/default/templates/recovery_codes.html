@@ -1,5 +1,6 @@
 {#- Recovery codes, shown once (plan 03-14). Variables: message {level, key, text}, codes,
-    codes_text (one code per line), security_url.
+    codes_text (one code per line), security_url, for_passkey (the codes back up the passkey of
+    a user who signs in with passkeys only: the help names the passkey, not the app).
     Selectors: recovery-codes (list), recovery-codes-text (copyable textarea). -#}
 {% extends "account_base.html" %}
 {% block account %}
@@ -7,7 +8,7 @@
 <p class="anvil-message anvil-message-{{ message.level }}" id="account-msg-1" data-message-key="{{ message.key }}">{{ message.text }}</p>
 </div>
 <h2 id="recovery-codes-heading">{{ t("recovery_codes.heading") }}</h2>
-<p id="recovery-codes-help">{{ t("recovery_codes.help") }}</p>
+<p id="recovery-codes-help">{{ t("recovery_codes.help_passkey") if for_passkey else t("recovery_codes.help") }}</p>
 <ol class="anvil-recovery-codes" id="recovery-codes" aria-labelledby="recovery-codes-heading">
 {% for c in codes %}
 <li><code>{{ c }}</code></li>

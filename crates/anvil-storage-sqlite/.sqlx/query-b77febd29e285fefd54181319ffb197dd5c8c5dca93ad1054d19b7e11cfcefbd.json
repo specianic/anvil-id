@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM recovery_code\n          WHERE tenant_id = ?1 AND user_id = ?2\n            AND NOT EXISTS (SELECT 1 FROM credential c\n                             WHERE c.tenant_id = ?1 AND c.user_id = ?2\n                               AND c.kind IN ('webauthn', 'totp'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b77febd29e285fefd54181319ffb197dd5c8c5dca93ad1054d19b7e11cfcefbd"
+}

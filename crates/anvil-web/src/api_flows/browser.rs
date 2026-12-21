@@ -856,6 +856,7 @@ pub(super) async fn dispatch(
         SubmitMethod::Password => s.password(binding).await,
         SubmitMethod::Identify => s.identify(binding).await,
         SubmitMethod::Totp | SubmitMethod::RecoveryCode => s.second_factor(binding, method).await,
+        SubmitMethod::RecoveryCodeSignIn => s.recovery_code_sign_in(binding).await,
         SubmitMethod::EmailCodeRequest => s.email_code_request(binding).await,
         SubmitMethod::EmailCode => s.email_code(binding).await,
         SubmitMethod::Upstream => out.browser_required(flow).await,
@@ -899,6 +900,7 @@ fn method_kind(m: SubmitMethod) -> FlowKindDto {
         | SubmitMethod::Identify
         | SubmitMethod::Totp
         | SubmitMethod::RecoveryCode
+        | SubmitMethod::RecoveryCodeSignIn
         | SubmitMethod::EmailCodeRequest
         | SubmitMethod::EmailCode
         | SubmitMethod::Upstream => FlowKindDto::Login,
@@ -984,6 +986,48 @@ impl Submission<'_> {
                 flow_driver::seal_factor_token(self.state(), self.tenant(), self.flow, *user);
         }
         self.out.drive(self.flow, outcome, extras, None).await
+    }
+
+    /// `ui::recovery_code_sign_in::submit`: identifier and recovery code behind the brute-force
+    /// gate of a password for that identifier. `method_not_available` when the tenant setting is
+    /// off. Unlike the page, a sign-in completes like any other (`completed` with `continue_to`):
+    /// the client decides where to send the user next.
+    async fn recovery_code_sign_in(&self, binding: FlowBinding<'_>) -> Response {
+        if !self.tenant().tenant.settings.passkey_recovery_codes {
+            return problem(StatusCode::BAD_REQUEST, "method_not_available");
+        }
+        let identifier = self
+            .req
+            .values
+            .get("identifier")
+            .cloned()
+            .unwrap_or_default();
+        let captcha = self.req.captcha.clone().unwrap_or_default();
+        let throttle = Throttle::RecoveryCode {
+            identifier: &identifier,
+            ip: self.ip,
+            captcha: CaptchaAnswer {
+                turnstile: captcha.turnstile.as_deref(),
+                hcaptcha: captcha.hcaptcha.as_deref(),
+            },
+        };
+        let input = FlowInput::RecoveryCodeSignIn {
+            identifier: identifier.clone(),
+            code: self.req.value("recovery_code").unwrap_or_default(),
+        };
+        let outcome = flow_driver::submit(
+            self.state(),
+            self.tenant(),
+            self.ctx,
+            self.flow,
+            binding,
+            throttle,
+            input,
+        )
+        .await;
+        self.out
+            .drive(self.flow, outcome, FormExtras::default(), None)
+            .await
     }
 
     /// `ui::login::identify`: the email-first page and the single-sign-on choice.

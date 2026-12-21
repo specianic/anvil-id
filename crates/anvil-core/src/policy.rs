@@ -18,6 +18,8 @@ pub mod org_claims;
 pub mod return_to;
 // Phase 7 (plan 07-02)
 pub mod password_import;
+// 1.5: recovery codes for passkey-only users
+pub mod recovery_codes;
 
 /// Length limits in characters (not bytes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

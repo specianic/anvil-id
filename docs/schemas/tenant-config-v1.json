@@ -169,6 +169,7 @@
         "email_otp": { "type": "boolean" },
         "magic_link": { "type": "boolean" },
         "auto_link": { "type": "boolean" },
+        "passkey_recovery_codes": { "type": "boolean" },
         "upstream_registration": { "type": ["boolean", "null"] },
         "default_locale": { "type": "string" },
         "allow_account_deletion": {

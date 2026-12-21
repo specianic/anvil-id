@@ -2807,6 +2807,11 @@ export interface components {
              *     }
              */
             par: components["schemas"]["ParSettings"];
+            /**
+             * @description Default `true`: passkey-only users may use recovery codes.
+             * @default true
+             */
+            passkey_recovery_codes: boolean;
             /** @default open */
             registration: components["schemas"]["RegistrationMode"];
             /** @default false */
@@ -3352,6 +3357,11 @@ export interface components {
             mfa_policy: components["schemas"]["MfaPolicy"];
             /** @description Pushed authorization request policy (RFC 9126). */
             par: components["schemas"]["ParSettings"];
+            /**
+             * @description Users who sign in with passkeys only may create recovery codes and sign in with one when
+             *     they lose their passkey (single factor, never multi-factor).
+             */
+            passkey_recovery_codes: boolean;
             registration: components["schemas"]["RegistrationMode"];
             /** @description Users must verify their email address before they can sign in. */
             require_verified_email: boolean;
@@ -3380,6 +3390,11 @@ export interface components {
             magic_link?: boolean | null;
             mfa_policy?: components["schemas"]["MfaPolicy"] | null;
             par?: components["schemas"]["ParSettings"] | null;
+            /**
+             * @description Off refuses creating recovery codes for passkey-only users and signing in with them;
+             *     stored codes are kept and work again when it is turned back on.
+             */
+            passkey_recovery_codes?: boolean | null;
             registration?: components["schemas"]["RegistrationMode"] | null;
             require_verified_email?: boolean | null;
             /**

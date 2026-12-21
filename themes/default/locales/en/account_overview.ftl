@@ -56,3 +56,10 @@ security-passkey_name_new = Name for the new passkey
 security-rename = Rename
 security-rename_label = New name for passkey { $label }
 security-rename_save = Save name
+
+# Recovery codes of a passkey-only user (1.5).
+security-passkey_recovery_codes_intro = Each code signs you in once if you lose your passkey. Keep them somewhere safe.
+security-create_recovery_codes = Create recovery codes
+recovery_codes-help_passkey = If you lose your passkey, each code lets you sign in once. Store them somewhere safe: they are shown only now.
+account-signed_in_with_recovery_code = You signed in with a recovery code. Add a new passkey now so you can sign in without one. Each code works only once.
+account-recovery_codes_created = Recovery codes created.
