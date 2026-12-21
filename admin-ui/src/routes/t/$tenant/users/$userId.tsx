@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { Ban, CircleCheck, Download, KeyRound, MailCheck, Pencil, ShieldOff } from "lucide-react";
+import { Ban, CircleCheck, Download, KeyRound, MailCheck, Pencil, Plus, ShieldOff } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError, type UserView, api, unwrap } from "@/api/client";
 import { useAuth } from "@/auth/AuthProvider";
@@ -460,20 +460,171 @@ async function fetchMemberships(tenant: string, userId: string, signal: AbortSig
   ).items;
 }
 
-function UserOrganizations({ userId }: { userId: string }) {
+/** Organizations offered by "Add to organization" (one page; larger tenants use the org's Members page). */
+const ORG_PICKER_LIMIT = 200;
+
+type Membership = Awaited<ReturnType<typeof fetchMemberships>>[number];
+
+/**
+ * "Add to organization": a dialog that lists the tenant's organizations (fetched only once it is
+ * opened, so the card itself stays one request) and adds the user without roles
+ * (POST …/organizations/{org}/members, the organization Members page's operation).
+ */
+function AddToOrganization({
+  user,
+  memberOf,
+  open,
+  onClose,
+  onAdded,
+}: {
+  user: UserView;
+  memberOf: Set<string>;
+  open: boolean;
+  onClose: () => void;
+  onAdded: (orgId: string, message: string) => Promise<void>;
+}) {
   const tenant = useTenant();
-  const query = useQuery({
-    queryKey: ["user-orgs", tenant, userId],
-    queryFn: ({ signal }) => fetchMemberships(tenant, userId, signal),
-    enabled: tenant !== SYSTEM_TENANT,
+  const [selected, setSelected] = useState("");
+  const orgs = useQuery({
+    queryKey: ["organizations", tenant, "picker"],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET("/api/admin/v1/tenants/{slug}/organizations", {
+          params: { path: { slug: tenant }, query: { limit: ORG_PICKER_LIMIT } },
+          signal,
+        }),
+      ),
+    enabled: open,
   });
-  if (tenant === SYSTEM_TENANT) return null;
+  const add = useMutation({
+    mutationFn: async (orgId: string) => {
+      const result = unwrap(
+        await api.POST("/api/admin/v1/tenants/{slug}/organizations/{org}/members", {
+          params: { path: { slug: tenant, org: orgId } },
+          body: { user_id: user.id, role_ids: [] },
+        }),
+      );
+      const name = orgs.data?.items.find((o) => o.id === orgId)?.display_name ?? "the organization";
+      return { orgId, message: result.added ? `Added to ${name}.` : `Already a member of ${name}; nothing changed.` };
+    },
+    onSuccess: async ({ orgId, message }) => {
+      setSelected("");
+      await onAdded(orgId, message);
+    },
+  });
+  const close = () => {
+    setSelected("");
+    add.reset();
+    onClose();
+  };
+  const available = (orgs.data?.items ?? []).filter((o) => !memberOf.has(o.id));
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (selected) add.mutate(selected);
+  };
+  return (
+    <Modal open={open} onClose={close} title="Add to organization">
+      {orgs.isError ? (
+        <ProblemAlert error={orgs.error} />
+      ) : orgs.isPending ? (
+        <Skeleton className="h-9 w-full" />
+      ) : available.length === 0 ? (
+        <p className="text-muted-foreground text-sm" data-testid="no-addable-orgs">
+          {orgs.data.items.length === 0
+            ? "This tenant has no organizations yet. "
+            : "The user is already a member of every organization listed here. "}
+          <Link to="/t/$tenant/organizations" params={{ tenant }} className="text-link underline underline-offset-4">
+            Manage organizations
+          </Link>
+        </p>
+      ) : (
+        <form onSubmit={submit} className="space-y-4" noValidate aria-label="Add to organization" data-testid="user-org-add-form">
+          {add.error ? <ProblemAlert error={add.error} /> : null}
+          <SelectField
+            label="Organization"
+            value={selected}
+            onChange={(e) => setSelected(e.target.value)}
+            options={[{ value: "", label: "Choose an organization" }, ...available.map((o) => ({ value: o.id, label: o.display_name }))]}
+            hint="The user joins without roles; give roles on the organization's Members page."
+            data-testid="user-org-select"
+          />
+          {orgs.data.next_cursor ? (
+            <p className="text-muted-foreground text-xs">
+              Only the first {ORG_PICKER_LIMIT} organizations are offered here. For another one, add the user on its Members
+              page.
+            </p>
+          ) : null}
+          <Button type="submit" className="max-md:w-full" disabled={!selected || add.isPending} data-testid="user-org-add">
+            {add.isPending ? "Adding…" : "Add to organization"}
+          </Button>
+        </form>
+      )}
+      <div className="flex justify-end">
+        <Button type="button" variant="outline" onClick={close} disabled={add.isPending}>
+          Cancel
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * The user's organizations with their roles (one request), "Add to organization" and Remove after a
+ * confirmation (DELETE …/members/{user_id}), the same operations as the organization's Members page.
+ */
+function UserOrganizations({ user }: { user: UserView }) {
+  const tenant = useTenant();
+  const queryClient = useQueryClient();
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<Membership | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const enabled = tenant !== SYSTEM_TENANT;
+  const query = useQuery({
+    queryKey: ["user-orgs", tenant, user.id],
+    queryFn: ({ signal }) => fetchMemberships(tenant, user.id, signal),
+    enabled,
+  });
+  const refresh = async (orgId: string) => {
+    await queryClient.invalidateQueries({ queryKey: ["user-orgs", tenant, user.id] });
+    await queryClient.invalidateQueries({ queryKey: ["org-members", tenant, orgId] });
+  };
+  const remove = useMutation({
+    mutationFn: async (m: Membership) => {
+      // Errors are thrown by the client middleware; a 204 has no body to unwrap.
+      await api.DELETE("/api/admin/v1/tenants/{slug}/organizations/{org}/members/{user_id}", {
+        params: { path: { slug: tenant, org: m.organization.id, user_id: user.id } },
+      });
+      return m;
+    },
+    onMutate: () => setStatus(null),
+    onSuccess: async (m) => {
+      setRemoving(null);
+      setStatus(`Removed from ${m.organization.display_name}.`);
+      await refresh(m.organization.id);
+    },
+  });
+  if (!enabled) return null;
+  const memberOf = new Set((query.data ?? []).map((m) => m.organization.id));
   return (
     <Card data-testid="user-organizations">
-      <CardHeader>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle>Organizations</CardTitle>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setStatus(null);
+            setAdding(true);
+          }}
+          disabled={!query.isSuccess}
+          data-testid="user-org-open-add"
+        >
+          <Plus aria-hidden="true" />
+          Add to organization
+        </Button>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-3">
+        <StatusMessage message={status} />
         {query.isError ? (
           <ProblemAlert error={query.error} />
         ) : query.isPending ? (
@@ -482,24 +633,68 @@ function UserOrganizations({ userId }: { userId: string }) {
           <p className="text-muted-foreground text-sm">Not a member of any organization.</p>
         ) : (
           <ul className="divide-y">
-            {query.data.map(({ organization: org, roles }) => (
-              <li key={org.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-sm">
-                <Link
-                  to="/t/$tenant/organizations/$orgId/members"
-                  params={{ tenant, orgId: org.id }}
-                  className="font-medium underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                >
-                  {org.display_name}
-                </Link>
-                <code className="text-muted-foreground text-xs">{org.slug}</code>
-                <span className="text-muted-foreground">
-                  {roles.length === 0 ? "No roles" : `Roles: ${roles.map((r) => r.name).join(", ")}`}
-                </span>
-              </li>
-            ))}
+            {query.data.map((m) => {
+              const { organization: org, roles } = m;
+              return (
+                <li key={org.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm" data-testid={`user-org-${org.slug}`}>
+                  <Link
+                    to="/t/$tenant/organizations/$orgId/members"
+                    params={{ tenant, orgId: org.id }}
+                    className="font-medium underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    {org.display_name}
+                  </Link>
+                  <code className="text-muted-foreground text-xs">{org.slug}</code>
+                  <span className="text-muted-foreground">
+                    {roles.length === 0 ? "No roles" : `Roles: ${roles.map((r) => r.name).join(", ")}`}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="ml-auto"
+                    onClick={() => {
+                      remove.reset();
+                      setRemoving(m);
+                    }}
+                    aria-label={`Remove from ${org.display_name}`}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </CardContent>
+      <AddToOrganization
+        user={user}
+        memberOf={memberOf}
+        open={adding}
+        onClose={() => setAdding(false)}
+        onAdded={async (orgId, message) => {
+          setAdding(false);
+          setStatus(message);
+          await refresh(orgId);
+        }}
+      />
+      <ConfirmDialog
+        open={removing !== null}
+        title="Remove from organization?"
+        description={
+          <p>
+            {user.email} loses the membership and the roles in {removing?.organization.display_name}, and their sign-ins to
+            this organization end. The account itself stays.
+          </p>
+        }
+        confirmLabel="Remove from organization"
+        onConfirm={() => removing && remove.mutate(removing)}
+        onCancel={() => {
+          setRemoving(null);
+          remove.reset();
+        }}
+        pending={remove.isPending}
+        error={remove.error}
+      />
     </Card>
   );
 }
@@ -1240,7 +1435,7 @@ function UserLoaded({ user }: { user: UserView }) {
         {tab === "overview" && (
           <div className="space-y-4">
             <UserDetails user={user} onEdit={() => account.setEditing(true)} />
-            <UserOrganizations userId={user.id} />
+            <UserOrganizations user={user} />
             <UserAccountActions user={user} account={account} />
           </div>
         )}
