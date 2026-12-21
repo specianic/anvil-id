@@ -447,8 +447,32 @@ pub(crate) async fn delete_passkey_unless_last(
     .execute(&mut *tx)
     .await
     .map_err(map_err)?;
+    drop_orphan_recovery_codes(&mut tx, tenant, user).await?;
     tx.commit().await.map_err(map_err)?;
     Ok(DeleteLinkOutcome::Deleted)
+}
+
+/// Deletes the user's recovery codes when no factor they back up is left (no passkey and no
+/// TOTP, `anvil_core::policy::recovery_codes`). Run it inside the transaction that deleted a
+/// passkey.
+async fn drop_orphan_recovery_codes(
+    conn: &mut sqlx::PgConnection,
+    tenant: TenantId,
+    user: UserId,
+) -> Result<(), StorageError> {
+    sqlx::query!(
+        "DELETE FROM recovery_code
+          WHERE tenant_id = $1 AND user_id = $2
+            AND NOT EXISTS (SELECT 1 FROM credential c
+                             WHERE c.tenant_id = $1 AND c.user_id = $2
+                               AND c.kind IN ('webauthn', 'totp'))",
+        tenant.0,
+        user.0,
+    )
+    .execute(conn)
+    .await
+    .map_err(map_err)?;
+    Ok(())
 }
 
 pub(crate) async fn delete_credential(
@@ -481,6 +505,8 @@ pub(crate) async fn delete_credential(
         .execute(&mut *tx)
         .await
         .map_err(map_err)?;
+    } else {
+        drop_orphan_recovery_codes(&mut tx, tenant, user).await?;
     }
     tx.commit().await.map_err(map_err)?;
     Ok(true)

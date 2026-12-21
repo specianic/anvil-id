@@ -521,6 +521,84 @@ pub async fn delete_totp_removes_recovery_codes(s: &TestStorage) {
     seed_totp(s, tenant, user.id, 1).await;
 }
 
+/// Recovery codes never outlive the factor they back up (`anvil_core::policy::recovery_codes`):
+/// removing a passkey keeps them while another passkey or the TOTP is left, and deletes them with
+/// the last passkey of a user without TOTP, through either delete method.
+pub async fn delete_last_passkey_without_totp_removes_recovery_codes(s: &TestStorage) {
+    let tenant = seed_tenant(s).await;
+    let users = s.storage.users();
+    let remaining = |user: UserId| async move {
+        s.storage
+            .users()
+            .recovery_codes_remaining(tenant, user)
+            .await
+            .expect("remaining")
+    };
+
+    // Two passkeys: the first removal keeps the codes, the last one deletes them.
+    let user = seed_user(s, tenant).await;
+    let first = seed_passkey(s, tenant, user.id).await;
+    let second = seed_passkey(s, tenant, user.id).await;
+    let codes = recovery_codes(3);
+    users
+        .replace_recovery_codes(tenant, user.id, &codes, now_ms())
+        .await
+        .expect("codes");
+    assert_eq!(
+        users
+            .delete_passkey_unless_last(tenant, user.id, first.id, false)
+            .await
+            .expect("delete"),
+        anvil_core::ports::DeleteLinkOutcome::Deleted
+    );
+    assert_eq!(remaining(user.id).await, 3, "another passkey is left");
+    assert!(
+        users
+            .delete_credential(tenant, user.id, second.id)
+            .await
+            .expect("delete")
+    );
+    assert_eq!(
+        remaining(user.id).await,
+        0,
+        "the last passkey took the codes"
+    );
+    assert!(
+        !users
+            .consume_recovery_code(tenant, user.id, &codes[0], now_ms(), None)
+            .await
+            .expect("consume")
+    );
+
+    // The last passkey through the guarded self-service removal (the password keeps a way in).
+    let user = seed_user(s, tenant).await;
+    let only = seed_passkey(s, tenant, user.id).await;
+    users
+        .replace_recovery_codes(tenant, user.id, &recovery_codes(2), now_ms())
+        .await
+        .expect("codes");
+    assert_eq!(
+        users
+            .delete_passkey_unless_last(tenant, user.id, only.id, false)
+            .await
+            .expect("delete"),
+        anvil_core::ports::DeleteLinkOutcome::Deleted
+    );
+    assert_eq!(remaining(user.id).await, 0);
+
+    // With TOTP enrolled the codes back it up and stay.
+    let user = seed_user(s, tenant).await;
+    seed_totp(s, tenant, user.id, 5).await;
+    let passkey = seed_passkey(s, tenant, user.id).await;
+    assert!(
+        users
+            .delete_credential(tenant, user.id, passkey.id)
+            .await
+            .expect("delete")
+    );
+    assert_eq!(remaining(user.id).await, 5, "the TOTP keeps its codes");
+}
+
 pub async fn delete_credential_only_own_and_never_password(s: &TestStorage) {
     let tenant = seed_tenant(s).await;
     let alice = seed_user(s, tenant).await;

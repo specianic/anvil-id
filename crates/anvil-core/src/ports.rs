@@ -424,7 +424,9 @@ pub trait UserRepo: Send + Sync {
     /// backend's one guard and serialise on the same user (Postgres: the user row `FOR UPDATE`;
     /// SQLite: the single writer), so concurrent removals and unlinks can never remove the last
     /// method. A TOTP credential, a password, another user's passkey or an unknown id is
-    /// [`DeleteLinkOutcome::NotFound`] and nothing is deleted.
+    /// [`DeleteLinkOutcome::NotFound`] and nothing is deleted. When the deleted passkey was the
+    /// user's last one and no TOTP is enrolled, the user's recovery codes are deleted in the same
+    /// transaction (`crate::policy::recovery_codes`).
     async fn delete_passkey_unless_last(
         &self,
         tenant: TenantId,
@@ -433,8 +435,9 @@ pub trait UserRepo: Send + Sync {
         email_sign_in: bool,
     ) -> Result<DeleteLinkOutcome, StorageError>;
 
-    /// Deletes one passkey or TOTP credential of `user`. Deleting the TOTP credential also
-    /// deletes the user's recovery codes in the same transaction. Passwords cannot be deleted
+    /// Deletes one passkey or TOTP credential of `user`. Deleting the TOTP credential, or the
+    /// last passkey of a user without TOTP, also deletes the user's recovery codes in the same
+    /// transaction (`crate::policy::recovery_codes`). Passwords cannot be deleted
     /// through this method. `false` if no such credential of this user exists. No sign-in method
     /// guard: administrators may remove any passkey (self-service removal of a passkey uses
     /// [`Self::delete_passkey_unless_last`]).
