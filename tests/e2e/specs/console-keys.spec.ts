@@ -63,7 +63,10 @@ test('console: rotate a tenant signing key immediately and see it in the JWKS', 
   await test.step('the rotate dialog offers the enabled algorithms and passes axe', async () => {
     // A disruptive action is secondary (outline), never the page's primary button (09.3-23).
     await expect(page.getByTestId('rotate-key')).toHaveAttribute('data-variant', 'outline');
-    await expect(page.locator('main [data-slot=button][data-variant=default]:visible')).toHaveCount(0);
+    // The only primary button is the Save of the Signing algorithms form, not a page action.
+    await expect(
+      page.locator('main [data-slot=button][data-variant=default]:visible:not([data-testid=save-signing-algs])'),
+    ).toHaveCount(0);
     await page.getByTestId('rotate-key').click();
     const dialog = page.getByRole('alertdialog', { name: 'Rotate signing key?' });
     await expect(dialog).toBeVisible();
