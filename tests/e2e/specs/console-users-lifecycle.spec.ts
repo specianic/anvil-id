@@ -16,7 +16,7 @@
 // - UserForm: `user-form`, `user-form-email`, `user-form-username`, `user-form-method-password`,
 //   `user-form-method-invite`, `user-form-password`, `user-form-verified`, `user-form-save`,
 //   `no-smtp-warning`
-// - user page: `user-account-actions`, `user-edit` (dialog "Edit account"), `user-mark-verified`,
+// - user page: `user-account-actions`, `user-edit` (dialog "Edit user"), `user-mark-verified`,
 //   `user-block` (confirm "Block this user?"), `user-unblock`, `user-send-reset`, `user-reset-mfa`
 //   (confirm "Reset MFA?"), `danger-zone` + `danger-zone-confirm-input`
 //
@@ -127,13 +127,13 @@ test('console: create, invite, search, edit, verify, block, reset and delete a u
     await expectNoA11yViolations(page);
 
     await page.getByTestId('user-edit').click();
-    const dialog = page.getByRole('dialog', { name: 'Edit account' });
+    const dialog = page.getByRole('dialog', { name: 'Edit user' });
     await expect(dialog.getByTestId('user-form-email')).toHaveValue(email);
     await dialog.getByTestId('user-form-email').fill(changedEmail);
     await dialog.getByTestId('user-form-save').click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('heading', { level: 1, name: changedEmail })).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: 'Account saved.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'User saved.' })).toBeVisible();
 
     await page.getByTestId('user-mark-verified').click();
     await expect(page.getByRole('status').filter({ hasText: 'Email marked as verified.' })).toBeVisible();

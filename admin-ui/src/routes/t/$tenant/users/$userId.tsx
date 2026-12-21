@@ -13,7 +13,17 @@ import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
-import { UserForm, type UserFormValues, NEW_USER, NoSmtpWarning, useSmtpAvailable, userName } from "@/components/UserForm";
+import {
+  NEW_USER,
+  NoSmtpWarning,
+  UserForm,
+  type UserFormValues,
+  claimsWithProfile,
+  profileChanged,
+  profileOf,
+  useSmtpAvailable,
+  userName,
+} from "@/components/UserForm";
 import {
   type AttributeDefinition,
   AttributeValueInput,
@@ -96,8 +106,9 @@ function claimValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function UserDetails({ user }: { user: UserView }) {
-  // Only claims that are set; v1 shows the profile read-only.
+function UserDetails({ user, onEdit }: { user: UserView; onEdit: () => void }) {
+  // Only claims that are set. Edit (header or this card) changes name, given and family name and
+  // locale; the other claims come from sign-in, import or the API.
   const claims = Object.entries(user.claims).filter(([, v]) => v !== null && v !== undefined);
   return (
     <div className="space-y-4">
@@ -128,9 +139,13 @@ function UserDetails({ user }: { user: UserView }) {
           </dl>
         </CardContent>
       </Card>
-      <Card>
-        <CardHeader>
+      <Card data-testid="user-profile">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle>Profile</CardTitle>
+          <Button variant="outline" size="sm" onClick={onEdit} data-testid="user-profile-edit">
+            <Pencil aria-hidden="true" />
+            Edit profile
+          </Button>
         </CardHeader>
         <CardContent>
           {claims.length === 0 ? (
@@ -189,11 +204,13 @@ function useAccountUpdate(user: UserView) {
       body.email_verified = false;
     }
     if (values.username !== (user.username ?? "")) body.username = values.username || null;
+    // The API replaces the whole claims object: send the current claims with the edited ones.
+    if (profileChanged(user.claims, values.profile)) body.claims = claimsWithProfile(user.claims, values.profile);
     if (Object.keys(body).length === 0) {
       setEditing(false);
       return;
     }
-    update.mutate({ body, message: "Account saved." });
+    update.mutate({ body, message: "User saved." });
   };
 
   return { update, edit, editing, setEditing, confirmBlock, setConfirmBlock, status, setStatus };
@@ -240,10 +257,10 @@ function UserHeaderDialogs({ user, account }: { user: UserView; account: Account
   };
   return (
     <>
-      <Modal open={account.editing} onClose={closeEdit} title="Edit account">
+      <Modal open={account.editing} onClose={closeEdit} title="Edit user">
         <UserForm
           mode="edit"
-          initial={{ ...NEW_USER, email: user.email, username: user.username ?? "" }}
+          initial={{ ...NEW_USER, email: user.email, username: user.username ?? "", profile: profileOf(user.claims) }}
           pending={update.isPending}
           error={account.editing ? update.error : null}
           onSubmit={account.edit}
@@ -1233,7 +1250,7 @@ function UserLoaded({ user }: { user: UserView }) {
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="focus:outline-none">
         {tab === "overview" && (
           <div className="space-y-4">
-            <UserDetails user={user} />
+            <UserDetails user={user} onEdit={() => account.setEditing(true)} />
             <UserOrganizations userId={user.id} />
             <UserAccountActions user={user} account={account} />
           </div>

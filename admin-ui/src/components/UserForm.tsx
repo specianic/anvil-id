@@ -1,9 +1,10 @@
-// User form (C-H1): create a user with a password or by invitation, or edit a user's email and
-// username. One Save button; unsaved edits are guarded (lib/formState.ts + lib/unsaved.ts). The
+// User form (C-H1): create a user with a password or by invitation, or edit a user's email,
+// username and profile (name, given name, family name, locale). One Save button; unsaved edits are guarded (lib/formState.ts + lib/unsaved.ts). The
 // API decides every rule (password policy, email syntax, uniqueness); its field errors show next to
 // the fields and anything else in a problem alert, with the server's own text.
 import { type FormEvent, useId } from "react";
 import { ApiError, type UserView } from "@/api/client";
+import type { components } from "@/api/schema";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { CheckboxField, Radio, TextField, fieldErrors } from "@/components/form";
@@ -25,9 +26,81 @@ export interface UserFormValues {
   password: string;
   /** Create only. */
   emailVerified: boolean;
+  /** Profile claims edited by the form; an empty value removes the claim. */
+  profile: ProfileValues;
 }
 
-export const NEW_USER: UserFormValues = { email: "", username: "", method: "password", password: "", emailVerified: false };
+type StandardClaims = components["schemas"]["StandardClaims"];
+
+/** The OIDC standard claims the form edits (OpenID Connect Core 5.1). */
+export const PROFILE_CLAIMS = ["name", "given_name", "family_name", "locale"] as const;
+export type ProfileClaim = (typeof PROFILE_CLAIMS)[number];
+export type ProfileValues = Record<ProfileClaim, string>;
+
+const EMPTY_PROFILE: ProfileValues = { name: "", given_name: "", family_name: "", locale: "" };
+
+const PROFILE_FIELDS: Record<ProfileClaim, { label: string; hint?: string }> = {
+  name: { label: "Full name", hint: "Shown in the console instead of the email address." },
+  given_name: { label: "Given name" },
+  family_name: { label: "Family name" },
+  locale: { label: "Locale", hint: "A language tag, for example en or pt-BR." },
+};
+
+/** Every standard claim unset: the API's `StandardClaims` with nothing in it. */
+const NO_CLAIMS: StandardClaims = {
+  address: null,
+  birthdate: null,
+  family_name: null,
+  gender: null,
+  given_name: null,
+  locale: null,
+  middle_name: null,
+  name: null,
+  nickname: null,
+  phone_number: null,
+  phone_number_verified: false,
+  picture: null,
+  preferred_username: null,
+  profile: null,
+  website: null,
+  zoneinfo: null,
+};
+
+/** The form's profile values of a user (unset claims are empty). */
+export function profileOf(claims: StandardClaims): ProfileValues {
+  const out = { ...EMPTY_PROFILE };
+  for (const k of PROFILE_CLAIMS) out[k] = claims[k] ?? "";
+  return out;
+}
+
+/**
+ * The full claims object to send: `base` (the user's current claims; the API replaces the whole
+ * object) with the edited profile claims applied, empty values removed.
+ */
+export function claimsWithProfile(base: StandardClaims | undefined, profile: ProfileValues): StandardClaims {
+  const out: StandardClaims = { ...NO_CLAIMS, ...base };
+  for (const k of PROFILE_CLAIMS) out[k] = profile[k].trim() || null;
+  return out;
+}
+
+/** Whether any profile value differs (after trimming) from the user's claims. */
+export function profileChanged(claims: StandardClaims, profile: ProfileValues): boolean {
+  return PROFILE_CLAIMS.some((k) => (claims[k] ?? "") !== profile[k].trim());
+}
+
+/** Whether the form sets any profile claim (create: send claims only then). */
+export function hasProfile(profile: ProfileValues): boolean {
+  return PROFILE_CLAIMS.some((k) => profile[k].trim() !== "");
+}
+
+export const NEW_USER: UserFormValues = {
+  email: "",
+  username: "",
+  method: "password",
+  password: "",
+  emailVerified: false,
+  profile: EMPTY_PROFILE,
+};
 
 /**
  * Whether this tenant can send email: its own SMTP settings or the installation SMTP server
@@ -71,7 +144,7 @@ interface UserFormProps {
   smtpAvailable?: boolean;
 }
 
-const KNOWN_FIELDS = ["email", "username", "password", "email_verified", "invite"];
+const KNOWN_FIELDS = ["email", "username", "password", "email_verified", "invite", "claims"];
 
 export function UserForm({ mode, initial, pending, error, onSubmit, smtpAvailable }: UserFormProps) {
   const form = useFormState<UserFormValues>(initial);
@@ -89,6 +162,8 @@ export function UserForm({ mode, initial, pending, error, onSubmit, smtpAvailabl
 
   const set = <K extends keyof UserFormValues>(key: K, value: UserFormValues[K]) =>
     setValues((v) => ({ ...v, [key]: value }));
+  const setProfile = (key: ProfileClaim, value: string) =>
+    setValues((v) => ({ ...v, profile: { ...v.profile, [key]: value } }));
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -125,6 +200,33 @@ export function UserForm({ mode, initial, pending, error, onSubmit, smtpAvailabl
           hint={create ? "Lets the user sign in with a name instead of the email address." : "Leave empty to remove the username."}
           data-testid="user-form-username"
         />
+        <fieldset className="space-y-4" data-testid="user-form-profile">
+          <legend className="text-sm font-medium">Profile</legend>
+          <p className="text-muted-foreground text-xs">
+            Applications that ask for the profile scope receive these. An empty field leaves the claim unset.
+          </p>
+          {server.claims && (
+            <ul className="text-destructive space-y-0.5 text-sm" data-field-error>
+              {server.claims.map((m) => (
+                <li key={m.message}>{m.message}</li>
+              ))}
+            </ul>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {PROFILE_CLAIMS.map((k) => (
+              <TextField
+                key={k}
+                label={PROFILE_FIELDS[k].label}
+                optional
+                autoComplete="off"
+                value={values.profile[k]}
+                onChange={(e) => setProfile(k, e.target.value)}
+                hint={PROFILE_FIELDS[k].hint}
+                data-testid={`user-form-${k.replace("_", "-")}`}
+              />
+            ))}
+          </div>
+        </fieldset>
         {create && (
           <>
             <fieldset className="space-y-2">

@@ -21,7 +21,15 @@ import { PageHeader } from "@/components/PageHeader";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { StatusBadge } from "@/components/StatusBadge";
 import { OverflowMenu, menuItemClass } from "@/components/OverflowMenu";
-import { NEW_USER, UserForm, type UserFormValues, useSmtpAvailable, userName } from "@/components/UserForm";
+import {
+  NEW_USER,
+  UserForm,
+  type UserFormValues,
+  claimsWithProfile,
+  hasProfile,
+  useSmtpAvailable,
+  userName,
+} from "@/components/UserForm";
 import { StatusMessage, controlClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { EXPORT_SCOPE_HINT, saveBlob, useCanExportUsers } from "@/lib/export";
@@ -197,6 +205,7 @@ function CreateUserDialog({
             email: values.email,
             ...(values.username ? { username: values.username } : {}),
             ...(values.emailVerified ? { email_verified: true } : {}),
+            ...(hasProfile(values.profile) ? { claims: claimsWithProfile(undefined, values.profile) } : {}),
             ...(invited ? { invite: true } : { password: values.password }),
           },
         }),
