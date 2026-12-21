@@ -8,6 +8,9 @@
 //   forward as buttons (the first one primary).
 // - 09.3-18: the contract sentence is plain text (no danger box); signed in, page not found offers
 //   "Go to your account" and Sign out in one action row.
+// - 09.3-22: page not found states the problem once: one heading, the small status code and one
+//   visible sentence (the explanation); the contract sentence stays in the page, byte for byte,
+//   visually hidden (anvil-visually-hidden), because the heading already says it.
 // - Technical detail is shown only in development mode (the dev banner is the marker).
 // - The tenant root page: signed out it offers sign-in (and "Administration" on the default
 //   tenant), signed in the account link and the sign-out form.
@@ -57,7 +60,8 @@ async function expectFriendlyError(page: Page, key: string): Promise<void> {
   await expect(page.locator('#error-actions a').first()).toHaveClass(/anvil-button-primary/);
   // 09.3-18 (N3): the contract sentence is plain body text, not a second alert box.
   const sentence = page.locator('#error-message');
-  await expect(sentence).toHaveClass('anvil-error-sentence');
+  // 09.3-22: where the heading already states it (page not found), the sentence is visually hidden.
+  await expect(sentence).toHaveClass(key === 'not_found' ? 'anvil-error-sentence anvil-visually-hidden' : 'anvil-error-sentence');
   await expect(sentence).not.toHaveAttribute('role', 'alert');
   await expect(sentence).toHaveCSS('border-top-style', 'none');
   await expect(sentence).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -181,6 +185,38 @@ test('page not found while signed in offers the account and sign-out in one row 
     await expect(page.locator('#error-actions #link-account')).toHaveText('Go to your account');
     await expect(page.locator('#error-actions #form-sign-out button')).toBeVisible();
     await expect(page.locator('#link-login')).toHaveCount(0);
+    await expectProblemStatedOnce(page);
   }
   await expectNoA11yViolations(page);
+});
+
+/** 09.3-22 (N3): heading, small status code and one visible sentence; "not found" said once. */
+async function expectProblemStatedOnce(page: Page): Promise<void> {
+  await expect(page.locator('h1, h2, h3')).toHaveCount(1);
+  await expect(page.locator('h1')).toHaveText("This page doesn't exist");
+  await expect(page.locator('#error-message')).toHaveText('Page not found.');
+  const hidden = await page.locator('#error-message').boundingBox();
+  expect(hidden && hidden.width <= 1 && hidden.height <= 1, 'the contract sentence is visually hidden').toBe(true);
+  await expect(page.locator('#error-explanation')).toBeVisible();
+  // The status code is the small label, not a second heading.
+  const label = page.locator('#error-label');
+  await expect(label).toHaveText('Error 404');
+  await expect(label).toHaveCSS('text-transform', 'none');
+  const size = Number.parseFloat(await label.evaluate((e) => getComputedStyle(e).fontSize));
+  const h1 = Number.parseFloat(await page.locator('h1').evaluate((e) => getComputedStyle(e).fontSize));
+  expect(size, 'status code smaller than the heading').toBeLessThan(h1);
+  // What a sighted user reads says "not found"/"doesn't exist" once.
+  const visible = await page.locator('main').evaluate((m) => {
+    const copy = m.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('.anvil-visually-hidden').forEach((e) => e.remove());
+    return (copy.textContent ?? '').toLowerCase();
+  });
+  expect(visible.match(/not found|doesn't exist/g) ?? [], visible).toHaveLength(1);
+}
+
+test('page not found states the problem once (N3)', async ({ page }) => {
+  const resp = await page.goto(`${anvilUrl()}/e2e-not-there`);
+  expect(resp?.status()).toBe(404);
+  await expectProblemStatedOnce(page);
+  await expect(page.locator('#error-actions #link-login')).toHaveClass(/anvil-button-primary/);
 });

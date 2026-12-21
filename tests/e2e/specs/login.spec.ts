@@ -3,6 +3,8 @@
 // asks for the address, and with email sign-in on there is one address field (plan 07.1-13).
 // 09.3-15: after a failed sign-in the error is above the fields and the password has the focus;
 // a sign-in for an app says "to continue to <app>"; the signed-in page names the account.
+// 09.3-22: "Manage your account" stays on one line at 1440 and 390 px (R2); one rule above the
+// passkey "or" (R3); the console sign-in names the console like its brand (R9).
 //
 // Env: ANVIL_URL, SETUP_URL, E2E_STATE_FILE (see tests/e2e/run.sh).
 
@@ -190,6 +192,7 @@ test('signed-in page: one action row, equal heights and a gap on desktop, stacke
   expect(Math.abs(first.y - second.y), 'one row').toBeLessThanOrEqual(1);
   expect(second.x - (first.x + first.width), 'gap between the buttons').toBeGreaterThanOrEqual(8);
   await expectBodySizeLinks(page);
+  await expectOneLineLabel(page, '#link-account', 1440);
 
   await page.setViewportSize({ width: 390, height: 844 });
   const rowBox = await row.boundingBox();
@@ -199,6 +202,37 @@ test('signed-in page: one action row, equal heights and a gap on desktop, stacke
   for (const box of phone) {
     expect(Math.abs(box.width - (rowBox?.width ?? 0)), 'full width').toBeLessThanOrEqual(1);
   }
+  await expectOneLineLabel(page, '#link-account', 390);
+});
+
+/** 09.3-22 (R2): the label of the button `selector` is one line (one line box, no wrap). */
+async function expectOneLineLabel(page: Page, selector: string, width: number): Promise<void> {
+  const lines = await page.locator(selector).evaluate((el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    const tops = new Set(Array.from(r.getClientRects()).map((b) => Math.round(b.top)));
+    return { lines: tops.size, height: el.getBoundingClientRect().height };
+  });
+  expect(lines.lines, `${selector} label on one line at ${width} px`).toBe(1);
+  expect(lines.height, `${selector} is one button line high at ${width} px`).toBeLessThanOrEqual(46);
+}
+
+test('one rule above the passkey "or" divider (R3)', async ({ page }) => {
+  await page.goto(`${anvilUrl()}/ui/login`);
+  await expect(page.locator('#login-passkey-or')).toBeVisible();
+  // The divider draws its own rules; the passkey form has no rule of its own above it.
+  await expect(page.locator('#login-passkey')).toHaveCSS('border-top-style', 'none');
+  await expect(page.locator('#login-passkey')).toHaveCSS('padding-top', '0px');
+  // The empty status line takes no space.
+  await expect(page.locator('#login-passkey-status')).toBeHidden();
+});
+
+test('the console sign-in names the console one way (R9)', async ({ page }) => {
+  await page.goto(`${anvilUrl()}/console/`);
+  await expect(page).toHaveURL((url) => url.pathname.startsWith('/t/system/ui/login'));
+  await expect(page.locator('.anvil-brand-row .anvil-tenant')).toHaveText('AnvilID console');
+  await expect(page.locator('#continue-to')).toHaveText('to continue to AnvilID console');
+  await expect(page.locator('main')).not.toContainText('AnvilID Console');
 });
 
 test('help and way-forward links use the body text size on the sign-in side', async ({ page }) => {
