@@ -8,6 +8,8 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-21
+
 Closes the lifecycle gaps found by a review of 1.3.0: things that could be created or seen but
 not edited, removed or acted on. No migration. The admin API gains two additive operations
 (`PATCH` on password hash profiles and on initial access tokens) and new audit actions; the
@@ -425,7 +427,8 @@ milestones and the 1.0 feature set.
 - Password sign-in, registration, email verification and recovery; setup page for the first
   administrator; management API.
 
-[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/specianic/anvil-id/releases/tag/v1.4.0
 [1.3.0]: https://github.com/specianic/anvil-id/releases/tag/v1.3.0
 [1.2.0]: https://github.com/specianic/anvil-id/releases/tag/v1.2.0
 [1.1.1]: https://github.com/specianic/anvil-id/releases/tag/v1.1.1

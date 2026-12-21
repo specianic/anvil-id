@@ -5,6 +5,12 @@ AnvilID migrates its database automatically when `anvilid serve` starts (turn th
 database and the key-encryption key (KEK) before every upgrade; a downgrade means restoring that
 backup.
 
+**Upgrading to 1.4.0:**
+
+- From **1.3.0**: see [1.3.0 to 1.4.0](#130-to-140). There is no migration. The admin API gains two
+  additive operations and new audit actions.
+- From **1.2.0** or older: also read the sections for 1.3.0 and earlier below.
+
 **Upgrading to 1.3.0:**
 
 - From **1.2.0**: see [1.2.0 to 1.3.0](#120-to-130). There is no migration. The console and the
@@ -897,6 +903,44 @@ the repository's test scripts, not the server.
   `structure` instead of `status_not_success`.
 - The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
   [Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.2.0.
+
+## 1.3.0 to 1.4.0
+
+1.4.0 closes lifecycle gaps found by a review of 1.3.0: things that could be created or seen but
+not edited, removed or acted on. Back up the database and the KEK first, as for every upgrade.
+
+### Database
+
+No migration on either backend. SQLite `0012_release_1_1_1.sql` and Postgres
+`0010_release_1_1_1.sql` remain the newest, so a 1.3.0 database is already at the 1.4.0 schema, and
+a rolling upgrade from 1.3.0 is possible.
+
+### Admin API
+
+- `PATCH /api/admin/v1/tenants/{slug}/password-hash-profiles/{id}` renames a profile, also while
+  imported users still use it.
+- `PATCH /api/admin/v1/tenants/{slug}/initial-access-tokens/{id}` changes a token's description.
+- New audit actions: `passkey_renamed`, `verification_email_sent`, `email_change_cancelled`,
+  `org_invitation_declined`, `password_profile_renamed`, `initial_access_token_updated`. Consumers
+  that switch over audit actions should accept unknown values, as the compatibility policy says.
+- The headless passkey enrolment step accepts an optional `label`.
+
+### Behaviour changes
+
+- A user can no longer remove their own last passkey when nothing else would let them sign in (no
+  password, other passkey, linked account or email sign-in). The account page answers with an
+  explanation; an administrator can still remove it.
+- A pending email change is shown on the profile page; cancelling it, or requesting a new change,
+  makes the earlier confirmation link stop working.
+- Requests for a new verification or email-change link are rate limited per user and address.
+
+### Theme overrides
+
+Changed templates: `account_base.html` (Organizations in the account navigation),
+`account_overview.html`, `account_email.html` (pending email change, verification resend),
+`account_security.html` (passkey rename, one "added" message), `invitation.html` (decline, way
+onward to verification), `mfa_enroll.html` (passkey name) and the new `account_organizations.html`. Operators who override templates of the default theme should
+compare their copies with 1.4.0.
 
 ## 1.2.0 to 1.3.0
 

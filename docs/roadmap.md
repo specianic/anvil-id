@@ -24,7 +24,9 @@ for what 1.x promises.
 
 ## Next: 1.x
 
-- **Next release, 1.3.0:** a UI/UX overhaul of the admin console and the end-user pages: task
+- **1.4.0:** closes lifecycle gaps found after 1.3.0 (rename, cancel, resend, leave and decline
+  where only create or view existed).
+- **1.3.0:** a UI/UX overhaul of the admin console and the end-user pages: task
   language and grouped navigation, guided application, email and webhook flows, a phone layout, an
   account overview page, clearer sign-in pages, and an objective UX gate in the e2e suite.
 - Smaller items deferred from 1.0 (see [Upgrading](UPGRADING.md)).
