@@ -205,10 +205,15 @@ for (const vp of [
       const passkey = (await page.locator('#login-passkey-submit').isVisible())
         ? ['login-passkey-submit']
         : [];
+      // "Lost your passkey? Use a recovery code" (1.5) follows the passkey button while the
+      // tenant allows passkey-only recovery codes (on by default).
+      const recovery = (await page.locator('#login-recovery-code-start-submit').isVisible())
+        ? ['login-recovery-code-start-submit']
+        : [];
       // The first field has initial focus (U-L2); Tab then walks the rest in DOM order.
       await expectInitialFocus(page, 'identifier');
-      const order = await tabSequence(page, 2 + passkey.length + links.length);
-      expect(order).toEqual(['password', 'login-submit', ...passkey, ...links]);
+      const order = await tabSequence(page, 2 + passkey.length + recovery.length + links.length);
+      expect(order).toEqual(['password', 'login-submit', ...passkey, ...recovery, ...links]);
 
       await expect(page.locator('#identifier')).toHaveAttribute('autocomplete', 'username');
       await expect(page.locator('#password')).toHaveAttribute('autocomplete', 'current-password');

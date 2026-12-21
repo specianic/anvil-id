@@ -72,6 +72,7 @@ test('console: change the sign-up mode of an existing tenant', async ({ page, br
       'Social & enterprise login',
       'Language',
       'Roles in tokens',
+      'Account deletion',
       'Advanced',
       'More settings',
     ]);
