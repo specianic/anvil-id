@@ -16,7 +16,7 @@ mod support;
 use anvil_core::model::CimdPolicy;
 use axum::http::header;
 use cimd_support::{DOC_PATH, DocServer, authorize_path, doc, set_policy, stored};
-use serde_json::json;
+use serde_json::{Value, json};
 use support::{TestApp, TestResponse};
 
 /// The RFC 7636 appendix B verifier of [`authz::CHALLENGE`].
@@ -153,7 +153,7 @@ async fn cimd_shared_secret_method_rejected() {
 }
 
 #[tokio::test]
-async fn cimd_jwks_uri_document_rejected() {
+async fn cimd_jwks_uri_document_is_stored_and_not_fetched_at_authorize() {
     let (app, docs) = dev_open().await;
     let client_id = docs.url(DOC_PATH);
     let mut body = doc(&client_id);
@@ -162,8 +162,49 @@ async fn cimd_jwks_uri_document_rejected() {
     docs.serve(DOC_PATH, &body, None).await;
 
     let resp = app.get(&authorize_path(&client_id, &[])).await;
-    authz::assert_error_page(&resp, "unknown_client");
-    assert!(stored(&app, &client_id).await.is_none());
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    let client = stored(&app, &client_id).await.expect("stored");
+    assert_eq!(client.jwks_uri, Some(docs.url("/jwks.json")));
+    assert_eq!(client.jwks, None);
+    // The key set is fetched only to verify a client assertion, never on the front channel.
+    assert_eq!(docs.hits("/jwks.json").await, 0);
+}
+
+#[tokio::test]
+async fn cimd_jwks_uri_document_rules_rejected() {
+    let (app, docs) = dev_open().await;
+    // jwks and jwks_uri together, jwks_uri without private_key_jwt, a non-loopback http URL and
+    // a fragment: each document is refused and nothing is stored or fetched.
+    let jwks = json!({"keys": [{"kty": "RSA", "kid": "k1", "n": "AQAB", "e": "AQAB"}]});
+    let cases: [(&str, Value); 4] = [
+        (
+            "/both.json",
+            json!({"token_endpoint_auth_method": "private_key_jwt", "jwks": jwks}),
+        ),
+        ("/public.json", json!({})),
+        (
+            "/http.json",
+            json!({"token_endpoint_auth_method": "private_key_jwt",
+                   "jwks_uri": "http://keys.example/jwks.json"}),
+        ),
+        (
+            "/fragment.json",
+            json!({"token_endpoint_auth_method": "private_key_jwt",
+                   "jwks_uri": "https://keys.example/jwks.json#k1"}),
+        ),
+    ];
+    for (path, extra) in cases {
+        let client_id = docs.url(path);
+        let mut body = doc(&client_id);
+        body["jwks_uri"] = json!(docs.url("/jwks.json"));
+        for (k, v) in extra.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        docs.serve(path, &body, None).await;
+        let resp = app.get(&authorize_path(&client_id, &[])).await;
+        authz::assert_error_page(&resp, "unknown_client");
+        assert!(stored(&app, &client_id).await.is_none(), "{path}");
+    }
     assert_eq!(docs.hits("/jwks.json").await, 0);
 }
 

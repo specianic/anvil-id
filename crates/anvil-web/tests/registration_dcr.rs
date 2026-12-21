@@ -308,3 +308,75 @@ async fn require_pushed_authorization_requests_is_stored_and_echoed() {
     let resp = register(&app, &web_request(), None).await;
     assert_eq!(json(&resp)["require_pushed_authorization_requests"], false);
 }
+
+#[tokio::test]
+async fn private_key_jwt_client_with_jwks_uri_is_registered_read_and_replaced() {
+    let app = app().await;
+    let tenant = set_policy(&app, DcrPolicy::Open).await;
+    let mut request = web_request();
+    request["token_endpoint_auth_method"] = json!("private_key_jwt");
+    request["jwks_uri"] = json!("https://rp.example/.well-known/jwks.json");
+    let resp = register(&app, &request, None).await;
+    assert_eq!(resp.status, StatusCode::CREATED, "{}", resp.text());
+    let body = json(&resp);
+    assert_eq!(body["jwks_uri"], "https://rp.example/.well-known/jwks.json");
+    assert!(body.get("jwks").is_none());
+    assert!(
+        body.get("client_secret").is_none(),
+        "no secret for private_key_jwt"
+    );
+    let client_id = str_of(&body, "client_id").to_owned();
+    let rat = str_of(&body, "registration_access_token").to_owned();
+    let path = client_path(&app, str_of(&body, "registration_client_uri"));
+    let row = app
+        .storage()
+        .clients()
+        .get(tenant.id, &client_id)
+        .await
+        .unwrap()
+        .expect("stored");
+    assert_eq!(
+        row.jwks_uri.as_deref(),
+        Some("https://rp.example/.well-known/jwks.json")
+    );
+
+    // RFC 7592 read echoes it.
+    let resp = send_json(&app, Method::GET, &path, Some(&rat), None).await;
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    assert_eq!(
+        json(&resp)["jwks_uri"],
+        "https://rp.example/.well-known/jwks.json"
+    );
+
+    // An RFC 7592 update replaces every value: a new URL, then an inline set instead.
+    let update = json!({
+        "client_id": client_id,
+        "redirect_uris": [authz::RP],
+        "token_endpoint_auth_method": "private_key_jwt",
+        "jwks_uri": "https://keys.rp.example/v2",
+    });
+    let resp = send_json(&app, Method::PUT, &path, Some(&rat), Some(&update)).await;
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    assert_eq!(json(&resp)["jwks_uri"], "https://keys.rp.example/v2");
+    let g = anvil_jose::generate_rs256().expect("key");
+    let update = json!({
+        "client_id": client_id,
+        "redirect_uris": [authz::RP],
+        "token_endpoint_auth_method": "private_key_jwt",
+        "jwks": {"keys": [g.public_jwk]},
+    });
+    let resp = send_json(&app, Method::PUT, &path, Some(&rat), Some(&update)).await;
+    assert_eq!(resp.status, StatusCode::OK, "{}", resp.text());
+    let replaced = json(&resp);
+    assert!(replaced.get("jwks_uri").is_none(), "{replaced}");
+    assert!(replaced["jwks"]["keys"].is_array());
+    let row = app
+        .storage()
+        .clients()
+        .get(tenant.id, &client_id)
+        .await
+        .unwrap()
+        .expect("stored");
+    assert_eq!(row.jwks_uri, None);
+    assert!(row.jwks.is_some());
+}

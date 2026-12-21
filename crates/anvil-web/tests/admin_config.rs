@@ -155,6 +155,7 @@ async fn seed_runtime_client(
         auth_method: anvil_core::model::ClientAuthMethod::None,
         secret_hash: None,
         jwks: None,
+        jwks_uri: None,
         redirect_uris: vec!["https://rp.example.test/cb".into()],
         grant_types: vec![anvil_core::model::GrantType::AuthorizationCode],
         scopes: vec!["openid".into()],

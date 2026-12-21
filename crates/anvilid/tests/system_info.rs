@@ -105,6 +105,7 @@ async fn seed_admin_client(data_dir: &Path) -> (String, String) {
                 auth_method: ClientAuthMethod::ClientSecretBasic,
                 secret_hash: Some(SecretHash(secret_hash(&secret))),
                 jwks: None,
+                jwks_uri: None,
                 redirect_uris: Vec::new(),
                 grant_types: vec![GrantType::ClientCredentials],
                 scopes: vec!["admin:read".to_owned()],

@@ -52,7 +52,7 @@ pub async fn path_tenant(app: &TestApp, slug: &str) -> Tenant {
 
 /// Validates and stores a client.
 pub async fn client(app: &TestApp, tenant: &Tenant, input: ClientInput) -> Client {
-    validate_client(&input, validate_redirect_uri).expect("valid client input");
+    validate_client(&input, validate_redirect_uri, true).expect("valid client input");
     let secret_hash = uses_secret(input.auth_method).then(|| new_client_secret().1);
     let new = NewClient {
         id: ClientId::new_v7(),
@@ -63,6 +63,7 @@ pub async fn client(app: &TestApp, tenant: &Tenant, input: ClientInput) -> Clien
         auth_method: input.auth_method,
         secret_hash,
         jwks: input.jwks.clone(),
+        jwks_uri: input.jwks_uri.clone(),
         redirect_uris: input.redirect_uris.clone(),
         grant_types: input.grant_types.clone(),
         scopes: input.scopes.clone(),

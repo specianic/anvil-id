@@ -9,9 +9,16 @@
 //! tell an unknown client from a wrong secret or a mismatched method. An unknown client still
 //! runs the constant-time secret comparison (against a fixed dummy hash). Secrets, assertions
 //! and tokens are never logged or put into error messages.
+//!
+//! `private_key_jwt` assertions are verified against the client's inline `jwks` or, for a client
+//! registered with a `jwks_uri`, the set the [`ClientJwksSource`] port returns. An assertion whose
+//! `kid` is not in that set asks the port once for a refreshed set (key rotation; the port
+//! throttles refreshes per URL). A set that cannot be obtained is `invalid_client`, like every
+//! other credential failure.
 
 use std::sync::Arc;
 
+use anvil_jose::JoseError;
 use anvil_jose::client_assertion::{AssertionRules, verify_client_assertion};
 use anvil_jose::encoding::{b64std_decode, b64url_decode, ct_eq, secret_hash};
 use anvil_jose::jwk::Jwks;
@@ -20,7 +27,7 @@ use time::{Duration, OffsetDateTime};
 
 use crate::error::CoreError;
 use crate::model::{Client, ClientAuthMethod, ClientType, ReplayKind, SecretHash, Tenant};
-use crate::ports::{ClientMetadataFetcher, Clock, JtiOutcome, Storage};
+use crate::ports::{ClientJwksSource, ClientMetadataFetcher, Clock, JtiOutcome, Storage};
 use crate::service::client_resolver::ClientResolver;
 
 /// RFC 7523 `client_assertion_type` for JWT bearer client assertions.
@@ -274,6 +281,34 @@ pub fn assertion_jti_hash(client_id: &str, jti: &str) -> SecretHash {
     SecretHash(secret_hash(&format!("{client_id}\0{jti}")))
 }
 
+/// Verifies a `private_key_jwt` assertion of `client_id` against `jwks`. Returns the
+/// replay-guard hash and the time until which it must be recorded; the error is kept so the
+/// caller can tell an unknown `kid` (refresh a fetched set) from every other failure.
+fn check_assertion(
+    client_id: &str,
+    jwks: &Jwks,
+    issuer: &str,
+    assertion: &str,
+    now: OffsetDateTime,
+) -> Result<(SecretHash, OffsetDateTime), JoseError> {
+    let verified = verify_client_assertion(
+        assertion,
+        jwks,
+        &AssertionRules {
+            issuer,
+            client_id,
+            now,
+            max_lifetime: ASSERTION_MAX_LIFETIME,
+            leeway: ASSERTION_LEEWAY,
+        },
+    )?;
+    // Accepted while exp > now - leeway, so remember it until exp + leeway.
+    Ok((
+        assertion_jti_hash(client_id, &verified.jti),
+        verified.exp + ASSERTION_LEEWAY,
+    ))
+}
+
 /// Verifies a `private_key_jwt` assertion against the client's registered inline JWKS.
 /// Returns the replay-guard hash and the time until which it must be recorded.
 pub fn verify_assertion(
@@ -289,23 +324,34 @@ pub fn verify_assertion(
         .as_deref()
         .and_then(|j| Jwks::parse(j).ok())
         .ok_or_else(fail)?;
-    let verified = verify_client_assertion(
-        assertion,
-        &jwks,
-        &AssertionRules {
-            issuer,
-            client_id: &client.client_id,
-            now,
-            max_lifetime: ASSERTION_MAX_LIFETIME,
-            leeway: ASSERTION_LEEWAY,
-        },
-    )
-    .map_err(|_| fail())?;
-    // Accepted while exp > now - leeway, so remember it until exp + leeway.
-    Ok((
-        assertion_jti_hash(&client.client_id, &verified.jti),
-        verified.exp + ASSERTION_LEEWAY,
-    ))
+    check_assertion(&client.client_id, &jwks, issuer, assertion, now).map_err(|_| fail())
+}
+
+/// Verifies a `private_key_jwt` assertion against the client's keys: the inline `jwks`
+/// ([`verify_assertion`]) or the set at its `jwks_uri`, obtained through `source`. An unknown
+/// `kid` asks `source` once for a refreshed set (rotation; the source throttles refreshes per
+/// URL). No source, a failed fetch or a client with neither is `invalid_client`.
+pub async fn verify_assertion_with_keys(
+    source: Option<&dyn ClientJwksSource>,
+    client: &Client,
+    issuer: &str,
+    assertion: &str,
+    now: OffsetDateTime,
+) -> Result<(SecretHash, OffsetDateTime), CoreError> {
+    let fail = || invalid_client(AUTH_FAILED, false);
+    let (Some(uri), None) = (client.jwks_uri.as_deref(), client.jwks.as_deref()) else {
+        return verify_assertion(client, issuer, assertion, now);
+    };
+    let source = source.ok_or_else(fail)?;
+    let jwks = source.client_jwks(uri, false).await.map_err(|_| fail())?;
+    match check_assertion(&client.client_id, &jwks, issuer, assertion, now) {
+        Err(JoseError::UnknownKey) => {
+            let jwks = source.client_jwks(uri, true).await.map_err(|_| fail())?;
+            check_assertion(&client.client_id, &jwks, issuer, assertion, now)
+        }
+        other => other,
+    }
+    .map_err(|_| fail())
 }
 
 /// The token endpoint's client authenticator.
@@ -315,6 +361,9 @@ pub struct ClientAuthenticator {
     pub clock: Arc<dyn Clock>,
     /// Client ID Metadata Document fetcher (`None` = URL client ids are not resolved).
     pub metadata_fetcher: Option<Arc<dyn ClientMetadataFetcher>>,
+    /// JWK Sets of clients registered with a `jwks_uri` (`None` = such clients cannot
+    /// authenticate: `invalid_client`).
+    pub client_jwks: Option<Arc<dyn ClientJwksSource>>,
 }
 
 impl ClientAuthenticator {
@@ -363,7 +412,14 @@ impl ClientAuthenticator {
                 let client = client.ok_or_else(|| invalid_client(AUTH_FAILED, false))?;
                 check_method(&client, &presented)?;
                 let now = self.clock.now();
-                let (hash, until) = verify_assertion(&client, issuer, assertion, now)?;
+                let (hash, until) = verify_assertion_with_keys(
+                    self.client_jwks.as_deref(),
+                    &client,
+                    issuer,
+                    assertion,
+                    now,
+                )
+                .await?;
                 match self
                     .storage
                     .grants()
@@ -411,6 +467,7 @@ pub(crate) mod tests {
             auth_method: method,
             secret_hash: Some(SecretHash(secret_hash("s3cret"))),
             jwks: None,
+            jwks_uri: None,
             redirect_uris: vec!["https://rp.test/cb".into()],
             grant_types: vec![GrantType::AuthorizationCode, GrantType::RefreshToken],
             scopes: vec!["openid".into(), "profile".into(), "email".into()],
@@ -737,6 +794,159 @@ pub(crate) mod tests {
             &verify_assertion(&no_jwks, ISS, &good, now),
             false
         ));
+    }
+
+    /// A [`ClientJwksSource`] double: answers from a queue of results (the last one repeats)
+    /// and records every call.
+    struct FakeSource {
+        answers: std::sync::Mutex<Vec<Result<Jwks, crate::ports::UpstreamError>>>,
+        calls: std::sync::Mutex<Vec<(String, bool)>>,
+    }
+
+    impl FakeSource {
+        fn new(answers: Vec<Result<Jwks, crate::ports::UpstreamError>>) -> Self {
+            Self {
+                answers: std::sync::Mutex::new(answers),
+                calls: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+
+        fn calls(&self) -> Vec<(String, bool)> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ClientJwksSource for FakeSource {
+        async fn client_jwks(
+            &self,
+            jwks_uri: &str,
+            force_refresh: bool,
+        ) -> Result<Jwks, crate::ports::UpstreamError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((jwks_uri.to_owned(), force_refresh));
+            let mut answers = self.answers.lock().unwrap();
+            if answers.len() > 1 {
+                answers.remove(0)
+            } else {
+                answers[0].clone()
+            }
+        }
+    }
+
+    fn jwks_of(keys: &[&anvil_jose::GeneratedKey]) -> Jwks {
+        Jwks::parse(
+            &serde_json::json!({ "keys": keys.iter().map(|g| g.public_jwk.clone()).collect::<Vec<_>>() })
+                .to_string(),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn private_key_jwt_with_jwks_uri() {
+        const ISS: &str = "https://op.test";
+        const URI: &str = "https://rp.test/jwks";
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
+        let old = generate_rs256().unwrap();
+        let new = generate_rs256().unwrap();
+        let sign = |g: &anvil_jose::GeneratedKey, jti: &str| {
+            let signer = SigningKey::from_pkcs8(&g.kid, Alg::RS256, &g.pkcs8).unwrap();
+            assertion(
+                &signer,
+                serde_json::json!({"iss": "rp", "sub": "rp", "aud": ISS, "jti": jti,
+                                   "exp": now.unix_timestamp() + 60}),
+            )
+        };
+        let mut c = client(ClientAuthMethod::PrivateKeyJwt);
+        c.jwks_uri = Some(URI.into());
+
+        // A key in the fetched set verifies without a refresh.
+        let src = FakeSource::new(vec![Ok(jwks_of(&[&old]))]);
+        let (hash, _) = verify_assertion_with_keys(Some(&src), &c, ISS, &sign(&old, "j1"), now)
+            .await
+            .unwrap();
+        assert_eq!(hash, assertion_jti_hash("rp", "j1"));
+        assert_eq!(src.calls(), vec![(URI.to_owned(), false)]);
+
+        // Rotation: an unknown kid asks once for a refreshed set, which has the new key.
+        let src = FakeSource::new(vec![Ok(jwks_of(&[&old])), Ok(jwks_of(&[&new]))]);
+        assert!(
+            verify_assertion_with_keys(Some(&src), &c, ISS, &sign(&new, "j2"), now)
+                .await
+                .is_ok()
+        );
+        assert_eq!(
+            src.calls(),
+            vec![(URI.to_owned(), false), (URI.to_owned(), true)]
+        );
+
+        // Still unknown after the refresh: invalid_client, and no third fetch.
+        let stranger = generate_rs256().unwrap();
+        let src = FakeSource::new(vec![Ok(jwks_of(&[&old]))]);
+        assert!(is_invalid_client(
+            &verify_assertion_with_keys(Some(&src), &c, ISS, &sign(&stranger, "j3"), now).await,
+            false
+        ));
+        assert_eq!(src.calls().len(), 2);
+
+        // A known kid with a bad signature or claims never triggers a refresh.
+        let wrong_aud = {
+            let signer = SigningKey::from_pkcs8(&old.kid, Alg::RS256, &old.pkcs8).unwrap();
+            assertion(
+                &signer,
+                serde_json::json!({"iss": "rp", "sub": "rp", "aud": "https://evil", "jti": "j4",
+                                   "exp": now.unix_timestamp() + 60}),
+            )
+        };
+        let src = FakeSource::new(vec![Ok(jwks_of(&[&old]))]);
+        assert!(is_invalid_client(
+            &verify_assertion_with_keys(Some(&src), &c, ISS, &wrong_aud, now).await,
+            false
+        ));
+        assert_eq!(src.calls(), vec![(URI.to_owned(), false)]);
+
+        // The set cannot be fetched: invalid_client (never a server error).
+        for err in [
+            crate::ports::UpstreamError::Blocked,
+            crate::ports::UpstreamError::Timeout,
+            crate::ports::UpstreamError::TooLarge,
+            crate::ports::UpstreamError::Status(500),
+            crate::ports::UpstreamError::InvalidResponse("malformed JWKS"),
+        ] {
+            let src = FakeSource::new(vec![Err(err)]);
+            assert!(is_invalid_client(
+                &verify_assertion_with_keys(Some(&src), &c, ISS, &sign(&old, "j5"), now).await,
+                false
+            ));
+        }
+        // A failed refresh after an unknown kid is invalid_client as well.
+        let src = FakeSource::new(vec![
+            Ok(jwks_of(&[&old])),
+            Err(crate::ports::UpstreamError::Network),
+        ]);
+        assert!(is_invalid_client(
+            &verify_assertion_with_keys(Some(&src), &c, ISS, &sign(&new, "j6"), now).await,
+            false
+        ));
+
+        // No source configured: invalid_client.
+        assert!(is_invalid_client(
+            &verify_assertion_with_keys(None, &c, ISS, &sign(&old, "j7"), now).await,
+            false
+        ));
+
+        // An inline jwks never consults the source.
+        let mut inline = client(ClientAuthMethod::PrivateKeyJwt);
+        inline.jwks = Some(serde_json::json!({ "keys": [old.public_jwk] }).to_string());
+        let src = FakeSource::new(vec![Err(crate::ports::UpstreamError::Network)]);
+        assert!(
+            verify_assertion_with_keys(Some(&src), &inline, ISS, &sign(&old, "j8"), now)
+                .await
+                .is_ok()
+        );
+        assert!(src.calls().is_empty());
     }
 
     #[test]

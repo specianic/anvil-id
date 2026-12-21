@@ -1083,6 +1083,9 @@ pub struct ClientView {
     /// Inline public JWK Set (`private_key_jwt` only).
     #[schema(value_type = Option<Object>)]
     pub jwks: Option<Value>,
+    /// URL of the client's public JWK Set (`private_key_jwt` only; never together with `jwks`).
+    /// AnvilID fetches it through its SSRF-guarded outbound client and caches it.
+    pub jwks_uri: Option<String>,
     pub token_format: TokenFormat,
     pub consent_mode: ConsentMode,
     /// ID-token signing algorithm (one of the tenant's `signing_algs`).
@@ -1153,6 +1156,7 @@ impl From<Client> for ClientView {
             scopes: c.scopes,
             require_pkce: c.require_pkce,
             jwks: c.jwks.as_deref().and_then(|j| serde_json::from_str(j).ok()),
+            jwks_uri: c.jwks_uri,
             token_format: c.token_format.into(),
             consent_mode: c.consent_mode.into(),
             id_token_signed_response_alg: c
@@ -1236,11 +1240,16 @@ pub struct CreateClient {
     /// Default `true`. Only confidential clients may set `false`.
     #[serde(default)]
     pub require_pkce: Option<bool>,
-    /// Inline public JWK Set, required for `private_key_jwt`.
+    /// Inline public JWK Set. `private_key_jwt` needs this or `jwks_uri`.
     #[serde(default)]
     #[schema(value_type = Option<Object>)]
     pub jwks: Option<Value>,
-    /// Not supported in this release (rejected with 422).
+    /// URL of the client's public JWK Set, for `private_key_jwt` (RFC 7591 §2): an absolute
+    /// `https` URL without userinfo or fragment (plain `http` only to `localhost` or a loopback
+    /// address, and fetched only in development mode). Never together with `jwks` (422). The set
+    /// is fetched through the SSRF-guarded outbound client (private and link-local addresses
+    /// refused), cached per `Cache-Control: max-age` within 5 minutes to 24 hours, and refetched
+    /// at most once a minute for an assertion with an unknown `kid`.
     #[serde(default)]
     pub jwks_uri: Option<String>,
     /// Default `jwt`.
@@ -1368,9 +1377,15 @@ pub struct UpdateClient {
     pub scopes: Option<Vec<String>>,
     #[serde(default)]
     pub require_pkce: Option<bool>,
+    /// `null` removes the inline JWK Set. Switching to `jwks_uri` sends `jwks: null` with it.
     #[serde(default, deserialize_with = "double_option")]
     #[schema(value_type = Option<Object>)]
     pub jwks: Option<Option<Value>>,
+    /// `null` removes the JWK Set URL; the rules of `CreateClient.jwks_uri`. Switching to an
+    /// inline `jwks` sends `jwks_uri: null` with it (both set is refused with 422).
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(value_type = Option<String>)]
+    pub jwks_uri: Option<Option<String>>,
     #[serde(default)]
     pub token_format: Option<TokenFormat>,
     #[serde(default)]
@@ -1451,6 +1466,7 @@ impl UpdateClient {
             scopes: self.scopes,
             require_pkce: self.require_pkce,
             jwks: self.jwks.map(|j| j.map(|v| v.to_string())),
+            jwks_uri: self.jwks_uri,
         };
         (patch, options)
     }

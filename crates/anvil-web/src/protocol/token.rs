@@ -37,6 +37,7 @@ impl AppState {
             kek: self.kek_arc(),
             attribute_check: self.attribute_check(),
             metadata_fetcher: self.cimd_fetcher(),
+            client_jwks: self.client_jwks(),
         }
     }
 }

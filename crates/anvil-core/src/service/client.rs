@@ -2,7 +2,8 @@
 //!
 //! [`validate_client`] holds every registration rule: redirect URIs (through the injected
 //! [`RedirectValidator`]), the PKCE rule (only confidential clients may opt out), auth-method and
-//! grant consistency, and the inline-JWKS rules for `private_key_jwt`.
+//! grant consistency, and the key rules for `private_key_jwt` (an inline `jwks` or a `jwks_uri`,
+//! never both, RFC 7591 §2).
 //! [`validate_client_options`] checks the 0.2 client options (token format, consent mode, ID-token
 //! signing algorithm, tenant-wide introspection) against the client and its tenant, and
 //! [`validate_client_phase4`] the 0.3 options: post-logout redirect URIs (the redirect URI rules),
@@ -72,14 +73,16 @@ pub struct ClientInput {
     pub scopes: Vec<String>,
     /// Defaults to `true`. Only confidential clients may set `false`.
     pub require_pkce: Option<bool>,
-    /// Inline JWKS JSON (public keys only), required for `private_key_jwt`.
+    /// Inline JWKS JSON (public keys only). `private_key_jwt` needs this or `jwks_uri`.
     pub jwks: Option<String>,
-    /// Not supported in this release; any value is rejected.
+    /// URL of the client's JWK Set ([`validate_jwks_uri`]); mutually exclusive with `jwks`.
     pub jwks_uri: Option<String>,
 }
 
 /// Partial update of a registered client. Type, application type and auth method are fixed at
-/// creation (they decide whether a secret exists). `jwks: Some(None)` clears the JWKS.
+/// creation (they decide whether a secret exists). `jwks: Some(None)` clears the JWKS and
+/// `jwks_uri: Some(None)` the JWK Set URL; switching from one to the other clears the old one in
+/// the same patch (both set is refused).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ClientPatch {
     pub name: Option<String>,
@@ -88,6 +91,7 @@ pub struct ClientPatch {
     pub scopes: Option<Vec<String>>,
     pub require_pkce: Option<bool>,
     pub jwks: Option<Option<String>>,
+    pub jwks_uri: Option<Option<String>>,
 }
 
 /// The 0.2 client options. Kept apart from [`ClientInput`] so registrations written before 0.2
@@ -231,9 +235,12 @@ pub fn new_client_secret() -> (SecretString, SecretHash) {
 }
 
 /// Checks every registration rule. Errors are `Validation` with the offending field.
+/// `allow_http_loopback` is passed to [`validate_jwks_uri`] (administrator-registered clients
+/// and development-mode metadata documents: `true`; dynamic registration: `false`).
 pub fn validate_client(
     input: &ClientInput,
     redirect_validator: RedirectValidator,
+    allow_http_loopback: bool,
 ) -> Result<(), CoreError> {
     let name = input.name.trim();
     if name.is_empty() {
@@ -244,10 +251,6 @@ pub fn validate_client(
             "name",
             "must be at most 200 characters without control characters",
         ));
-    }
-
-    if input.jwks_uri.is_some() {
-        return Err(invalid("jwks_uri", "not supported in this release"));
     }
 
     // Grants.
@@ -297,10 +300,25 @@ pub fn validate_client(
         }
     }
 
-    // JWKS.
+    // Keys: an inline JWKS or a JWK Set URL, never both (RFC 7591 §2).
+    if let Some(uri) = &input.jwks_uri {
+        if input.jwks.is_some() {
+            return Err(invalid(
+                "jwks_uri",
+                "jwks and jwks_uri are mutually exclusive; set only one",
+            ));
+        }
+        if input.auth_method != ClientAuthMethod::PrivateKeyJwt {
+            return Err(invalid("jwks_uri", "only allowed with private_key_jwt"));
+        }
+        validate_jwks_uri(uri, allow_http_loopback)?;
+    }
     match (&input.jwks, input.auth_method) {
-        (None, ClientAuthMethod::PrivateKeyJwt) => {
-            return Err(invalid("jwks", "private_key_jwt requires an inline jwks"));
+        (None, ClientAuthMethod::PrivateKeyJwt) if input.jwks_uri.is_none() => {
+            return Err(invalid(
+                "jwks",
+                "private_key_jwt requires an inline jwks or a jwks_uri",
+            ));
         }
         (Some(jwks), ClientAuthMethod::PrivateKeyJwt) => {
             let parsed = Jwks::parse(jwks).map_err(|_| {
@@ -476,6 +494,17 @@ pub fn validate_client_home_uri(
     }
 }
 
+/// The one validation of a client `jwks_uri` (RFC 7591 §2), shared by every client write path:
+/// the [`validate_client_home_uri`] rules (absolute `https` URL with a host, no userinfo, no
+/// fragment, no whitespace, bounded length; plain `http` only to `localhost` or a loopback
+/// address when `allow_http_loopback`). Where the URL may actually be fetched is decided at
+/// fetch time by the SSRF-guarded outbound client (private and loopback destinations blocked,
+/// plain http only in development mode), so an http loopback URL accepted here is still never
+/// fetched in production.
+pub fn validate_jwks_uri(value: &str, allow_http_loopback: bool) -> Result<(), CoreError> {
+    validate_client_home_uri("jwks_uri", value, allow_http_loopback)
+}
+
 /// [`validate_client_home_uri`] for both home URLs of a set of options.
 pub fn validate_client_home_uris(
     options: &ClientOptions,
@@ -609,6 +638,7 @@ fn changed_fields(patch: &ClientPatch, options: &ClientOptionsPatch) -> Vec<&'st
     push(patch.scopes.is_some(), "scopes");
     push(patch.require_pkce.is_some(), "require_pkce");
     push(patch.jwks.is_some(), "jwks");
+    push(patch.jwks_uri.is_some(), "jwks_uri");
     push(options.token_format.is_some(), "token_format");
     push(options.consent_mode.is_some(), "consent_mode");
     push(
@@ -858,7 +888,7 @@ impl ClientService {
         actor: Option<AuditActor>,
         ctx: &RequestContext,
     ) -> Result<CreatedClient, CoreError> {
-        validate_client(&input, self.redirect_validator)?;
+        validate_client(&input, self.redirect_validator, dynamic.is_none())?;
         check_admin_scopes(tenant.slug == SYSTEM_TENANT_SLUG, &input.scopes)?;
         check_org_policy(tenant.slug == SYSTEM_TENANT_SLUG, options.organization)?;
         validate_client_options(&input, &options, &tenant.settings)?;
@@ -903,6 +933,7 @@ impl ClientService {
             auth_method: input.auth_method,
             secret_hash: hash,
             jwks: input.jwks,
+            jwks_uri: input.jwks_uri,
             redirect_uris: normalized_list(&input.redirect_uris),
             grant_types: normalized_grants(&input.grant_types),
             scopes: normalized_list(&input.scopes),
@@ -1075,9 +1106,16 @@ impl ClientService {
                 None => current.jwks.clone(),
                 Some(j) => j.clone(),
             },
-            jwks_uri: None,
+            jwks_uri: match &patch.jwks_uri {
+                None => current.jwks_uri.clone(),
+                Some(u) => u.clone(),
+            },
         };
-        validate_client(&merged, self.redirect_validator)?;
+        validate_client(
+            &merged,
+            self.redirect_validator,
+            current.registration_source == ClientSource::Static,
+        )?;
         // Only a patch that sets the scopes is checked, so clients stored before this rule stay
         // editable until their scopes change.
         if let Some(scopes) = &patch.scopes {
@@ -1154,6 +1192,7 @@ impl ClientService {
             scopes: patch.scopes.as_deref().map(normalized_list),
             require_pkce: patch.require_pkce,
             jwks: patch.jwks,
+            jwks_uri: patch.jwks_uri,
             token_format: options.token_format,
             consent_mode: options.consent_mode,
             id_token_signed_response_alg: options.id_token_signed_response_alg.clone(),
@@ -1390,7 +1429,7 @@ mod tests {
     }
 
     fn check(input: &ClientInput) -> Result<(), CoreError> {
-        validate_client(input, test_validator)
+        validate_client(input, test_validator, true)
     }
 
     #[test]
@@ -1497,7 +1536,18 @@ mod tests {
     }
 
     #[test]
-    fn jwks_uri_is_not_supported() {
+    fn private_key_jwt_accepts_a_jwks_uri() {
+        let c = ClientInput {
+            auth_method: ClientAuthMethod::PrivateKeyJwt,
+            jwks_uri: Some("https://app.example/.well-known/jwks.json".into()),
+            ..confidential()
+        };
+        assert!(check(&c).is_ok());
+        assert!(validate_client(&c, test_validator, false).is_ok());
+    }
+
+    #[test]
+    fn jwks_and_jwks_uri_are_mutually_exclusive() {
         let c = ClientInput {
             auth_method: ClientAuthMethod::PrivateKeyJwt,
             jwks: Some(PUBLIC_JWKS.into()),
@@ -1507,10 +1557,61 @@ mod tests {
         match check(&c) {
             Err(CoreError::Validation { field, message }) => {
                 assert_eq!(field, "jwks_uri");
-                assert!(message.contains("not supported in this release"));
+                assert!(message.contains("mutually exclusive"), "{message}");
             }
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn jwks_uri_only_with_private_key_jwt() {
+        let c = ClientInput {
+            jwks_uri: Some("https://app.example/jwks".into()),
+            ..confidential()
+        };
+        assert_eq!(field_of(check(&c)), "jwks_uri");
+    }
+
+    #[test]
+    fn jwks_uri_must_be_an_https_url_without_fragment_or_credentials() {
+        let base = ClientInput {
+            auth_method: ClientAuthMethod::PrivateKeyJwt,
+            ..confidential()
+        };
+        let with = |uri: &str| ClientInput {
+            jwks_uri: Some(uri.into()),
+            ..base.clone()
+        };
+        for bad in [
+            "",
+            "jwks.json",
+            "/jwks.json",
+            "http://app.example/jwks",
+            "ftp://app.example/jwks",
+            "https://app.example/jwks#frag",
+            "https://user:pw@app.example/jwks",
+            "https://user@app.example/jwks",
+            "https://app.example/jw ks",
+        ] {
+            assert_eq!(field_of(check(&with(bad))), "jwks_uri", "{bad:?}");
+        }
+        let long = format!("https://app.example/{}", "a".repeat(MAX_HOME_URI_LEN));
+        assert_eq!(field_of(check(&with(&long))), "jwks_uri");
+        // Plain http: loopback only, and only when the write path allows it.
+        assert!(check(&with("http://127.0.0.1:8080/jwks")).is_ok());
+        assert!(check(&with("http://localhost/jwks")).is_ok());
+        assert_eq!(
+            field_of(validate_client(
+                &with("http://127.0.0.1:8080/jwks"),
+                test_validator,
+                false
+            )),
+            "jwks_uri"
+        );
+        assert_eq!(
+            field_of(check(&with("http://evil.example/jwks"))),
+            "jwks_uri"
+        );
     }
 
     #[test]

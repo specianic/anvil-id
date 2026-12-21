@@ -8,6 +8,7 @@ use anvil_core::ports::{BreachChecker, Clock, DomainTxtLookup, PasswordHasher, S
 use anvil_jose::kek::Kek;
 use tokio::sync::{Notify, Semaphore};
 
+use crate::adapters::jwks::ClientJwksHttp;
 use crate::adapters::outbound::OutboundClient;
 use crate::adapters::upstream::UpstreamHttp;
 use crate::config::AppConfig;
@@ -41,6 +42,8 @@ struct Inner {
     limiter: Arc<dyn RateLimiter>,
     outbound: Arc<OutboundClient>,
     upstream: UpstreamHttp,
+    /// JWK Sets of clients registered with a `jwks_uri` (its own cache, on [`Self::outbound`]).
+    client_jwks: ClientJwksHttp,
     logout_wake: Arc<Notify>,
     /// Readiness of this node: cleared on shutdown so `/health/ready` and `/readyz` answer 503
     /// while the node drains.
@@ -107,6 +110,7 @@ impl AppState {
             .build();
         let outbound = Arc::new(OutboundClient::new(&config.outbound)?);
         let upstream = UpstreamHttp::new(Arc::clone(&outbound));
+        let client_jwks = ClientJwksHttp::new(Arc::clone(&outbound));
         Ok(Self(Arc::new(Inner {
             config,
             storage: deps.storage,
@@ -120,6 +124,7 @@ impl AppState {
             limiter,
             outbound,
             upstream,
+            client_jwks,
             logout_wake: Arc::new(Notify::new()),
             ready: AtomicBool::new(true),
             unknown_hosts,
@@ -207,6 +212,12 @@ impl AppState {
     /// The upstream identity-provider adapter (built on [`Self::outbound`]).
     pub fn upstream(&self) -> &UpstreamHttp {
         &self.0.upstream
+    }
+
+    /// The JWK Sets of `jwks_uri` clients for client authentication (built on
+    /// [`Self::outbound`]).
+    pub fn client_jwks(&self) -> Option<Arc<dyn anvil_core::ports::ClientJwksSource>> {
+        Some(Arc::new(self.0.client_jwks.clone()))
     }
 
     /// Wakes the back-channel logout worker when a delivery job is enqueued. The binary hands

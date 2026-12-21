@@ -239,6 +239,7 @@ async fn fixture() -> Fixture {
                 auth_method: ClientAuthMethod::ClientSecretBasic,
                 secret_hash: Some(hash(30)),
                 jwks: None,
+                jwks_uri: None,
                 redirect_uris: vec!["https://photos.example.test/cb".into()],
                 grant_types: vec![GrantType::AuthorizationCode, GrantType::RefreshToken],
                 scopes: vec!["openid".into(), "profile".into()],

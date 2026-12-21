@@ -143,6 +143,7 @@ async fn setup_creates_the_admin_and_a_working_management_client_once() {
         // Test fixture: no AppState here, and client_credentials uses neither port.
         attribute_check: None,
         metadata_fetcher: None,
+        client_jwks: None,
     };
     let basic = |secret: &str| {
         format!(

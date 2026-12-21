@@ -163,6 +163,9 @@ pub fn client_metadata(client: &Client) -> Map<String, Value> {
     {
         m.insert("jwks".into(), jwks);
     }
+    if let Some(uri) = &client.jwks_uri {
+        m.insert("jwks_uri".into(), uri.clone().into());
+    }
     if !client.post_logout_redirect_uris.is_empty() {
         m.insert(
             "post_logout_redirect_uris".into(),
@@ -521,6 +524,7 @@ impl RegistrationService {
             scopes: Some(c.scopes),
             require_pkce: Some(true),
             jwks: Some(c.jwks),
+            jwks_uri: Some(c.jwks_uri),
         };
         let options = ClientOptionsPatch {
             consent_mode: Some(ConsentMode::Required),
@@ -740,6 +744,7 @@ mod tests {
                 auth_method: c.auth_method,
                 secret_hash: c.secret_hash,
                 jwks: c.jwks.clone(),
+                jwks_uri: c.jwks_uri.clone(),
                 redirect_uris: c.redirect_uris.clone(),
                 grant_types: c.grant_types.clone(),
                 scopes: c.scopes.clone(),
@@ -812,6 +817,9 @@ mod tests {
             }
             if let Some(v) = &u.jwks {
                 c.jwks = v.clone();
+            }
+            if let Some(v) = &u.jwks_uri {
+                c.jwks_uri = v.clone();
             }
             if let Some(v) = u.consent_mode {
                 c.consent_mode = v;
@@ -2011,6 +2019,7 @@ mod tests {
             auth_method: c.auth_method,
             secret_hash: None,
             jwks: None,
+            jwks_uri: None,
             redirect_uris: c.redirect_uris.clone(),
             grant_types: c.grant_types.clone(),
             scopes: c.scopes.clone(),

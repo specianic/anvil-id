@@ -152,6 +152,7 @@ async fn store_public_client(app: &TestApp, tenant: TenantId, client_id: &str) {
                 auth_method: ClientAuthMethod::None,
                 secret_hash: None,
                 jwks: None,
+                jwks_uri: None,
                 redirect_uris: vec!["https://idp.example/console/callback".to_owned()],
                 grant_types: vec![GrantType::AuthorizationCode],
                 scopes: vec!["openid".to_owned()],

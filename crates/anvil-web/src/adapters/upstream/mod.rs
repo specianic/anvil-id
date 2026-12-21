@@ -1,7 +1,8 @@
 //! Upstream identity-provider HTTP adapter (AUTH-07). Owner: plan 04-14.
 //!
 //! [`UpstreamHttp`] implements the core [`UpstreamClient`] port: OIDC discovery
-//! ([`discovery`]), cached JWK Sets ([`jwks`]), the authorization-code exchange ([`token`]) and
+//! ([`discovery`]), cached JWK Sets ([`crate::adapters::jwks`], fail-closed policy), the
+//! authorization-code exchange ([`token`]) and
 //! bearer API calls such as userinfo or the GitHub REST API ([`api`]). Every request goes
 //! through the single SSRF-guarded [`OutboundClient`] (no other HTTP client exists), with its
 //! timeouts and the body limits [`LIMIT_DOCUMENT`](crate::adapters::outbound::LIMIT_DOCUMENT)
@@ -14,7 +15,6 @@
 
 pub mod api;
 pub mod discovery;
-pub mod jwks;
 pub mod token;
 
 use std::sync::Arc;
@@ -25,6 +25,7 @@ use anvil_core::ports::{
 use anvil_jose::Jwks;
 use secrecy::SecretString;
 
+use crate::adapters::jwks;
 use crate::adapters::outbound::OutboundClient;
 
 /// The upstream adapter handle held by [`crate::state::AppState`]. Cheap to clone; clones share

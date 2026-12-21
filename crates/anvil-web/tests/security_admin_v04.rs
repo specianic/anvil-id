@@ -899,6 +899,7 @@ async fn legacy_admin_scope_client_stays_editable() {
                 auth_method: ClientAuthMethod::ClientSecretBasic,
                 secret_hash: Some(SecretHash(secret_hash("a legacy client secret value 0123"))),
                 jwks: None,
+                jwks_uri: None,
                 redirect_uris: vec!["https://rp.example/cb".to_owned()],
                 grant_types: vec![GrantType::AuthorizationCode],
                 scopes: vec!["openid".to_owned(), "admin:read".to_owned()],

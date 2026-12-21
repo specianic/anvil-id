@@ -42,7 +42,7 @@
 # system tenant, initial and registration access tokens, redirect allow-list, software_statement,
 # admin scope, max clients, rate limit), Client ID Metadata Documents (policy and allow-list
 # before any fetch, private destinations, redirects, 5 KiB cap, client_id match, no shared
-# secrets, no jwks_uri, http refused in production, errors not cached, never redirects, fetch
+# secrets, no jwks_uri (allowed since 1.5), http refused in production, errors not cached, never redirects, fetch
 # budget), resource-aware consent, webhooks (signature, SSRF at create and send, redirects,
 # write-only sealed secrets, no personal data, exactly-once claims and leases), custom attribute
 # schemas, claim mapping, RBAC (isolation, admin-scope bounding, escalation, last administrator),
@@ -132,6 +132,12 @@
 # segments, scheme-relative, the bare `/ui/account` redirect route, another tenant's prefix) are
 # refused, and a refused value ends on the normal signed-in page.
 #
+# Release 1.5 adds client `jwks_uri` (RFC 7591 §2): https only (loopback http for administrators
+# and development-mode metadata documents), no fragment or userinfo, exclusive with `jwks`; the
+# set is fetched only through the outbound SSRF guard (private and loopback destinations,
+# redirects, size, timeout), private keys refused, unknown-kid refresh and failures throttled,
+# stale sets served only within a bounded grace, and every fetch failure is `invalid_client`.
+#
 # Every finding prints one `SECURITY TEST MISSING:` line.
 set -euo pipefail
 
@@ -191,6 +197,23 @@ private_key_jwt: HS256 and none|$W/security_private_key_jwt.rs|hs256_and_none_ar
 private_key_jwt: unknown kid|$W/security_private_key_jwt.rs|unknown_kid_is_rejected
 private_key_jwt: unregistered key|$W/security_private_key_jwt.rs|unregistered_key_under_the_registered_kid_is_rejected
 private_key_jwt: wrong client method|$W/security_private_key_jwt.rs|assertion_for_a_secret_client_is_rejected
+private_key_jwt jwks_uri: unpublished key refused|$W/security_private_key_jwt_jwks_uri.rs|assertion_verifies_with_a_key_from_the_jwks_uri
+private_key_jwt jwks_uri: unknown kid refetch throttled (cooldown)|$W/security_private_key_jwt_jwks_uri.rs|rotation_is_picked_up_through_an_unknown_kid_refetch_with_a_cooldown
+private_key_jwt jwks_uri: fetch failure, private keys, redirects are invalid_client|$W/security_private_key_jwt_jwks_uri.rs|unreachable_or_bad_key_sets_are_invalid_client_never_a_server_error
+private_key_jwt jwks_uri: loopback refused in production (SSRF)|$W/security_private_key_jwt_jwks_uri.rs|loopback_jwks_uri_is_refused_without_the_operator_allow_list
+private_key_jwt jwks_uri: one refresh per unknown kid, no source is invalid_client|crates/anvil-core/src/service/client_auth.rs|private_key_jwt_with_jwks_uri
+client jwks_uri: private, loopback, link-local and userinfo destinations refused|$W/client_jwks_adapter.rs|ssrf_destinations_are_refused
+client jwks_uri: redirects never followed|$W/client_jwks_adapter.rs|redirects_are_never_followed
+client jwks_uri: oversize set refused|$W/client_jwks_adapter.rs|oversize_set_is_rejected
+client jwks_uri: fetch timeout|$W/client_jwks_adapter.rs|slow_server_times_out
+client jwks_uri: private key members refused|$W/client_jwks_adapter.rs|private_keys_and_non_jwks_documents_are_rejected
+client jwks_uri: forced refresh throttled|$W/client_jwks_adapter.rs|set_is_cached_and_forced_refresh_is_throttled
+client jwks_uri: failure cooldown|$W/client_jwks_adapter.rs|failure_cooldown_stops_hammering_a_failing_url
+client jwks_uri: stale set only within the grace|$W/client_jwks_adapter.rs|stale_set_is_served_on_failure_within_the_grace_only
+client jwks_uri: https, no fragment or userinfo, exclusive with jwks|crates/anvil-core/src/service/client.rs|jwks_uri_must_be_an_https_url_without_fragment_or_credentials
+client jwks_uri: https, no fragment or userinfo, exclusive with jwks|crates/anvil-core/src/service/client.rs|jwks_and_jwks_uri_are_mutually_exclusive
+client jwks_uri: https, no fragment or userinfo, exclusive with jwks|crates/anvil-core/src/service/client.rs|jwks_uri_only_with_private_key_jwt
+client jwks_uri: admin API rules|$W/admin_api.rs|client_jwks_uri_create_get_switch_and_rules
 jws: HS256 algorithm confusion|crates/anvil-jose/src/jws.rs|hs256_alg_confusion_rejected
 jws: alg none|crates/anvil-jose/src/jws.rs|alg_none_rejected
 jws: alg outside the allow-list|crates/anvil-jose/src/jws.rs|alg_not_in_allow_list_rejected
@@ -638,8 +661,8 @@ dcr: scopes and resources only from the tenant policy|crates/anvil-core/src/oaut
 dcr: metadata and request shape|$W/security_registration.rs|dcr_metadata_and_request_shape_rejected
 dcr: metadata and request shape|crates/anvil-core/src/oauth/registration.rs|dcr_public_client_credentials_rejected
 dcr: metadata and request shape|crates/anvil-core/src/oauth/registration.rs|dcr_client_credentials_without_allow_rejected
-dcr: jwks_uri rejected, private_key_jwt needs inline jwks|crates/anvil-core/src/oauth/registration.rs|dcr_jwks_uri_rejected
-dcr: jwks_uri rejected, private_key_jwt needs inline jwks|crates/anvil-core/src/oauth/registration.rs|dcr_private_key_jwt_requires_inline_jwks
+dcr: jwks_uri https only, exclusive with jwks; private_key_jwt needs keys|crates/anvil-core/src/oauth/registration.rs|dcr_jwks_uri_rules_reject_bad_input
+dcr: jwks_uri https only, exclusive with jwks; private_key_jwt needs keys|crates/anvil-core/src/oauth/registration.rs|dcr_private_key_jwt_requires_keys
 dcr: max clients|$W/security_registration.rs|dcr_max_clients_enforced
 dcr: max clients|crates/anvil-core/src/service/registration.rs|dcr_max_clients_enforced
 dcr: rate limited|$W/security_registration.rs|dcr_rate_limited
@@ -655,9 +678,10 @@ cimd: client_id must match the document URL|crates/anvil-core/src/oauth/cimd.rs|
 cimd: shared-secret methods rejected|$W/security_cimd.rs|cimd_shared_secret_method_rejected
 cimd: shared-secret methods rejected|crates/anvil-core/src/oauth/cimd.rs|cimd_shared_secret_method_rejected
 cimd: shared-secret methods rejected|crates/anvil-core/src/oauth/cimd.rs|cimd_client_secret_rejected
-cimd: jwks_uri rejected, private_key_jwt needs inline jwks|$W/security_cimd.rs|cimd_jwks_uri_document_rejected
-cimd: jwks_uri rejected, private_key_jwt needs inline jwks|crates/anvil-core/src/oauth/cimd.rs|cimd_jwks_uri_rejected
-cimd: jwks_uri rejected, private_key_jwt needs inline jwks|crates/anvil-core/src/oauth/cimd.rs|cimd_private_key_jwt_requires_inline_jwks
+cimd: jwks_uri rules (exclusive with jwks, https, no fragment), never fetched at authorize|$W/security_cimd.rs|cimd_jwks_uri_document_rules_rejected
+cimd: jwks_uri rules (exclusive with jwks, https, no fragment), never fetched at authorize|$W/security_cimd.rs|cimd_jwks_uri_document_is_stored_and_not_fetched_at_authorize
+cimd: jwks_uri rules (exclusive with jwks, https, no fragment), never fetched at authorize|crates/anvil-core/src/oauth/cimd.rs|cimd_jwks_uri_rules_reject_bad_input
+cimd: jwks_uri rules (exclusive with jwks, https, no fragment), never fetched at authorize|crates/anvil-core/src/oauth/cimd.rs|cimd_private_key_jwt_requires_keys
 cimd: http client_id rejected in production (loopback too)|$W/security_cimd.rs|cimd_http_client_id_rejected_in_production
 cimd: http client_id rejected in production (loopback too)|crates/anvil-core/src/oauth/cimd.rs|cimd_http_rejected_in_production_including_loopback
 cimd: admin scope never granted|crates/anvil-core/src/oauth/cimd.rs|cimd_admin_scope_rejected

@@ -786,7 +786,7 @@ fn client_input(c: &ClientSection) -> (ClientInput, ClientOptions) {
             scopes: c.scopes.clone(),
             require_pkce: Some(c.require_pkce),
             jwks: c.jwks.clone(),
-            jwks_uri: None,
+            jwks_uri: c.jwks_uri.clone(),
         },
         ClientOptions {
             token_format: c.token_format,
@@ -878,7 +878,8 @@ fn validate_client_section(
         );
     }
     let (input, options) = client_input(c);
-    if let Err(e) = validate_client(&input, v.redirect) {
+    // Document clients are static: the administrator rule (loopback http allowed).
+    if let Err(e) = validate_client(&input, v.redirect, true) {
         uri_error(
             issues,
             p,
@@ -1587,6 +1588,7 @@ fn client_section(c: &Client) -> ClientSection {
             None
         },
         jwks: c.jwks.clone(),
+        jwks_uri: c.jwks_uri.clone(),
         redirect_uris: c.redirect_uris.clone(),
         grant_types: c.grant_types.clone(),
         scopes: c.scopes.clone(),
@@ -2829,6 +2831,7 @@ impl ConfigService {
                 scopes: has("scopes").then(|| s.scopes.clone()),
                 require_pkce: has("require_pkce").then_some(s.require_pkce),
                 jwks: has("jwks").then(|| s.jwks.clone()),
+                jwks_uri: has("jwks_uri").then(|| s.jwks_uri.clone()),
             };
             let options = ClientOptionsPatch {
                 token_format: has("token_format").then_some(s.token_format),
@@ -3971,6 +3974,7 @@ mod tests {
             auth_method: ClientAuthMethod::ClientSecretBasic,
             secret_hash: Some(SecretHash([7; 32])),
             jwks: None,
+            jwks_uri: None,
             redirect_uris: vec!["https://app.example.test/cb".into()],
             grant_types: vec![GrantType::AuthorizationCode],
             scopes: vec!["openid".into()],

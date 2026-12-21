@@ -131,6 +131,10 @@ pub struct Client {
     pub secret_hash: Option<SecretHash>,
     /// Inline JWKS JSON for `private_key_jwt`, parsed by anvil-jose.
     pub jwks: Option<String>,
+    /// URL of the client's JWK Set for `private_key_jwt` (RFC 7591 §2), fetched through the
+    /// SSRF-guarded outbound client and cached. Mutually exclusive with `jwks`. `None` for every
+    /// client created before 1.5.0.
+    pub jwks_uri: Option<String>,
     pub redirect_uris: Vec<String>,
     pub grant_types: Vec<GrantType>,
     pub scopes: Vec<String>,
@@ -194,6 +198,8 @@ pub struct NewClient {
     pub auth_method: ClientAuthMethod,
     pub secret_hash: Option<SecretHash>,
     pub jwks: Option<String>,
+    /// See [`Client::jwks_uri`].
+    pub jwks_uri: Option<String>,
     pub redirect_uris: Vec<String>,
     pub grant_types: Vec<GrantType>,
     pub scopes: Vec<String>,
@@ -241,6 +247,8 @@ pub struct ClientUpdate {
     pub scopes: Option<Vec<String>>,
     pub require_pkce: Option<bool>,
     pub jwks: Option<Option<String>>,
+    /// `Some(None)` clears the JWK Set URL.
+    pub jwks_uri: Option<Option<String>>,
     pub token_format: Option<TokenFormat>,
     pub consent_mode: Option<ConsentMode>,
     /// `Some(None)` resets to RS256.

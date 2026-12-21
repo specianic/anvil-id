@@ -2486,6 +2486,21 @@ pub enum MetadataFetchError {
     InvalidResponse(&'static str),
 }
 
+/// The JWK Sets of clients registered with a `jwks_uri` (RFC 7591 §2), used to verify
+/// `private_key_jwt` client assertions. Implemented in the web layer on the SSRF-guarded outbound
+/// client (the one fetcher, with its time and size limits) and the JWK Set cache it shares with
+/// upstream providers. Errors are the outbound fetch errors ([`UpstreamError`]); the caller turns
+/// every one into `invalid_client`, never a server error.
+#[async_trait::async_trait]
+pub trait ClientJwksSource: Send + Sync {
+    /// The public-key JWK Set at `jwks_uri` (a set carrying private key members is an error).
+    /// Cached per URL; `force_refresh` (an assertion whose `kid` is not in the cached set)
+    /// refetches at most once per cooldown per URL, and a failed refetch keeps serving the last
+    /// good set for a bounded grace period.
+    async fn client_jwks(&self, jwks_uri: &str, force_refresh: bool)
+    -> Result<Jwks, UpstreamError>;
+}
+
 /// Fetches Client ID Metadata Documents (OIDC-17), implemented in the web layer on the
 /// SSRF-guarded outbound client with time and size limits.
 #[async_trait::async_trait]

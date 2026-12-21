@@ -489,6 +489,7 @@ pub(crate) mod tests {
             auth_method: ClientAuthMethod::ClientSecretBasic,
             secret_hash: None,
             jwks: None,
+            jwks_uri: None,
             redirect_uris: vec![RP.to_owned(), "https://rp.example.test/other".to_owned()],
             grant_types: vec![GrantType::AuthorizationCode, GrantType::RefreshToken],
             scopes: vec!["openid".into(), "profile".into(), "email".into()],

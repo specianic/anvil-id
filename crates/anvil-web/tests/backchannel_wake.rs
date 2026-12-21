@@ -144,6 +144,7 @@ async fn rp_session_for(app: &TestApp, user: UserId, session: SessionId, uri: &s
                 auth_method: ClientAuthMethod::ClientSecretBasic,
                 secret_hash: Some(SecretHash(secret_hash("secret"))),
                 jwks: None,
+                jwks_uri: None,
                 redirect_uris: vec!["https://rp.test/cb".into()],
                 grant_types: vec![GrantType::AuthorizationCode],
                 scopes: vec!["openid".into()],

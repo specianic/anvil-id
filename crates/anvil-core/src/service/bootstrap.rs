@@ -200,6 +200,7 @@ fn admin_api_client(
         auth_method: ClientAuthMethod::ClientSecretBasic,
         secret_hash: Some(secret_hash),
         jwks: None,
+        jwks_uri: None,
         redirect_uris: Vec::new(),
         grant_types: vec![GrantType::ClientCredentials],
         scopes: vec![ADMIN_READ.to_owned(), ADMIN_WRITE.to_owned()],
@@ -278,6 +279,7 @@ pub fn build_console_client(now: OffsetDateTime, public_url: &PublicUrl) -> NewC
         auth_method: ClientAuthMethod::None,
         secret_hash: None,
         jwks: None,
+        jwks_uri: None,
         redirect_uris: vec![console_redirect_uri(public_url)],
         grant_types,
         scopes: vec![
@@ -365,6 +367,10 @@ fn shape_drift(
     if current.jwks.is_some() {
         update.jwks = Some(None);
         fields.push("jwks");
+    }
+    if current.jwks_uri.is_some() {
+        update.jwks_uri = Some(None);
+        fields.push("jwks_uri");
     }
     if current.token_format != desired.token_format {
         update.token_format = Some(desired.token_format);
@@ -874,6 +880,7 @@ mod tests {
             auth_method: new.auth_method,
             secret_hash: new.secret_hash,
             jwks: new.jwks.clone(),
+            jwks_uri: new.jwks_uri.clone(),
             redirect_uris: new.redirect_uris.clone(),
             grant_types: new.grant_types.clone(),
             scopes: new.scopes.clone(),
@@ -1022,6 +1029,7 @@ mod tests {
             auth_method: new_client.auth_method,
             secret_hash: new_client.secret_hash,
             jwks: None,
+            jwks_uri: None,
             redirect_uris: vec![],
             grant_types: new_client.grant_types.clone(),
             scopes: new_client.scopes.clone(),
@@ -1560,6 +1568,7 @@ pub(crate) mod race_fake {
             auth_method: new.auth_method,
             secret_hash: new.secret_hash,
             jwks: new.jwks.clone(),
+            jwks_uri: new.jwks_uri.clone(),
             redirect_uris: new.redirect_uris.clone(),
             grant_types: new.grant_types.clone(),
             scopes: new.scopes.clone(),
@@ -1680,6 +1689,9 @@ pub(crate) mod race_fake {
             }
             if let Some(v) = &update.jwks {
                 c.jwks = v.clone();
+            }
+            if let Some(v) = &update.jwks_uri {
+                c.jwks_uri = v.clone();
             }
             if let Some(v) = update.token_format {
                 c.token_format = v;

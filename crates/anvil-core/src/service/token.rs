@@ -25,7 +25,8 @@ use crate::model::{
 use crate::oauth::resource;
 use crate::policy::org_claims::bound_org_admin_scope;
 use crate::ports::{
-    AttributeSchemaCheck, ClientMetadataFetcher, Clock, ConsumeOutcome, RotateOutcome, Storage,
+    AttributeSchemaCheck, ClientJwksSource, ClientMetadataFetcher, Clock, ConsumeOutcome,
+    RotateOutcome, Storage,
 };
 use crate::service::audit::AuditService;
 use crate::service::claims::{
@@ -454,6 +455,8 @@ pub struct TokenService {
     /// Client ID Metadata Document fetcher, passed to the [`ClientAuthenticator`] this service
     /// builds (used from plan 05-15; `None` = URL client ids are not resolved).
     pub metadata_fetcher: Option<Arc<dyn ClientMetadataFetcher>>,
+    /// JWK Sets of `jwks_uri` clients, passed to the [`ClientAuthenticator`].
+    pub client_jwks: Option<Arc<dyn ClientJwksSource>>,
 }
 
 /// Tokens minted for one user family.
@@ -543,6 +546,7 @@ impl TokenService {
             storage: self.storage.clone(),
             clock: self.clock.clone(),
             metadata_fetcher: self.metadata_fetcher.clone(),
+            client_jwks: self.client_jwks.clone(),
         }
         .authenticate(tenant, issuer, &req.auth)
         .await?;

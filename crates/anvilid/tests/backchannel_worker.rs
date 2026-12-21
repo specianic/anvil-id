@@ -237,6 +237,7 @@ async fn logout_wakes_the_worker_and_the_rp_gets_the_token_without_waiting_for_t
                 auth_method: ClientAuthMethod::ClientSecretBasic,
                 secret_hash: Some(hash),
                 jwks: None,
+                jwks_uri: None,
                 redirect_uris: vec![REDIRECT.into()],
                 grant_types: vec![GrantType::AuthorizationCode],
                 scopes: vec!["openid".into()],

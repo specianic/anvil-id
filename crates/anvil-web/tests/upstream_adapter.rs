@@ -249,13 +249,13 @@ async fn jwks_low_max_age_is_clamped_to_five_minutes() {
         1,
         "max-age=1 is clamped to 5 min, so the entry is still fresh"
     );
-    // The clamp itself (both bounds) is pinned by the unit table in adapters::upstream::jwks.
+    // The clamp itself (both bounds) is pinned by the unit table in adapters::jwks.
     assert_eq!(
-        anvil_web::adapters::upstream::jwks::ttl_from_cache_control(Some("max-age=1")),
+        anvil_web::adapters::jwks::ttl_from_cache_control(Some("max-age=1")),
         Duration::from_secs(300)
     );
     assert_eq!(
-        anvil_web::adapters::upstream::jwks::ttl_from_cache_control(Some("max-age=604800")),
+        anvil_web::adapters::jwks::ttl_from_cache_control(Some("max-age=604800")),
         Duration::from_secs(86_400)
     );
 }

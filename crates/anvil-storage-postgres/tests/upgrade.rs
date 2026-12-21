@@ -2393,3 +2393,99 @@ pub async fn upgraded_v1_1_0_postgres() -> TestStorage {
 mod upgraded_v1_1_0_contract {
     anvil_storage::storage_contract_tests!(crate::upgraded_v1_1_0_postgres);
 }
+
+// ---------------------------------------------------------------------------------------------
+// 1.4.0 → 1.5.0 (migration 0011: nullable client column jwks_uri). Additive only: every 1.4.0
+// row survives unchanged and reads jwks_uri = None. 1.4.0 runs the 1.1.1 schema (version 10;
+// 1.2.0 to 1.4.0 added no migration), so the 1.1.0 fixture loaded at version 10 is a 1.4.0
+// database.
+
+/// Schema version shipped in 1.4.0 (0010_release_1_1_1).
+const V1_4_0_VERSION: i64 = 10;
+
+#[tokio::test]
+async fn upgrade_from_1_4_0_keeps_clients_and_adds_a_null_jwks_uri() {
+    use anvil_core::model::ClientUpdate;
+
+    let url = fresh_database().await;
+    let _drop = DropDatabase(url.clone());
+    let mut conn = connect(&url).await;
+    sqlx::migrate!()
+        .run_to(V1_4_0_VERSION, &mut conn)
+        .await
+        .expect("1.4.0 migrations apply");
+    sqlx::raw_sql(include_str!("fixtures/release_1_1_0.sql"))
+        .execute(&mut conn)
+        .await
+        .expect("fixtures load on the 1.4.0 schema");
+    let columns = table_columns(&mut conn).await;
+    assert!(
+        !columns["client"].iter().any(|c| c == "jwks_uri"),
+        "the 1.4.0 schema has no jwks_uri column"
+    );
+    let before = snapshot(&mut conn, &columns).await;
+    let counts_before = table_counts(&mut conn, &columns).await;
+    conn.close().await.expect("close");
+
+    let s = PostgresStorage::connect(&url, MAX_CONNECTIONS)
+        .await
+        .expect("connect");
+    s.migrate_with(MigrateOptions::default())
+        .await
+        .expect("1.4.0 → latest upgrade applies without the destructive flag");
+
+    let mut conn = connect(&url).await;
+    assert_eq!(table_counts(&mut conn, &columns).await, counts_before);
+    assert_eq!(
+        snapshot(&mut conn, &columns).await,
+        before,
+        "0011 must not lose or change any row"
+    );
+    let version: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
+        .fetch_one(&mut conn)
+        .await
+        .expect("version");
+    assert_eq!(version, latest_version());
+    let set: i64 = sqlx::query_scalar("SELECT count(*) FROM client WHERE jwks_uri IS NOT NULL")
+        .fetch_one(&mut conn)
+        .await
+        .expect("count");
+    assert_eq!(set, 0, "jwks_uri is NULL on every 1.4.0 row");
+    conn.close().await.expect("close");
+
+    let default = TenantId(V110_DEFAULT);
+    for (client_id, source) in V110_CLIENTS {
+        let client = s
+            .clients()
+            .get(default, client_id)
+            .await
+            .expect("get client")
+            .unwrap_or_else(|| panic!("{client_id} survives"));
+        assert_eq!(client.registration_source, source, "{client_id}");
+        assert_eq!(client.jwks_uri, None, "{client_id}");
+    }
+
+    // An upgraded row accepts the new column and keeps the others.
+    let updated = s
+        .clients()
+        .update(
+            default,
+            "v110-web",
+            &ClientUpdate {
+                jwks_uri: Some(Some("https://rp110.example.test/jwks".into())),
+                ..ClientUpdate::default()
+            },
+            now(),
+        )
+        .await
+        .expect("update")
+        .expect("v110-web");
+    assert_eq!(
+        updated.jwks_uri.as_deref(),
+        Some("https://rp110.example.test/jwks")
+    );
+    assert_eq!(
+        updated.client_uri.as_deref(),
+        Some("https://rp110.example.test/")
+    );
+}

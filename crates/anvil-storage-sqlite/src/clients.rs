@@ -55,6 +55,7 @@ pub(crate) struct ClientRow {
     client_uri: Option<String>,
     initiate_login_uri: Option<String>,
     id_token_scope_claims: bool,
+    jwks_uri: Option<String>,
 }
 
 impl TryFrom<ClientRow> for Client {
@@ -75,6 +76,7 @@ impl TryFrom<ClientRow> for Client {
             auth_method: parse_enum(&r.auth_method, ClientAuthMethod::parse, "auth_method")?,
             secret_hash: opt_blob_to_hash(r.secret_hash.as_deref(), "client.secret_hash")?,
             jwks: r.jwks,
+            jwks_uri: r.jwks_uri,
             redirect_uris: from_json(&r.redirect_uris, "client.redirect_uris")?,
             grant_types: from_json(&r.grant_types, "client.grant_types")?,
             scopes: from_json(&r.scopes, "client.scopes")?,
@@ -162,9 +164,10 @@ pub(crate) async fn insert_client(
               backchannel_logout_session_required, allowed_resources, mfa_policy,
               registration_source, metadata_expires_at, registration_access_token_hash,
               organization, require_pushed_authorization_requests, client_kind, headless_native,
-              client_uri, initiate_login_uri, id_token_scope_claims)
+              client_uri, initiate_login_uri, id_token_scope_claims, jwks_uri)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33)",
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33,
+                 ?34)",
         client.id.0,
         tenant.0,
         client.client_id,
@@ -198,6 +201,7 @@ pub(crate) async fn insert_client(
         client.client_uri,
         client.initiate_login_uri,
         client.id_token_scope_claims,
+        client.jwks_uri,
     )
     .execute(conn)
     .await
@@ -212,6 +216,7 @@ pub(crate) async fn insert_client(
         auth_method: client.auth_method,
         secret_hash: client.secret_hash,
         jwks: client.jwks.clone(),
+        jwks_uri: client.jwks_uri.clone(),
         redirect_uris: client.redirect_uris.clone(),
         grant_types: client.grant_types.clone(),
         scopes: client.scopes.clone(),
@@ -275,7 +280,8 @@ impl ClientRepo for SqliteClients {
                       client_kind AS "client_kind!",
                       headless_native AS "headless_native!: bool",
                       client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?",
-                      id_token_scope_claims AS "id_token_scope_claims!: bool"
+                      id_token_scope_claims AS "id_token_scope_claims!: bool",
+                      jwks_uri AS "jwks_uri?"
                  FROM client WHERE tenant_id = ?1 AND client_id = ?2"#,
             tenant.0,
             client_id,
@@ -321,7 +327,8 @@ impl ClientRepo for SqliteClients {
                       client_kind AS "client_kind!",
                       headless_native AS "headless_native!: bool",
                       client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?",
-                      id_token_scope_claims AS "id_token_scope_claims!: bool"
+                      id_token_scope_claims AS "id_token_scope_claims!: bool",
+                      jwks_uri AS "jwks_uri?"
                  FROM client
                 WHERE tenant_id = ?1 AND (?2 IS NULL OR id > ?2)
                 ORDER BY id
@@ -364,6 +371,8 @@ impl ClientRepo for SqliteClients {
             .transpose()?;
         let set_jwks = update.jwks.is_some();
         let jwks = update.jwks.clone().flatten();
+        let set_jwks_uri = update.jwks_uri.is_some();
+        let jwks_uri = update.jwks_uri.clone().flatten();
         let token_format = update.token_format.map(|f| f.as_str());
         let consent_mode = update.consent_mode.map(|m| m.as_str());
         let set_alg = update.id_token_signed_response_alg.is_some();
@@ -429,7 +438,8 @@ impl ClientRepo for SqliteClients {
                       headless_native = COALESCE(?30, headless_native),
                       client_uri = CASE WHEN ?31 THEN ?32 ELSE client_uri END,
                       initiate_login_uri = CASE WHEN ?33 THEN ?34 ELSE initiate_login_uri END,
-                      id_token_scope_claims = COALESCE(?35, id_token_scope_claims)
+                      id_token_scope_claims = COALESCE(?35, id_token_scope_claims),
+                      jwks_uri = CASE WHEN ?36 THEN ?37 ELSE jwks_uri END
                 WHERE tenant_id = ?1 AND client_id = ?2
             RETURNING id AS "id!: uuid::Uuid", tenant_id AS "tenant_id!: uuid::Uuid",
                       client_id AS "client_id!", name AS "name!", client_type AS "client_type!",
@@ -456,7 +466,8 @@ impl ClientRepo for SqliteClients {
                       client_kind AS "client_kind!",
                       headless_native AS "headless_native!: bool",
                       client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?",
-                      id_token_scope_claims AS "id_token_scope_claims!: bool""#,
+                      id_token_scope_claims AS "id_token_scope_claims!: bool",
+                      jwks_uri AS "jwks_uri?""#,
             tenant.0,
             client_id,
             update.name,
@@ -492,6 +503,8 @@ impl ClientRepo for SqliteClients {
             set_initiate_login_uri,
             initiate_login_uri,
             update.id_token_scope_claims,
+            set_jwks_uri,
+            jwks_uri,
         )
         .fetch_optional(&self.writer)
         .await
@@ -609,10 +622,10 @@ impl ClientRepo for SqliteClients {
                     allowed_resources, mfa_policy, registration_source, metadata_expires_at,
                     registration_access_token_hash, organization,
                     require_pushed_authorization_requests, client_kind, headless_native,
-                    client_uri, initiate_login_uri, id_token_scope_claims)
+                    client_uri, initiate_login_uri, id_token_scope_claims, jwks_uri)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15,
                        ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, 'cimd', ?24, ?25, ?26, ?27, ?28,
-                       ?29, ?30, ?31, 0)
+                       ?29, ?30, ?31, 0, ?32)
                ON CONFLICT (tenant_id, client_id) DO UPDATE
                   SET name = excluded.name,
                       client_type = excluded.client_type,
@@ -620,6 +633,7 @@ impl ClientRepo for SqliteClients {
                       auth_method = excluded.auth_method,
                       secret_hash = excluded.secret_hash,
                       jwks = excluded.jwks,
+                      jwks_uri = excluded.jwks_uri,
                       redirect_uris = excluded.redirect_uris,
                       grant_types = excluded.grant_types,
                       scopes = excluded.scopes,
@@ -671,7 +685,8 @@ impl ClientRepo for SqliteClients {
                       client_kind AS "client_kind!",
                       headless_native AS "headless_native!: bool",
                       client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?",
-                      id_token_scope_claims AS "id_token_scope_claims!: bool""#,
+                      id_token_scope_claims AS "id_token_scope_claims!: bool",
+                      jwks_uri AS "jwks_uri?""#,
             client.id.0,
             tenant.0,
             client.client_id,
@@ -703,6 +718,7 @@ impl ClientRepo for SqliteClients {
             client.headless_native,
             client.client_uri,
             client.initiate_login_uri,
+            client.jwks_uri,
         )
         .fetch_optional(&self.writer)
         .await
@@ -749,7 +765,8 @@ impl ClientRepo for SqliteClients {
                       client_kind AS "client_kind!",
                       headless_native AS "headless_native!: bool",
                       client_uri AS "client_uri?", initiate_login_uri AS "initiate_login_uri?",
-                      id_token_scope_claims AS "id_token_scope_claims!: bool"
+                      id_token_scope_claims AS "id_token_scope_claims!: bool",
+                      jwks_uri AS "jwks_uri?"
                  FROM client
                 WHERE tenant_id = ?1 AND client_id = ?2 AND registration_source = 'dynamic'
                   AND registration_access_token_hash = ?3"#,

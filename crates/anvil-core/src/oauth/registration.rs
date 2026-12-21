@@ -25,8 +25,9 @@
 //!   `authorization_code` is registered;
 //! - `token_endpoint_auth_method` ∈ {`none`, `client_secret_basic`, `client_secret_post`,
 //!   `private_key_jwt`}, default `client_secret_basic` (RFC 7591 §2); `none` makes a public client;
-//! - `jwks_uri` is rejected: no remote key fetching for dynamic clients in 0.4, so
-//!   `private_key_jwt` needs an inline `jwks`;
+//! - `private_key_jwt` needs an inline `jwks` or a `jwks_uri`, never both (RFC 7591 §2);
+//!   `jwks_uri` passes [`crate::service::client::validate_jwks_uri`] with https only, and is
+//!   fetched later only through the SSRF-guarded outbound client;
 //! - `scope` ⊆ [`DcrSettings::allowed_scopes`], never an `admin:` scope or `org:admin`; default:
 //!   the allowed scopes;
 //! - `allowed_resources` (RFC 8707) ⊆ [`DcrSettings::allowed_resources`]; default: all of them;
@@ -95,8 +96,7 @@ pub enum DcrMode {
 /// A registration request that passed every rule, with defaults substituted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedRegistration {
-    /// What `ClientService::create` stores. `jwks_uri` is always `None`, `require_pkce` is
-    /// always `Some(true)`.
+    /// What `ClientService::create` stores. `require_pkce` is always `Some(true)`.
     pub client: ClientInput,
     /// Client options. `consent_mode` is always [`ConsentMode::Required`]; `client_uri` and
     /// `initiate_login_uri` are the validated request values.
@@ -145,6 +145,9 @@ impl ValidatedRegistration {
         }
         if let Some(jwks) = c.jwks.as_deref().and_then(|j| serde_json::from_str(j).ok()) {
             m.insert("jwks".into(), jwks);
+        }
+        if let Some(uri) = &c.jwks_uri {
+            m.insert("jwks_uri".into(), uri.clone().into());
         }
         if !o.post_logout_redirect_uris.is_empty() {
             m.insert(
@@ -312,13 +315,6 @@ pub fn validate(
     if member(obj, "software_statement").is_some() {
         return Err(CoreError::InvalidSoftwareStatement);
     }
-    // 0.4: no remote key fetching for dynamic clients.
-    if member(obj, "jwks_uri").is_some() {
-        return Err(meta(
-            "jwks_uri is not supported in this release; register the keys inline with jwks",
-        ));
-    }
-
     let application_type = match opt_str(obj, "application_type")? {
         None | Some("web") => ApplicationType::Web,
         Some("native") => ApplicationType::Native,
@@ -473,6 +469,7 @@ pub fn validate(
         Some(v @ Value::Object(_)) => Some(v.to_string()),
         Some(_) => return Err(meta("jwks must be a JWK Set object")),
     };
+    let jwks_uri = opt_str(obj, "jwks_uri")?.map(str::to_owned);
 
     // Back-channel logout: https only.
     let backchannel_logout_uri = opt_str(obj, "backchannel_logout_uri")?.map(str::to_owned);
@@ -530,7 +527,7 @@ pub fn validate(
         scopes,
         require_pkce: Some(true),
         jwks,
-        jwks_uri: None,
+        jwks_uri,
     };
     let options = ClientOptions {
         token_format: TokenFormat::Jwt,
@@ -553,7 +550,8 @@ pub fn validate(
     };
 
     // The client rules every client obeys (one implementation: `service::client`).
-    validate_client(&client, validate_redirect_uri).map_err(map_client_error)?;
+    // https only: a self-service registrant never gets a loopback http key URL.
+    validate_client(&client, validate_redirect_uri, false).map_err(map_client_error)?;
     validate_client_phase4(&client, &options, validate_redirect_uri).map_err(map_client_error)?;
     validate_client_policy(
         &ClientPolicyView::of(&client, &options),
@@ -1057,14 +1055,26 @@ mod tests {
     // ---- rejections: keys ----
 
     #[test]
-    fn dcr_jwks_uri_rejected() {
-        // alone
-        assert_meta(open(json!({
+    fn dcr_private_key_jwt_with_jwks_uri_is_accepted() {
+        let v = open(json!({
             "redirect_uris": ["https://app.example/cb"],
             "token_endpoint_auth_method": "private_key_jwt",
             "jwks_uri": "https://app.example/jwks",
-        })));
-        // with jwks
+        }))
+        .unwrap();
+        assert_eq!(
+            v.client.jwks_uri.as_deref(),
+            Some("https://app.example/jwks")
+        );
+        assert_eq!(v.client.jwks, None);
+        assert_eq!(v.client.client_type, ClientType::Confidential);
+        assert_eq!(v.metadata()["jwks_uri"], "https://app.example/jwks");
+        assert!(!v.metadata().contains_key("jwks"));
+    }
+
+    #[test]
+    fn dcr_jwks_uri_rules_reject_bad_input() {
+        // with jwks (RFC 7591 §2: mutually exclusive)
         assert_meta(open(json!({
             "redirect_uris": ["https://app.example/cb"],
             "token_endpoint_auth_method": "private_key_jwt",
@@ -1075,10 +1085,28 @@ mod tests {
         assert_meta(open(
             json!({"redirect_uris": ["https://app.example/cb"], "jwks_uri": "https://app.example/jwks"}),
         ));
+        // not an https URL without fragment or credentials; http (even loopback) never for DCR
+        for bad in [
+            json!("http://app.example/jwks"),
+            json!("http://127.0.0.1:8080/jwks"),
+            json!("http://localhost/jwks"),
+            json!("https://app.example/jwks#k"),
+            json!("https://u:p@app.example/jwks"),
+            json!("/jwks"),
+            json!(""),
+            json!(42),
+            json!(["https://app.example/jwks"]),
+        ] {
+            assert_meta(open(json!({
+                "redirect_uris": ["https://app.example/cb"],
+                "token_endpoint_auth_method": "private_key_jwt",
+                "jwks_uri": bad,
+            })));
+        }
     }
 
     #[test]
-    fn dcr_private_key_jwt_requires_inline_jwks() {
+    fn dcr_private_key_jwt_requires_keys() {
         assert_meta(open(
             json!({"redirect_uris": ["https://app.example/cb"], "token_endpoint_auth_method": "private_key_jwt"}),
         ));

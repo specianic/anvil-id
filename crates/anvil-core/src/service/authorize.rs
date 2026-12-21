@@ -859,6 +859,8 @@ impl AuthorizeService {
             storage: self.storage.clone(),
             clock: self.clock.clone(),
             metadata_fetcher: self.metadata_fetcher.clone(),
+            // Only `consume` is used here, which authenticates no client.
+            client_jwks: None,
         }
     }
 

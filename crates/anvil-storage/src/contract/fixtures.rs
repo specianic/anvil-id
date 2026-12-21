@@ -267,6 +267,8 @@ pub fn new_client() -> NewClient {
         // rc.4 defaults; client_home_urls_round_trip covers set, cleared and absent values.
         client_uri: None,
         initiate_login_uri: None,
+        // 1.5.0 default; client_jwks_uri_round_trips covers set, cleared and CIMD values.
+        jwks_uri: None,
     }
 }
 
@@ -282,6 +284,7 @@ pub fn expected_client(tenant: TenantId, c: &NewClient) -> Client {
         auth_method: c.auth_method,
         secret_hash: c.secret_hash,
         jwks: c.jwks.clone(),
+        jwks_uri: c.jwks_uri.clone(),
         redirect_uris: c.redirect_uris.clone(),
         grant_types: c.grant_types.clone(),
         scopes: c.scopes.clone(),

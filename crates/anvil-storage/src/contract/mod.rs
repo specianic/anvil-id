@@ -417,6 +417,8 @@ macro_rules! storage_contract_tests {
             peek_self_service_token_never_consumes,
             // ---- 1.1.1 (plan 09.1-01): ID token scope claims option ----
             client_id_token_scope_claims_defaults_false_and_updates,
+            // ---- 1.5.0: client JWK Set URL ----
+            client_jwks_uri_round_trips,
             // ---- account email page: pending email change, withdrawal ----
             pending_email_change_and_withdrawal,
         );

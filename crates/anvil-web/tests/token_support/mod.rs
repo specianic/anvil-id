@@ -139,7 +139,7 @@ pub async fn register_with(
     input: ClientInput,
     customise: impl FnOnce(&mut NewClient),
 ) -> Rp {
-    validate_client(&input, validate_redirect_uri).expect("valid client registration");
+    validate_client(&input, validate_redirect_uri, true).expect("valid client registration");
     let (secret, hash) = if uses_secret(input.auth_method) {
         let (s, h) = new_client_secret();
         (Some(s.expose_secret().to_owned()), Some(h))
@@ -158,6 +158,7 @@ pub async fn register_with(
         auth_method: input.auth_method,
         secret_hash: hash,
         jwks: input.jwks,
+        jwks_uri: input.jwks_uri,
         redirect_uris: input.redirect_uris,
         grant_types: grants,
         scopes: input.scopes,

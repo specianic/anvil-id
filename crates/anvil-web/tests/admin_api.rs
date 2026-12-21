@@ -338,8 +338,8 @@ async fn client_create_get_rotate_update_delete() {
     .await;
     assert_field_error(&resp, "redirect_uris");
 
-    // jwks_uri is not supported on update either (no remote key fetching): any value is refused,
-    // the https and SSRF-shaped ones alike, and nothing is saved.
+    // jwks_uri is for private_key_jwt clients only: on this client_secret_basic client any
+    // value is refused (the https and the malformed ones alike) and nothing is saved.
     for uri in [
         "https://rp.example/jwks",
         "http://rp.example/jwks",
@@ -353,12 +353,7 @@ async fn client_create_get_rotate_update_delete() {
             Some(json!({"name": "Not saved", "jwks_uri": uri})),
         )
         .await;
-        assert!(
-            resp.status.is_client_error(),
-            "jwks_uri {uri} on update must be refused: {} {}",
-            resp.status,
-            resp.text()
-        );
+        assert_field_error(&resp, "jwks_uri");
     }
     let resp = call(
         &app,
@@ -428,7 +423,7 @@ async fn client_registration_rules_are_enforced() {
     assert_eq!(resp.status, 201, "{}", resp.text());
     assert_eq!(body_json(&resp)["require_pkce"], false);
 
-    // jwks_uri is not supported.
+    // jwks_uri only with private_key_jwt.
     let mut c = confidential_client();
     c["jwks_uri"] = json!("https://rp.example/jwks");
     let resp = call(&app, Method::POST, &base, Some(&t), Some(c)).await;
@@ -489,6 +484,124 @@ async fn client_registration_rules_are_enforced() {
     )
     .await;
     assert_problem(&resp, 404);
+}
+
+fn key_jwt_client() -> Value {
+    json!({
+        "name": "Service",
+        "client_type": "confidential",
+        "auth_method": "private_key_jwt",
+        "redirect_uris": ["https://rp.example/cb"],
+        "grant_types": ["authorization_code"],
+        "scopes": ["openid"],
+    })
+}
+
+fn public_jwks() -> Value {
+    let g = anvil_jose::generate_rs256().expect("key");
+    json!({ "keys": [g.public_jwk] })
+}
+
+#[tokio::test]
+async fn client_jwks_uri_create_get_switch_and_rules() {
+    let (app, t) = app_and_token().await;
+    let base = format!("{API}/tenants/default/clients");
+
+    // Create with a key set URL; GET returns it and no inline set.
+    let mut c = key_jwt_client();
+    c["jwks_uri"] = json!("https://rp.example/.well-known/jwks.json");
+    let resp = call(&app, Method::POST, &base, Some(&t), Some(c)).await;
+    assert_eq!(resp.status, 201, "{}", resp.text());
+    let created = body_json(&resp);
+    assert_eq!(
+        created["jwks_uri"],
+        "https://rp.example/.well-known/jwks.json"
+    );
+    assert!(created["jwks"].is_null());
+    assert!(created.get("client_secret").is_none());
+    let id = created["client_id"].as_str().unwrap().to_owned();
+    let url = format!("{base}/{id}");
+    let get = body_json(&call(&app, Method::GET, &url, Some(&t), None).await);
+    assert_eq!(get["jwks_uri"], "https://rp.example/.well-known/jwks.json");
+
+    // Setting an inline set while the URL stays is refused (RFC 7591 §2: mutually exclusive).
+    let resp = call(
+        &app,
+        Method::PATCH,
+        &url,
+        Some(&t),
+        Some(json!({"jwks": public_jwks()})),
+    )
+    .await;
+    assert_field_error(&resp, "jwks_uri");
+
+    // Switch to an inline set (clearing the URL in the same patch) and back.
+    let resp = call(
+        &app,
+        Method::PATCH,
+        &url,
+        Some(&t),
+        Some(json!({"jwks": public_jwks(), "jwks_uri": null})),
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let inline = body_json(&resp);
+    assert!(inline["jwks_uri"].is_null());
+    assert!(inline["jwks"]["keys"].is_array());
+    let resp = call(
+        &app,
+        Method::PATCH,
+        &url,
+        Some(&t),
+        Some(json!({"jwks": null, "jwks_uri": "https://keys.rp.example/v2"})),
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let back = body_json(&resp);
+    assert_eq!(back["jwks_uri"], "https://keys.rp.example/v2");
+    assert!(back["jwks"].is_null());
+
+    // Clearing the URL without an inline set leaves private_key_jwt without keys: refused.
+    let resp = call(
+        &app,
+        Method::PATCH,
+        &url,
+        Some(&t),
+        Some(json!({"jwks_uri": null})),
+    )
+    .await;
+    assert_field_error(&resp, "jwks");
+
+    // Bad URLs are refused on create and on update; nothing is saved.
+    for bad in [
+        "http://rp.example/jwks",
+        "https://rp.example/jwks#keys",
+        "https://user:pw@rp.example/jwks",
+        "ftp://rp.example/jwks",
+        "/jwks.json",
+        "",
+    ] {
+        let mut c = key_jwt_client();
+        c["jwks_uri"] = json!(bad);
+        let resp = call(&app, Method::POST, &base, Some(&t), Some(c)).await;
+        assert_field_error(&resp, "jwks_uri");
+        let resp = call(
+            &app,
+            Method::PATCH,
+            &url,
+            Some(&t),
+            Some(json!({"jwks_uri": bad})),
+        )
+        .await;
+        assert_field_error(&resp, "jwks_uri");
+    }
+    let mut both = key_jwt_client();
+    both["jwks_uri"] = json!("https://rp.example/jwks");
+    both["jwks"] = public_jwks();
+    let resp = call(&app, Method::POST, &base, Some(&t), Some(both)).await;
+    assert_field_error(&resp, "jwks_uri");
+    let get = body_json(&call(&app, Method::GET, &url, Some(&t), None).await);
+    assert_eq!(get["jwks_uri"], "https://keys.rp.example/v2");
 }
 
 // ---------------------------------------------------------------------------------------------

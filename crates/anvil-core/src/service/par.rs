@@ -30,7 +30,7 @@ use crate::error::CoreError;
 use crate::model::{AuthorizationParams, NewPushedRequest, Tenant};
 use crate::oauth::authorize_request::{RawParams, validate};
 use crate::oauth::par::{LIFETIME, new_request_uri, parse_request_uri, push_error};
-use crate::ports::{ClientMetadataFetcher, Clock, Storage};
+use crate::ports::{ClientJwksSource, ClientMetadataFetcher, Clock, Storage};
 use crate::service::client_auth::{ClientAuthInput, ClientAuthenticator};
 
 /// The PAR endpoint's success response (RFC 9126 §2.2).
@@ -58,6 +58,8 @@ pub struct ParService {
     pub clock: Arc<dyn Clock>,
     /// Client ID Metadata Document fetcher (`None` = URL client ids are not resolved).
     pub metadata_fetcher: Option<Arc<dyn ClientMetadataFetcher>>,
+    /// JWK Sets of `jwks_uri` clients, passed to the [`ClientAuthenticator`] of [`Self::push`].
+    pub client_jwks: Option<Arc<dyn ClientJwksSource>>,
 }
 
 impl ParService {
@@ -66,6 +68,7 @@ impl ParService {
             storage: self.storage.clone(),
             clock: self.clock.clone(),
             metadata_fetcher: self.metadata_fetcher.clone(),
+            client_jwks: self.client_jwks.clone(),
         }
     }
 

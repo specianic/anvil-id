@@ -1,8 +1,8 @@
 //! ClientRepo contract.
 
 use anvil_core::model::{
-    ClientKind, ClientUpdate, ConsentMode, GrantType, NewClient, PageRequest, RevokeReason,
-    TokenFormat,
+    ClientAuthMethod, ClientKind, ClientType, ClientUpdate, ConsentMode, GrantType, NewClient,
+    PageRequest, RevokeReason, TokenFormat,
 };
 use anvil_core::ports::{RotateOutcome, StorageError};
 use time::Duration;
@@ -1150,5 +1150,137 @@ pub async fn client_home_urls_round_trip(s: &TestStorage) {
     assert_eq!(
         clients.get(tenant, &cimd.client_id).await.expect("get"),
         Some(replaced)
+    );
+}
+
+/// The 1.5.0 client `jwks_uri`: absent on create reads `None`; a set value round-trips through
+/// create, get, list and update; `Some(None)` clears it; an update that does not mention it
+/// leaves it; switching between `jwks` and `jwks_uri` in one update stores exactly the new one; a
+/// CIMD upsert stores (and on refresh replaces) the document's value.
+pub async fn client_jwks_uri_round_trips(s: &TestStorage) {
+    const URI: &str = "https://app.example.test/.well-known/jwks.json";
+    let tenant = seed_tenant(s).await;
+    let clients = s.storage.clients();
+
+    let plain = new_client();
+    let created = clients.create(tenant, &plain).await.expect("create");
+    assert_eq!(created.jwks_uri, None);
+
+    let mut with_uri = new_client();
+    with_uri.auth_method = ClientAuthMethod::PrivateKeyJwt;
+    with_uri.secret_hash = None;
+    with_uri.jwks = None;
+    with_uri.jwks_uri = Some(URI.to_owned());
+    let created = clients.create(tenant, &with_uri).await.expect("create");
+    assert_eq!(created, expected_client(tenant, &with_uri));
+    assert_eq!(
+        clients.get(tenant, &with_uri.client_id).await.expect("get"),
+        Some(created.clone())
+    );
+    let listed = clients
+        .list(
+            tenant,
+            PageRequest {
+                after: None,
+                limit: 10,
+            },
+        )
+        .await
+        .expect("list");
+    assert!(listed.items.contains(&created), "list returns jwks_uri");
+
+    let mut now = created.updated_at;
+    let id = with_uri.client_id.clone();
+    let mut update = |u: ClientUpdate| {
+        now += Duration::seconds(1);
+        let at = now;
+        let id = id.clone();
+        async move {
+            let updated = clients
+                .update(tenant, &id, &u, at)
+                .await
+                .expect("update")
+                .expect("client exists");
+            assert_eq!(
+                clients.get(tenant, &id).await.expect("get"),
+                Some(updated.clone()),
+                "get after update"
+            );
+            updated
+        }
+    };
+    let renamed = update(ClientUpdate {
+        name: Some("renamed".into()),
+        ..ClientUpdate::default()
+    })
+    .await;
+    assert_eq!(renamed.jwks_uri.as_deref(), Some(URI), "None leaves it");
+
+    let moved = update(ClientUpdate {
+        jwks_uri: Some(Some("https://keys.example.test/v2".into())),
+        ..ClientUpdate::default()
+    })
+    .await;
+    assert_eq!(
+        moved.jwks_uri.as_deref(),
+        Some("https://keys.example.test/v2")
+    );
+
+    // To an inline set and back, each in one update.
+    let inline = r#"{"keys":[]}"#.to_owned();
+    let to_inline = update(ClientUpdate {
+        jwks: Some(Some(inline.clone())),
+        jwks_uri: Some(None),
+        ..ClientUpdate::default()
+    })
+    .await;
+    assert_eq!(to_inline.jwks.as_deref(), Some(inline.as_str()));
+    assert_eq!(to_inline.jwks_uri, None);
+    let to_uri = update(ClientUpdate {
+        jwks: Some(None),
+        jwks_uri: Some(Some(URI.into())),
+        ..ClientUpdate::default()
+    })
+    .await;
+    assert_eq!(to_uri.jwks, None);
+    assert_eq!(to_uri.jwks_uri.as_deref(), Some(URI));
+
+    let cleared = update(ClientUpdate {
+        jwks_uri: Some(None),
+        ..ClientUpdate::default()
+    })
+    .await;
+    assert_eq!(cleared.jwks_uri, None);
+
+    // Metadata-document clients store the document's value and replace it on refresh.
+    let t1 = now_ms();
+    let mut doc = new_cimd_client();
+    doc.client_type = ClientType::Confidential;
+    doc.auth_method = ClientAuthMethod::PrivateKeyJwt;
+    doc.jwks = None;
+    doc.jwks_uri = Some(URI.to_owned());
+    let inserted = clients
+        .upsert_cimd(tenant, &doc, t1 + Duration::hours(1), t1)
+        .await
+        .expect("upsert_cimd");
+    assert_eq!(inserted.jwks_uri.as_deref(), Some(URI));
+    doc.jwks_uri = Some("https://keys.example.test/rotated".to_owned());
+    let t2 = t1 + Duration::minutes(5);
+    let refreshed = clients
+        .upsert_cimd(tenant, &doc, t2 + Duration::hours(1), t2)
+        .await
+        .expect("upsert_cimd");
+    assert_eq!(
+        refreshed.jwks_uri.as_deref(),
+        Some("https://keys.example.test/rotated")
+    );
+    assert_eq!(
+        clients
+            .get(tenant, &doc.client_id)
+            .await
+            .expect("get")
+            .expect("client exists")
+            .jwks_uri,
+        refreshed.jwks_uri
     );
 }

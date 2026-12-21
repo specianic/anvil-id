@@ -8,6 +8,8 @@ pub mod argon2;
 pub mod backchannel;
 pub mod captcha;
 pub mod hibp;
+// Remote JWK Sets (upstream providers and `jwks_uri` clients): one cache implementation.
+pub mod jwks;
 pub mod outbound;
 pub mod passkey;
 // The production PasswordHasher (scheme dispatcher, 07-09) and the legacy verifiers (07-01, ADM-08).

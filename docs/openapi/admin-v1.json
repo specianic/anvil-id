@@ -14047,6 +14047,13 @@
             ],
             "description": "Inline public JWK Set (`private_key_jwt` only)."
           },
+          "jwks_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL of the client's public JWK Set (`private_key_jwt` only; never together with `jwks`).\nAnvilID fetches it through its SSRF-guarded outbound client and caches it."
+          },
           "managed_by": {
             "oneOf": [
               {
@@ -14571,14 +14578,14 @@
               "object",
               "null"
             ],
-            "description": "Inline public JWK Set, required for `private_key_jwt`."
+            "description": "Inline public JWK Set. `private_key_jwt` needs this or `jwks_uri`."
           },
           "jwks_uri": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Not supported in this release (rejected with 422)."
+            "description": "URL of the client's public JWK Set, for `private_key_jwt` (RFC 7591 §2): an absolute\n`https` URL without userinfo or fragment (plain `http` only to `localhost` or a loopback\naddress, and fetched only in development mode). Never together with `jwks` (422). The set\nis fetched through the SSRF-guarded outbound client (private and link-local addresses\nrefused), cached per `Cache-Control: max-age` within 5 minutes to 24 hours, and refetched\nat most once a minute for an assertion with an unknown `kid`."
           },
           "mfa_policy": {
             "oneOf": [
@@ -18169,7 +18176,15 @@
             "type": [
               "object",
               "null"
-            ]
+            ],
+            "description": "`null` removes the inline JWK Set. Switching to `jwks_uri` sends `jwks: null` with it."
+          },
+          "jwks_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` removes the JWK Set URL; the rules of `CreateClient.jwks_uri`. Switching to an\ninline `jwks` sends `jwks_uri: null` with it (both set is refused with 422)."
           },
           "mfa_policy": {
             "oneOf": [

@@ -1262,6 +1262,7 @@ async fn cimd_request(f: &Fixture, name: &str, resources: &[&str]) -> AuthReques
                 auth_method: ClientAuthMethod::None,
                 secret_hash: None,
                 jwks: None,
+                jwks_uri: None,
                 redirect_uris: vec![RP.into()],
                 grant_types: vec![GrantType::AuthorizationCode],
                 scopes: vec!["openid".into()],

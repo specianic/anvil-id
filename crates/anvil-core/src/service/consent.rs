@@ -1058,6 +1058,7 @@ mod tests {
             auth_method: ClientAuthMethod::None,
             secret_hash: None,
             jwks: None,
+            jwks_uri: None,
             redirect_uris: vec!["https://rp.example/cb".into()],
             grant_types: vec![GrantType::AuthorizationCode],
             scopes: strings(&["openid", "profile", "email"]),

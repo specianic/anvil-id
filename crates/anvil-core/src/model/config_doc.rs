@@ -116,6 +116,10 @@ pub struct ClientSection {
     pub secret: Option<SecretInput>,
     #[serde(default)]
     pub jwks: Option<String>,
+    /// URL of the client's JWK Set for `private_key_jwt` (since 1.5.0; mutually exclusive with
+    /// `jwks`); omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jwks_uri: Option<String>,
     #[serde(default)]
     pub redirect_uris: Vec<String>,
     #[serde(default)]

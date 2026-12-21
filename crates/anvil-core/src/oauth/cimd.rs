@@ -18,8 +18,10 @@
 //! - `client_id` equals the document URL by plain string comparison (never normalised);
 //! - no `client_secret` / `client_secret_expires_at`, no shared-secret auth method;
 //! - a missing `token_endpoint_auth_method` means `none` (never the RFC 7591 default);
-//! - `jwks_uri` is rejected in 0.4 (alone or with `jwks`): `private_key_jwt` needs an inline
-//!   `jwks`, and such a client is confidential; every other client is public;
+//! - `private_key_jwt` needs an inline `jwks` or a `jwks_uri`, never both (RFC 7591 §2), and
+//!   such a client is confidential; every other client is public. `jwks_uri` passes the shared
+//!   [`crate::service::client::validate_jwks_uri`] (https; loopback http only with
+//!   `allow_http_loopback`) and is fetched later only through the SSRF-guarded outbound client;
 //! - `redirect_uris` is required and follows the shared redirect URI rules;
 //! - `grant_types` / `response_types` are intersected with the server's [`ServerCaps`]; an empty
 //!   intersection is rejected;
@@ -113,6 +115,8 @@ pub struct NewClientMetadata {
     pub auth_method: ClientAuthMethod,
     /// Inline JWKS JSON (only with `private_key_jwt`).
     pub jwks: Option<String>,
+    /// JWK Set URL (only with `private_key_jwt`, never with `jwks`).
+    pub jwks_uri: Option<String>,
     pub redirect_uris: Vec<String>,
     pub grant_types: Vec<GrantType>,
     pub response_types: Vec<String>,
@@ -143,6 +147,7 @@ impl NewClientMetadata {
             auth_method: self.auth_method,
             secret_hash: None,
             jwks: self.jwks.clone(),
+            jwks_uri: self.jwks_uri.clone(),
             redirect_uris: self.redirect_uris.clone(),
             grant_types: self.grant_types.clone(),
             scopes: self.scopes.clone(),
@@ -266,12 +271,6 @@ pub fn validate(
             "a metadata document must not contain a client secret",
         ));
     }
-    if member(obj, "jwks_uri").is_some() {
-        return Err(invalid(
-            "jwks_uri is not supported in this release; publish the keys inline with jwks",
-        ));
-    }
-
     // Auth method: missing means none; shared secrets are impossible for a public document.
     let auth_method = match opt_str(obj, "token_endpoint_auth_method")? {
         None => ClientAuthMethod::None,
@@ -295,6 +294,7 @@ pub fn validate(
         Some(v @ Value::Object(_)) => Some(v.to_string()),
         Some(_) => return Err(invalid("jwks must be a JWK Set object")),
     };
+    let jwks_uri = opt_str(obj, "jwks_uri")?.map(str::to_owned);
 
     let application_type = match opt_str(obj, "application_type")? {
         None | Some("web") => ApplicationType::Web,
@@ -392,13 +392,13 @@ pub fn validate(
         scopes: scopes.clone(),
         require_pkce: Some(true),
         jwks: jwks.clone(),
-        jwks_uri: None,
+        jwks_uri: jwks_uri.clone(),
     };
     let to_invalid = |e: CoreError| match e {
         CoreError::Validation { field, message } => invalid(format!("{field}: {message}")),
         other => invalid(other.to_string()),
     };
-    validate_client(&input, validate_redirect_uri).map_err(to_invalid)?;
+    validate_client(&input, validate_redirect_uri, allow_http_loopback).map_err(to_invalid)?;
     // The policy of what `to_new_client` stores (consent required, PKCE, application, not
     // native headless), through the one rule set every client write uses.
     let options = ClientOptions {
@@ -427,6 +427,7 @@ pub fn validate(
         application_type,
         auth_method,
         jwks,
+        jwks_uri,
         redirect_uris,
         grant_types,
         response_types,
@@ -857,20 +858,67 @@ mod tests {
     }
 
     #[test]
-    fn cimd_jwks_uri_rejected() {
-        // alone
+    fn cimd_private_key_jwt_with_jwks_uri_is_confidential() {
         let mut d = with("token_endpoint_auth_method", json!("private_key_jwt"));
         d["jwks_uri"] = json!("https://app.example/jwks");
-        assert_doc_rejected(check(&d));
-        // with jwks
+        let m = check(&d).unwrap();
+        assert_eq!(m.client_type, ClientType::Confidential);
+        assert_eq!(m.jwks_uri.as_deref(), Some("https://app.example/jwks"));
+        assert_eq!(m.jwks, None);
+        let row = m.to_new_client(
+            ClientId::new_v7(),
+            OffsetDateTime::UNIX_EPOCH,
+            OffsetDateTime::UNIX_EPOCH,
+            vec![],
+        );
+        assert_eq!(row.jwks_uri.as_deref(), Some("https://app.example/jwks"));
+    }
+
+    #[test]
+    fn cimd_jwks_uri_rules_reject_bad_input() {
+        // with jwks (mutually exclusive)
+        let mut d = with("token_endpoint_auth_method", json!("private_key_jwt"));
+        d["jwks_uri"] = json!("https://app.example/jwks");
         d["jwks"] = serde_json::from_str(PUBLIC_JWKS).unwrap();
         assert_doc_rejected(check(&d));
         // with a public client
         assert_doc_rejected(check(&with("jwks_uri", json!("https://app.example/jwks"))));
+        // not an https URL without fragment or credentials
+        for bad in [
+            json!("http://app.example/jwks"),
+            json!("http://127.0.0.1/jwks"),
+            json!("https://app.example/jwks#k"),
+            json!("https://u:p@app.example/jwks"),
+            json!("jwks.json"),
+            json!(7),
+        ] {
+            let mut d = with("token_endpoint_auth_method", json!("private_key_jwt"));
+            d["jwks_uri"] = bad.clone();
+            assert_doc_rejected(check(&d));
+        }
+        // Loopback http only in development mode (and only for a loopback client id URL).
+        let dev_url = "http://127.0.0.1:9000/client";
+        let mut d = with("token_endpoint_auth_method", json!("private_key_jwt"));
+        d["client_id"] = json!(dev_url);
+        d["redirect_uris"] = json!(["http://127.0.0.1:9000/cb"]);
+        d["jwks_uri"] = json!("http://127.0.0.1:9000/jwks");
+        let caps = ServerCaps::default();
+        assert!(validate(dev_url, d.to_string().as_bytes(), &caps, true).is_ok());
+        assert_doc_rejected(validate(
+            "https://app.example/client",
+            {
+                d["client_id"] = json!("https://app.example/client");
+                d["redirect_uris"] = json!(["https://app.example/cb"]);
+                d.to_string()
+            }
+            .as_bytes(),
+            &caps,
+            false,
+        ));
     }
 
     #[test]
-    fn cimd_private_key_jwt_requires_inline_jwks() {
+    fn cimd_private_key_jwt_requires_keys() {
         assert_doc_rejected(check(&with(
             "token_endpoint_auth_method",
             json!("private_key_jwt"),

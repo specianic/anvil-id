@@ -311,6 +311,21 @@ async fn dcr_metadata_and_request_shape_rejected() {
             "invalid_client_metadata",
         ),
         (
+            json!({"redirect_uris": [authz::RP], "token_endpoint_auth_method": "private_key_jwt",
+                   "jwks_uri": "http://127.0.0.1:9/jwks"}),
+            "invalid_client_metadata",
+        ),
+        (
+            json!({"redirect_uris": [authz::RP], "token_endpoint_auth_method": "private_key_jwt",
+                   "jwks_uri": "https://rp.example/jwks#k"}),
+            "invalid_client_metadata",
+        ),
+        (
+            json!({"redirect_uris": [authz::RP], "token_endpoint_auth_method": "private_key_jwt",
+                   "jwks_uri": "https://rp.example/jwks", "jwks": {"keys": []}}),
+            "invalid_client_metadata",
+        ),
+        (
             json!({"redirect_uris": [authz::RP], "grant_types": ["password"]}),
             "invalid_client_metadata",
         ),
