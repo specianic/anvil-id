@@ -299,6 +299,22 @@ impl OrgService {
         extra: Option<AuditDetails>,
         ctx: &RequestContext,
     ) -> Result<(), CoreError> {
+        self.record_as(tenant, actor.audit_actor(), action, target, org, extra, ctx)
+            .await
+    }
+
+    /// [`Self::record`] with the audit actor given directly.
+    #[expect(clippy::too_many_arguments)]
+    async fn record_as(
+        &self,
+        tenant: TenantId,
+        actor: AuditActor,
+        action: AuditAction,
+        target: String,
+        org: &Organization,
+        extra: Option<AuditDetails>,
+        ctx: &RequestContext,
+    ) -> Result<(), CoreError> {
         let mut details = AuditDetails::org(org.id, &org.slug);
         if let Some(e) = extra {
             details = details.with(e);
@@ -309,7 +325,7 @@ impl OrgService {
         }
         .record(
             tenant,
-            actor.audit_actor(),
+            actor,
             action,
             Some(target),
             AuditOutcome::Success,
@@ -580,6 +596,43 @@ impl OrgService {
         self.record(
             tenant.id,
             actor,
+            AuditAction::OrgMemberRemoved,
+            user.to_string(),
+            org,
+            None,
+            ctx,
+        )
+        .await
+    }
+
+    /// `user` leaves `org` themselves (account page): the same storage intent as
+    /// [`Self::remove_member`] (membership, org role assignments, token families bound to the
+    /// org), audited `org_member_removed` with the user as actor and target. Only the caller's
+    /// own membership can be named: there is no member argument. `NotFound` if `user` is not a
+    /// member of `org`.
+    ///
+    /// Decision (account organizations page): leaving is allowed even when no remaining member
+    /// would hold `org:admin`. Organizations have no owner; the lockout guard keeps org admins
+    /// from locking each other out, not a member from leaving, and a tenant administrator
+    /// restores administration (the documented recovery path).
+    pub async fn leave(
+        &self,
+        tenant: &Tenant,
+        org: &Organization,
+        user: UserId,
+        ctx: &RequestContext,
+    ) -> Result<(), CoreError> {
+        let removed = self
+            .storage
+            .organizations()
+            .remove_member(tenant.id, org.id, user, self.clock.now())
+            .await?;
+        if !removed {
+            return Err(CoreError::NotFound);
+        }
+        self.record_as(
+            tenant.id,
+            AuditActor::user(user),
             AuditAction::OrgMemberRemoved,
             user.to_string(),
             org,

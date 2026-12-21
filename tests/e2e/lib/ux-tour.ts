@@ -9,6 +9,7 @@ import { adminCall, tenantPath } from './admin-api';
 import { anvilUrl, createClient, createConsoleAdmin, createUser, login, randomEmail, randomPassword } from './anvil';
 import { consoleUrl } from './console';
 import { createOrg } from './console-v10';
+import { addMember } from './org';
 import { createTenant, randomSlug } from './upstream';
 import { token, uxState, type UxState } from './ux-state';
 
@@ -102,7 +103,9 @@ export async function seedTour(browser: Browser, opts: { strict: boolean }): Pro
       createUser(tok, { email: randomEmail(handle), password: randomPassword(), email_verified: true, claims: { name } }, tenant),
     );
   }
-  await seed('member', () => createUser(tok, { ...member, email_verified: true, claims: { name: 'Tour Member' } }, tenant));
+  const memberUser = await seed('member', () =>
+    createUser(tok, { ...member, email_verified: true, claims: { name: 'Tour Member' } }, tenant),
+  );
   await seed('web client', () =>
     createClient(
       tok,
@@ -159,6 +162,9 @@ export async function seedTour(browser: Browser, opts: { strict: boolean }): Pro
     }),
   );
   await seed('org', () => createOrg(tok, tenant, { slug: 'globex', display_name: 'Globex Inc' }));
+  // The member belongs to it, so the account organizations page shows a list (not the empty state).
+  const memberId = memberUser?.id;
+  if (memberId) await seed('org member', () => addMember(tok, tenant, 'globex', memberId));
   await seed('webhook', () =>
     adminCall(tok, 'POST', tenantPath(tenant, '/webhooks'), { name: 'crm-sync', url: 'https://hooks.example.com/anvil', events: ['user.created'] }, 201),
   );
@@ -217,6 +223,7 @@ const ACCOUNT_PAGES = [
   'account/security',
   'account/sessions',
   'account/apps',
+  'account/organizations',
   'account/linked',
   'account/attributes',
 ];

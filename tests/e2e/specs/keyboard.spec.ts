@@ -41,6 +41,7 @@ const ACCOUNT_NAV = [
   'account-nav-security',
   'account-nav-sessions',
   'account-nav-apps',
+  'account-nav-organizations',
 ];
 const ACCOUNT_NAV_OPTIONAL = ['account-nav-linked', 'account-nav-attributes'];
 

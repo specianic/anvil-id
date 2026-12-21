@@ -40,7 +40,7 @@ const INVITATION_PREFIX: &str = "/ui/invitation?token=";
 /// The account pages a sign-in may return to: exactly one per account page route
 /// (`anvil-web` `ui::account_*`), without query or fragment. A test in `anvil-web` keeps this list
 /// and the account navigation in step.
-pub const ACCOUNT_PATHS: [&str; 9] = [
+pub const ACCOUNT_PATHS: [&str; 10] = [
     "/ui/account/",
     "/ui/account/profile",
     "/ui/account/email",
@@ -50,6 +50,7 @@ pub const ACCOUNT_PATHS: [&str; 9] = [
     "/ui/account/apps",
     "/ui/account/linked",
     "/ui/account/attributes",
+    "/ui/account/organizations",
 ];
 
 /// A validated return target: `/ui/invitation?token=<1..=MAX_TOKEN_LEN base64url characters>`

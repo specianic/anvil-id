@@ -1,6 +1,6 @@
 //! The confirmation step of destructive account actions (07.1-21, U-M12): removing a passkey or
 //! the authenticator app, new recovery codes, removing an app's access, disconnecting a linked
-//! account and signing out the other devices.
+//! account, signing out the other devices and leaving an organization.
 //!
 //! It needs no JavaScript. The page's form posts to the action as before; a POST without
 //! `confirm=yes` changes nothing and answers `200` with `account_confirm.html`: a second form
@@ -42,6 +42,7 @@ pub(crate) enum Destructive {
     RevokeApp,
     Unlink,
     SignOutOthers,
+    LeaveOrganization,
 }
 
 impl Destructive {
@@ -54,6 +55,7 @@ impl Destructive {
             Self::RevokeApp => "account_confirm.revoke_app",
             Self::Unlink => "account_confirm.unlink",
             Self::SignOutOthers => "account_confirm.sign_out_others",
+            Self::LeaveOrganization => "account_confirm.leave_org",
         }
     }
 
@@ -66,6 +68,7 @@ impl Destructive {
             Self::RevokeApp => "revoke-app",
             Self::Unlink => "unlink",
             Self::SignOutOthers => "sign-out-others",
+            Self::LeaveOrganization => "leave-organization",
         }
     }
 }
@@ -158,6 +161,7 @@ mod tests {
             Destructive::RevokeApp,
             Destructive::Unlink,
             Destructive::SignOutOthers,
+            Destructive::LeaveOrganization,
         ];
         for loc in [Locale::fallback(), Locale::new("de")] {
             for a in all {

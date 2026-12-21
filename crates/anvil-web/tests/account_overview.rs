@@ -95,7 +95,13 @@ async fn overview_shows_the_account_facts_and_links_each_section() {
     // A link to each section (Linked accounts only with connections, Attributes only with
     // user-editable attributes).
     for section in [
-        "profile", "email", "password", "security", "sessions", "apps",
+        "profile",
+        "email",
+        "password",
+        "security",
+        "sessions",
+        "apps",
+        "organizations",
     ] {
         assert_eq!(
             href(&html, &format!("overview-link-{section}")),

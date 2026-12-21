@@ -1,0 +1,35 @@
+{#- Organizations page (account). Variables (besides page/account_base/account_nav):
+      csrf_token, messages [{level, key, text}],
+      organizations [{id, name, slug, roles [name], leave_url}]
+    Selectors: intro organizations-intro, list organization-list with items org-{id}
+    (data-org-slug = slug), the roles org-{id}-roles, forms org-leave-{id} with submit buttons
+    org-leave-{id}-submit (the confirmation step follows), empty state organizations-empty-state
+    with organizations-empty and its explanation organizations-empty-hint. No script. -#}
+{% extends "account_base.html" %}
+{% block account %}
+<div class="anvil-form-messages" id="account-messages" aria-live="polite">
+{% for m in messages %}
+<p class="anvil-message anvil-message-{{ m.level }}" id="account-msg-{{ loop.index }}" data-message-key="{{ m.key }}"{% if m.level == "error" %} role="alert"{% endif %}>{{ m.text }}</p>
+{% endfor %}
+</div>
+<p class="anvil-muted" id="organizations-intro">{{ t("organizations.intro") }}</p>
+{% if organizations %}
+<ul class="anvil-app-list" id="organization-list">
+{% for o in organizations %}
+<li class="anvil-account-section" id="org-{{ o.id }}" data-org-slug="{{ o.slug }}" aria-labelledby="org-{{ o.id }}-name">
+<h2 id="org-{{ o.id }}-name"><bdi>{{ o.name }}</bdi></h2>
+<p id="org-{{ o.id }}-roles">{% if o.roles %}{{ t("organizations.roles") }} {% for r in o.roles %}<code>{{ r }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}<span class="anvil-muted">{{ t("organizations.no_roles") }}</span>{% endif %}</p>
+<form id="org-leave-{{ o.id }}" method="post" action="{{ o.leave_url }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<button type="submit" id="org-leave-{{ o.id }}-submit" class="anvil-button-danger" aria-label="{{ t("organizations.leave_org", org=o.name) }}">{{ t("organizations.leave") }}</button>
+</form>
+</li>
+{% endfor %}
+</ul>
+{% else %}
+<div class="anvil-account-section" id="organizations-empty-state">
+<p id="organizations-empty">{{ t("organizations.none") }}</p>
+<p class="anvil-muted" id="organizations-empty-hint">{{ t("organizations.none_hint") }}</p>
+</div>
+{% endif %}
+{% endblock %}

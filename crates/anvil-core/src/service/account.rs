@@ -1239,6 +1239,20 @@ impl AccountService {
         self.open(tenant, session, binding).await.map(|_| ())
     }
 
+    /// Checks a submission of a change that needs only the binding (flow cookie, CSRF token and
+    /// flow owner; no recent sign-in) without changing anything: account actions that only
+    /// remove access, like leaving an organization.
+    pub async fn check_flow(
+        &self,
+        tenant: TenantId,
+        session: &BrowserSession,
+        binding: &SettingsBinding<'_>,
+    ) -> Result<(), AccountError> {
+        self.open_with(tenant, session, binding, false)
+            .await
+            .map(|_| ())
+    }
+
     /// Checks a submission that starts linking a provider from the account page: flow cookie,
     /// CSRF token, flow owner and a sign-in within the last 15 minutes. Changes nothing (the
     /// upstream service checks the same again when it starts).

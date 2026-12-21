@@ -1,9 +1,10 @@
 {#- Base of the account pages (Overview, Profile, Email, Password, Security, Sessions,
-    Connected apps, Linked accounts, Attributes).
+    Connected apps, Organizations, Linked accounts, Attributes).
     Variables:
       account_base  tenant base path ("" or "/t/{slug}") prefixed to the navigation links
       account_nav   the current section: "overview", "profile", "email", "password", "security",
-                    "sessions", "apps", "linked" or "attributes" (sets aria-current)
+                    "sessions", "apps", "organizations", "linked" or "attributes" (sets
+                    aria-current)
       account_attributes_nav  true when the tenant defines user-editable attributes (shows the
                     Attributes entry; absent = hidden)
       account_header  the header of every signed-in account page (ui::account_security::
@@ -94,6 +95,7 @@
 <p class="anvil-account-nav-heading" id="account-nav-heading-apps">{{ t("account_layout.group_apps") }}</p>
 <ul aria-labelledby="account-nav-heading-apps">
 <li><a id="account-nav-apps" href="{{ base }}/ui/account/apps{{ q }}"{% if current == "apps" %} aria-current="page"{% endif %}>{{ t("account_nav.apps") }}</a></li>
+<li><a id="account-nav-organizations" href="{{ base }}/ui/account/organizations{{ q }}"{% if current == "organizations" %} aria-current="page"{% endif %}>{{ t("account_nav.organizations") }}</a></li>
 {% if header and header.linked_nav %}<li><a id="account-nav-linked" href="{{ base }}/ui/account/linked{{ q }}"{% if current == "linked" %} aria-current="page"{% endif %}>{{ t("account_nav.linked") }}</a></li>
 {% endif %}{% if account_attributes_nav | default(false) %}<li><a id="account-nav-attributes" href="{{ base }}/ui/account/attributes{{ q }}"{% if current == "attributes" %} aria-current="page"{% endif %}>{{ t("account_nav.attributes") }}</a></li>{% endif %}
 </ul>

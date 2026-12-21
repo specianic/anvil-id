@@ -86,6 +86,7 @@ pub(crate) enum AccountSection {
     Apps,
     Linked,
     Attributes,
+    Organizations,
 }
 
 impl AccountSection {
@@ -101,6 +102,7 @@ impl AccountSection {
             Self::Apps => "/ui/account/apps",
             Self::Linked => "/ui/account/linked",
             Self::Attributes => "/ui/account/attributes",
+            Self::Organizations => "/ui/account/organizations",
         }
     }
 }
@@ -600,7 +602,7 @@ mod tests {
     const ISSUER: &str = "https://id.example.com/t/acme";
 
     /// Every account page.
-    const ALL_SECTIONS: [AccountSection; 9] = [
+    const ALL_SECTIONS: [AccountSection; 10] = [
         AccountSection::Overview,
         AccountSection::Profile,
         AccountSection::Email,
@@ -610,6 +612,7 @@ mod tests {
         AccountSection::Apps,
         AccountSection::Linked,
         AccountSection::Attributes,
+        AccountSection::Organizations,
     ];
 
     fn tenant(slug: &str, registration: RegistrationMode) -> ResolvedTenant {
