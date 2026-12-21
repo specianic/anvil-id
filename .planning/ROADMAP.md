@@ -498,6 +498,8 @@ Plans:
 - [x] 09.3-19-PLAN.md — Gap closure, console primitives: shared controls (N8), one empty-state rule (N9), table truncation + clip gate check (N10), mobile column roles (N11), tenant in phone bar (N13), header actions (N14), link/create-wording/list minors (wave 1)
 - [x] 09.3-20-PLAN.md — Gap closure, console pages: email preview sizing (N6), attribute label (N7), Getting started count (N12), plain labels, webhook DangerZone, client header and ID (wave 1)
 - [ ] 09.3-21-PLAN.md — Gap closure gate: account nav gate check, handoffs, `just ci` + full e2e, tour re-run (sticky-bar gap), CHANGELOG/UPGRADING, stop for re-review and owner checkpoint (wave 2)
+- [x] 09.3-22-PLAN.md — Second re-review polish, end-user: passkey row layout (R1), one-line CTA (R2), one rule above "or" (R3), empty status (R7), measure and card links (R8), console name (R9), 404 states it once, phone nav wayfinding ("All settings", group label) (wave 1)
+- [x] 09.3-23-PLAN.md — Second re-review polish, console: readable truncated cells (N10), phone card roles (N11), not-found states, consistent breadcrumbs (wave 1)
 
 ## Progress
 
