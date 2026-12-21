@@ -16,7 +16,7 @@ already in force changes nothing.
 | Section | Key | Notes |
 |---|---|---|
 | `tenant` | `slug` | Display name, custom host and settings (registration, MFA, signing algorithms, sign-in by email, upstream linking, default language, DCR and CIMD policy, role and permission claim mapping; since 1.0 also the organization claim mapping `claims.org_roles` / `claims.org_permissions`, the PAR policy `par` and the headless origin allow-list `headless`). |
-| `clients` | `client_id` | Static clients only. Since 1.0 with the `organization` policy (`off`, `optional`, `required`), `require_pushed_authorization_requests`, `client_kind` and `headless_native`; since rc.4 with the home URLs `client_uri` and `initiate_login_uri`; since 1.1.1 with `id_token_scope_claims`. |
+| `clients` | `client_id` | Static clients only. Since 1.0 with the `organization` policy (`off`, `optional`, `required`), `require_pushed_authorization_requests`, `client_kind` and `headless_native`; since rc.4 with the home URLs `client_uri` and `initiate_login_uri`; since 1.1.1 with `id_token_scope_claims`; since 1.5.0 with `jwks_uri` (a `private_key_jwt` key set URL instead of `jwks`, never both; omitted from exports when unset). |
 | `connections` | `slug` | Tenant-level upstream identity providers (social presets, OIDC, OAuth 2.0). Organization connections are listed under their organization (below). |
 | `branding` | `client_id` (absent = tenant-wide) | Theme tokens, custom CSS and (rc.4) the logo. |
 | `roles` | `name` | Name, description, permissions. |

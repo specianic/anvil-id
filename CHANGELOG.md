@@ -8,6 +8,15 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Clients: `private_key_jwt` keys from a `jwks_uri` (key set URL) as an alternative to an inline
+  `jwks` (never both), on the admin API, the console, the configuration file, dynamic registration
+  and Client ID Metadata Documents. The set is fetched through the SSRF-guarded outbound client,
+  cached per `Cache-Control` (5 minutes to 24 hours), refetched at most once a minute for an
+  unknown `kid`, and served stale for up to an hour while the URL fails. Adds a migration (the
+  nullable `client.jwks_uri` column).
+
 ## [1.4.0] - 2026-12-21
 
 Closes the lifecycle gaps found by a review of 1.3.0: things that could be created or seen but

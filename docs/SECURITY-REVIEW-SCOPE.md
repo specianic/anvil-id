@@ -36,10 +36,16 @@ Everything in the binary is in scope unless it is listed under [Out of scope](#o
   re-check of client policy at use.
 - **Dynamic client registration (RFC 7591/7592)**: tenant policy (disabled, allow-listed, open),
   initial and registration access tokens, redirect-host allow-list, refused metadata
-  (`software_statement`, `jwks_uri`, `admin:*` scopes, `org:admin`), caps and rate limit.
+  (`software_statement`, `admin:*` scopes, `org:admin`), the `jwks_uri` rules (https only, never
+  with `jwks`), caps and rate limit.
 - **Client ID Metadata Documents (CIMD)**: allow-list before any fetch, the guarded fetch (size, status,
-  no redirects, budget), `client_id` equality, refused secrets and `jwks_uri`, unverified names on
-  consent.
+  no redirects, budget), `client_id` equality, refused secrets, the `jwks_uri` rules, unverified
+  names on consent.
+- **Client key set URLs (`jwks_uri`, 1.5.0)**: URL rules on every client write path (https, no
+  fragment or userinfo, exclusive with `jwks`), the fetch through the outbound SSRF guard (64 KiB,
+  5 s, no redirects, private keys refused), the per-URL cache (TTL bounds, unknown-`kid` refresh
+  once a minute, failure cooldown, bounded stale grace) and `invalid_client` on every fetch
+  failure.
 - RP-Initiated Logout and Back-Channel Logout (hint validation, post-logout URI match, confirmation
   CSRF, logout token claims, delivery worker).
 - ID token and access token issuance: signing algorithms per tenant, claims, mapped claims never
@@ -257,7 +263,7 @@ These are documented design decisions for 1.0:
   Logout are not supported.
 - Implicit and hybrid flows, request objects (`request`, and `request_uri` other than PAR) and the
   resource owner password grant are intentionally not supported.
-- `jwks_uri` is refused for dynamic and CIMD clients; KEK rotation is not supported.
+- KEK rotation is not supported.
 - Tenant-restricted system administrators are deferred past 1.0.
 - A PAR `request_uri` is strictly single use (a browser reload gets an error page).
 - The native headless mode follows the shape of an IETF draft for first-party applications; it is

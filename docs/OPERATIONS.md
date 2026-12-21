@@ -441,10 +441,38 @@ by fetching the JSON document at that URL.
   the request fails with `503 temporarily_unavailable`.
 - CIMD clients get their allowed resources from the tenant's `dcr.allowed_resources`.
 
-**Limitation in 0.4:** neither dynamic nor CIMD clients may use `jwks_uri`. `private_key_jwt`
-clients must send their keys inline as `jwks`. A registration request with `jwks_uri` is refused
-with `invalid_client_metadata`, and a metadata document with `jwks_uri` is treated as invalid
-(the client id is refused).
+Since 1.5.0 dynamic and CIMD clients may publish their `private_key_jwt` keys at a `jwks_uri`
+instead of sending them inline (see [Client key set URLs](#client-key-set-urls-jwks_uri)). Before
+1.5.0 a registration request with `jwks_uri` was refused with `invalid_client_metadata` and a
+metadata document with `jwks_uri` was invalid.
+
+### Client key set URLs (`jwks_uri`)
+
+A `private_key_jwt` client has either an inline `jwks` or a `jwks_uri`, never both (RFC 7591 §2).
+The URL is an absolute `https` URL without userinfo or fragment. Administrators (console, admin
+API, configuration file) may also enter `http://localhost` or a loopback address, and metadata
+documents may in development mode; plain http is only ever fetched in development mode. Dynamic
+registration accepts https only.
+
+- **Fetching.** The key set is fetched when the client authenticates at the token, PAR,
+  introspection or revocation endpoint, never on the front channel. It goes through the same
+  outbound client as every other fetch: private, loopback, link-local and metadata addresses are
+  refused (open specific ranges with `outbound_allow_cidrs`), redirects are not followed, the
+  body is capped at 64 KiB and the request at 5 seconds. The `Content-Type` is not checked; a
+  document that is not a JWK Set or that contains private key members is refused.
+- **Caching.** The set is cached per URL for its `Cache-Control: max-age`, clamped to 5 minutes to
+  24 hours (1 hour without one). An assertion whose `kid` is not in the cached set refetches the
+  set at most once a minute per URL, so key rotation is picked up and random `kid`s cannot turn
+  into a flood of requests.
+- **Failures.** When a refetch fails, the last good set is still used for up to an hour after it
+  went stale. After a failed fetch the URL is not tried again for 30 seconds. A client whose set
+  cannot be obtained gets `invalid_client` (401), never a server error. Fetch failures are logged
+  at debug level with the URL host only.
+- **Several instances.** The cache lives in each AnvilID process. Behind a load balancer every
+  instance fetches and caches the set on its own, so after a rotation an instance may need its own
+  refresh (one per minute at most) before it accepts the new key, and the key server sees one
+  fetch per instance per cache lifetime. Keep the old key published until every instance has
+  picked up the new one (the refresh happens on the first assertion with the new `kid`).
 
 ## Deploying with Helm or Compose
 
@@ -900,7 +928,7 @@ only`. Use the same port inside and outside the container, because the issuer is
 ## Limitations in 0.4
 
 - **KEK rotation is not supported** (see [Key rotation](#key-rotation)).
-- `jwks_uri` is not accepted for dynamic or CIMD clients (inline `jwks` only).
+- `jwks_uri` is not accepted for dynamic or CIMD clients (inline `jwks` only). Lifted in 1.5.0.
 - Without Redis, rate limits are per node.
 
 ## Limitations in 1.0

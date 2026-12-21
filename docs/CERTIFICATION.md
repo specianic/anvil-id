@@ -62,7 +62,8 @@ Notes:
   so Form Post runs only for basic (code) and the logout plans only for `response_type=code`.
 - Dynamic OP is not a target profile. A local run of `oidcc-dynamic-certification-test-plan` at the pinned
   suite tag showed that its discovery module expects the implicit and hybrid response types. It also
-  needs features AnvilID does not have: `request_uri`, signed UserInfo, and client `jwks_uri`.
+  needs features AnvilID does not have: `request_uri` and signed UserInfo (client `jwks_uri`, also
+  listed then, exists since 1.5.0).
   Dynamic client registration itself still works and is covered by AnvilID's own tests.
 - The logout plans fix `server_metadata=discovery`, `client_auth_type=client_secret_basic` and
   `response_mode=default` themselves (checked in the suite source at the pinned tag).

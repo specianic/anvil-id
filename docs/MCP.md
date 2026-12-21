@@ -172,9 +172,9 @@ Policies (`cimd.policy`):
   plain string comparison.
 - `redirect_uris` is required and follows the usual redirect URI rules. Loopback redirect URIs
   (`http://127.0.0.1:{port}/...`) need `"application_type": "native"`.
-- `token_endpoint_auth_method` is `none` (the default when absent) or `private_key_jwt` with an
-  **inline** `jwks`. `jwks_uri` is not supported in 0.4: a document that contains it is refused,
-  even next to `jwks`. Shared-secret methods and `client_secret` are refused.
+- `token_endpoint_auth_method` is `none` (the default when absent) or `private_key_jwt` with
+  either an inline `jwks` or a `jwks_uri` (since 1.5.0; https, or loopback http in development
+  mode). A document with both is refused. Shared-secret methods and `client_secret` are refused.
 - `grant_types` and `response_types` are intersected with what AnvilID supports for these clients
   (authorization code, refresh token, response type `code`).
 - `scope` must not contain `admin:` scopes. When `scope` is absent, the client gets `openid`.
@@ -354,7 +354,8 @@ accepting the token, and the error page once the CIMD policy is disabled. See
 
 ## Limits in 0.4
 
-- No `jwks_uri` in metadata documents: `private_key_jwt` clients put their keys inline (`jwks`).
+- Before 1.5.0, no `jwks_uri` in metadata documents: `private_key_jwt` clients put their keys
+  inline (`jwks`).
 - Metadata-document clients take their resources from `dcr.allowed_resources`. There is no
   separate CIMD resource list.
 - Resource indicators match exactly, with no case folding or trailing-slash normalisation.

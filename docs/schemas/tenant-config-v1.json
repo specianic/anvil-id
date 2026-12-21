@@ -238,6 +238,11 @@
         },
         "secret": { "$ref": "#/$defs/optional_secret" },
         "jwks": { "$ref": "#/$defs/optional_string" },
+        "jwks_uri": {
+          "description": "Since 1.5.0: URL of the client's public JWK Set for private_key_jwt, instead of jwks (never both). An absolute https URL (http only for localhost and loopback, fetched only in development mode), no userinfo or fragment, at most 2048 characters. Omitted from exports when unset.",
+          "type": ["string", "null"],
+          "maxLength": 2048
+        },
         "redirect_uris": { "$ref": "#/$defs/string_list" },
         "grant_types": {
           "type": "array",
