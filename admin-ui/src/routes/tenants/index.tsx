@@ -1,11 +1,13 @@
-// Tenant list (ORG-01): every tenant of the installation with its issuer and the discovery URL a
-// relying party is configured with. Both come from the tenant view (`issuer`, `discovery_url`),
-// computed by the server from the public URL and the tenant's custom host. A slug opens the tenant's
-// Overview (getting-started checklist).
+// Tenant list (ORG-01): every tenant of the installation with its issuer, and a copy action for the
+// discovery URL a relying party is configured with. Both come from the tenant view (`issuer`,
+// `discovery_url`), computed by the server from the public URL and the tenant's custom host. The
+// discovery URL is the issuer plus a fixed suffix, so it has no column of its own (09.3-23, re-review
+// A: two cut URL columns left it one character); the tenant's Overview shows it in full with Copy.
+// A slug opens the tenant's Overview (getting-started checklist).
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { Plus } from "lucide-react";
+import { Check, Copy, Plus } from "lucide-react";
 import { useState } from "react";
 import { type TenantView, api, unwrap } from "@/api/client";
 import { DataTable, type DataTableFeatures, useCursorPager } from "@/components/DataTable";
@@ -23,9 +25,10 @@ const col = createColumnHelper<DataTableFeatures, TenantView>();
 
 function IssuerCell({ tenant }: { tenant: TenantView }) {
   return (
-    // One line at desktop width, cut with an ellipsis; the full issuer is the title (and wraps on a card).
+    // One line at desktop width, cut with an ellipsis; the full issuer is the title. Not on phone cards:
+    // the tenant's Overview shows it (and the discovery URL) with Copy.
     <code
-      className="block text-xs max-md:break-all md:truncate"
+      className="block text-xs max-md:wrap-anywhere md:truncate"
       title={tenant.issuer}
       data-testid={`tenant-issuer-${tenant.slug}`}
     >
@@ -34,36 +37,35 @@ function IssuerCell({ tenant }: { tenant: TenantView }) {
   );
 }
 
-function DiscoveryCell({ slug, url }: { slug: string; url: string }) {
-  const [status, setStatus] = useState<string | null>(null);
+/** Copies the tenant's discovery URL (the issuer plus /.well-known/openid-configuration). */
+function CopyDiscovery({ slug, url }: { slug: string; url: string }) {
+  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
-      setStatus("Copied.");
+      setStatus("copied");
     } catch {
-      setStatus("Copy failed; select the URL.");
+      setStatus("failed");
     }
   };
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <code className="min-w-0 text-xs max-md:break-all md:truncate" title={url} data-testid={`tenant-discovery-${slug}`}>
-        {url}
-      </code>
+    <span className="inline-flex items-center gap-1">
       <Button
         type="button"
-        variant="outline"
-        size="sm"
+        variant="ghost"
+        size="icon-sm"
         onClick={() => void copy()}
-        className="shrink-0"
         aria-label={`Copy discovery URL of ${slug}`}
+        title={`Copy discovery URL: ${url}`}
+        data-url={url}
         data-testid={`copy-discovery-${slug}`}
       >
-        Copy
+        {status === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       </Button>
-      <span role="status" className="text-muted-foreground text-xs">
-        {status}
+      <span role="status" className="sr-only">
+        {status === "copied" ? "Copied." : status === "failed" ? "Copy failed; open the tenant's overview to select the URL." : ""}
       </span>
-    </div>
+    </span>
   );
 }
 
@@ -91,18 +93,18 @@ const columns = col.columns([
       </span>
     ),
   }),
-  col.display({ id: "issuer", header: "Issuer", meta: { truncate: true }, cell: (info) => <IssuerCell tenant={info.row.original} /> }),
+  col.display({ id: "issuer", header: "Issuer", meta: { truncate: true, mobile: "hidden" }, cell: (info) => <IssuerCell tenant={info.row.original} /> }),
   col.accessor("host", {
     header: "Host",
     cell: (info) => (info.getValue() ? <code className="text-xs">{info.getValue()}</code> : "—"),
   }),
+  col.accessor("created_at", { header: "Created", meta: { mobile: "hidden" }, cell: (info) => formatDateTime(info.getValue()) }),
   col.display({
     id: "discovery",
-    header: "Discovery URL",
-    meta: { truncate: true },
-    cell: (info) => <DiscoveryCell slug={info.row.original.slug} url={info.row.original.discovery_url} />,
+    header: () => <span className="sr-only">Discovery URL</span>,
+    meta: { fit: true, mobile: "hidden" },
+    cell: (info) => <CopyDiscovery slug={info.row.original.slug} url={info.row.original.discovery_url} />,
   }),
-  col.accessor("created_at", { header: "Created", meta: { mobile: "hidden" }, cell: (info) => formatDateTime(info.getValue()) }),
 ]);
 
 function TenantsPage() {

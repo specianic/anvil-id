@@ -15,8 +15,8 @@
 //     `overflow` option) also the current account nav item visible (09.3-18, N2: lib/layout.ts
 //     expectCurrentNavItemVisible), with JavaScript on and off
 //   - console routes (/console/...): the document title is "<Page> · <Tenant> · AnvilID" or
-//     "<Page> · AnvilID", and a page deeper than one level below its tenant (or the console root)
-//     shows a breadcrumb
+//     "<Page> · AnvilID"; a sidebar page (SIDEBAR_PAGES) shows no breadcrumb and every page below
+//     one shows a breadcrumb (09.3-23: one rule; it used to be "Overview ›" on some top-level pages)
 //   - console stops, `controls` (09.3-19, N8): every visible checkbox and radio in <main> has a
 //     non-auto accent-color and every visible select has appearance: none (form.tsx Checkbox, Radio,
 //     Select). Visually hidden controls (1x1 px, the ChoiceCard radios whose card is the control)
@@ -24,8 +24,11 @@
 //   - console stops at desktop width (>= 1280 px), `clipped` (09.3-19, N10): no table in <main>
 //     scrolls sideways (its [data-slot=table-container] is not wider inside than outside); a cell
 //     whose content overflows it, or an element cut with an ellipsis inside a cell, carries the full
-//     text in a title (on itself, on the cell or on the cell's single child); the interactive
+//     text in a title (on itself, on the cell or on the cell's single child), and shows at least
+//     12 characters of a longer value (09.3-23, re-review A: "h…" next to a Copy button); the interactive
 //     element of a row's last cell (chevron, button) lies inside the table container.
+//   - console stops below 768 px, `actions` (09.3-23, re-review F): a form's submit button is full
+//     width, or fills its row together with what shares it (phoneFormActions).
 //   - console stops showing an EmptyState (`main [data-empty-state]`), `empty` (09.3-19, N9): at
 //     most one primary button in <main> (the empty state's own create action), and no search box
 //     or search form next to it.
@@ -85,12 +88,15 @@ export async function unstyledControls(page: Page): Promise<string[]> {
   });
 }
 
+/** `clipped`: the fewest characters a cell cut with an ellipsis may show of a longer value. */
+export const MIN_SHOWN_CHARACTERS = 12;
+
 /**
  * `clipped` (desktop): clipped table content in <main>, one entry per offending table or column,
  * naming the table (aria-label) and the column header.
  */
 export async function clippedTables(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
+  return page.evaluate((MIN_SHOWN) => {
     const out: string[] = [];
     const shown = (el: Element): boolean => {
       const r = el.getBoundingClientRect();
@@ -125,6 +131,15 @@ export async function clippedTables(page: Page): Promise<string[]> {
           for (const el of Array.from(cell.querySelectorAll<HTMLElement>('*'))) {
             const cs = getComputedStyle(el);
             if (cs.textOverflow !== 'ellipsis' || el.scrollWidth <= el.clientWidth + 1) continue;
+            // A cut value must still show a readable part (re-review A: "h…", "crm-s…"): about
+            // the share of its characters that fits, at least MIN_SHOWN of a longer value.
+            const text = (el.textContent ?? '').trim();
+            const showing = Math.floor((text.length * el.clientWidth) / el.scrollWidth);
+            if (text.length > MIN_SHOWN && showing < MIN_SHOWN) {
+              reported.add(header);
+              out.push(`table "${name}", column "${header}": a cut cell shows about ${showing} of ${text.length} characters ("${text.slice(0, 40)}"; at least ${MIN_SHOWN})`);
+              break;
+            }
             if (titled(el) || titled(cell) || titled(single) || titled(el.closest('[title]'))) continue;
             reported.add(header);
             out.push(`table "${name}", column "${header}": text cut with an ellipsis has no title`);
@@ -140,6 +155,46 @@ export async function clippedTables(page: Page): Promise<string[]> {
             out.push(`table "${name}", column "${headerOf(table, last as HTMLTableCellElement)}": the row action lies outside the table`);
           }
         }
+      }
+    }
+    return out;
+  }, MIN_SHOWN_CHARACTERS);
+}
+
+/**
+ * `actions` (console, below 768 px; 09.3-23, re-review F): the one phone rule for form actions. A
+ * visible submit button in <main> is full width, or the elements that share its row (its parent's
+ * children beside it, e.g. Apply filters + Clear, or a search field + its button) fill the row
+ * together. One entry per offending button, named by its text.
+ */
+export async function phoneFormActions(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    const shown = (el: Element): boolean => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none';
+    };
+    for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('main form button[type=submit]'))) {
+      if (!shown(button) || button.closest('[role=dialog], dialog')) continue;
+      const parent = button.parentElement;
+      if (!parent) continue;
+      const pr = parent.getBoundingClientRect();
+      const pcs = getComputedStyle(parent);
+      const left = pr.left + parseFloat(pcs.paddingLeft) + parseFloat(pcs.borderLeftWidth);
+      const right = pr.right - parseFloat(pcs.paddingRight) - parseFloat(pcs.borderRightWidth);
+      const b = button.getBoundingClientRect();
+      const middle = b.top + b.height / 2;
+      const row = Array.from(parent.children).filter((el) => {
+        if (!shown(el)) return false;
+        const r = el.getBoundingClientRect();
+        return r.top <= middle && r.bottom >= middle;
+      });
+      const rowLeft = Math.min(...row.map((el) => el.getBoundingClientRect().left));
+      const rowRight = Math.max(...row.map((el) => el.getBoundingClientRect().right));
+      if (rowLeft > left + 2 || rowRight < right - 2) {
+        const name = (button.textContent ?? '').trim() || button.getAttribute('aria-label') || button.outerHTML.slice(0, 80);
+        out.push(`submit "${name}" is ${Math.round(b.width)} px in a ${Math.round(right - left)} px row (full width below md: FormActions, or max-md:w-full)`);
       }
     }
     return out;
@@ -201,6 +256,42 @@ export function routePattern(pathname: string): string {
       return seg;
     })
     .join('/');
+}
+
+/**
+ * The console pages that are sidebar items (admin-ui/src/lib/tenant.ts TENANT_PAGES and
+ * INSTALLATION_PAGES), as route patterns below the tenant ("" is the tenant Overview) or below
+ * /console/ ("@tenants"). They show no breadcrumb; every page below them does. The installation
+ * sidebar's create entry (/tenants/new) is a create page and keeps its "Tenants" crumb.
+ */
+const SIDEBAR_PAGES = new Set([
+  '',
+  'clients',
+  'settings',
+  'connections',
+  'users',
+  'organizations',
+  'roles',
+  'attributes',
+  'sessions',
+  'branding',
+  'email',
+  'keys',
+  'audit',
+  'api-clients',
+  'webhooks',
+  'settings/config',
+  'settings/registration',
+  'password-profiles',
+  'tenant',
+  '@tenants',
+]);
+
+/** The SIDEBAR_PAGES key of a console route pattern. */
+function sidebarKey(pattern: string): string {
+  const rest = pattern.replace(/^\/console\/?/, '');
+  if (/^t\/:tenant(\/|$)/.test(rest)) return rest.replace(/^t\/:tenant\/?/, '');
+  return rest === '' ? '@root' : `@${rest}`;
 }
 
 /** How many levels the console route lies below its tenant (or below /console/ outside a tenant). */
@@ -274,12 +365,22 @@ export function gate(page: Page, opts: { width: number; overflow: boolean; axe: 
       const title = await p.title();
       titles.push({ stop: stop.name, pattern, title });
       if (!CONSOLE_TITLE.test(title)) failures.push(`${where}: document title ${JSON.stringify(title)} is not "<Page> · <Tenant> · AnvilID"`);
-      if (depth(pattern) >= 2 && (await p.locator('nav[aria-label="Breadcrumb"]').count()) === 0) {
-        failures.push(`${where}: a page below a top-level page has no breadcrumb`);
-      }
+      // One breadcrumb rule (09.3-23): a sidebar page has none, every page below one has one.
+      const crumbs = await p.locator('nav[aria-label="Breadcrumb"]').count();
+      const sidebar = SIDEBAR_PAGES.has(sidebarKey(pattern));
+      if (sidebar && crumbs > 0) failures.push(`${where}: a sidebar page has a breadcrumb (only the pages below it have one)`);
+      if (!sidebar && depth(pattern) >= 1 && crumbs === 0) failures.push(`${where}: a page below a sidebar page has no breadcrumb`);
+      // Keeps SIDEBAR_PAGES in step with the console: at desktop width the sidebar is in the DOM,
+      // and a page that is its own current sidebar item must be listed.
+      const ownNavItem = await p.evaluate(() => {
+        const current = document.querySelector<HTMLAnchorElement>('nav[aria-label="Main"] a[aria-current="page"]');
+        return !!current && new URL(current.href).pathname.replace(/\/+$/, '') === location.pathname.replace(/\/+$/, '');
+      });
+      if (ownNavItem && !sidebar && !/\/new$/.test(pattern)) failures.push(`${where}: sidebar page ${pattern} is missing from SIDEBAR_PAGES (lib/ux-gate.ts)`);
       for (const c of await unstyledControls(p)) failures.push(`${where}: controls: ${c}`);
       if (opts.width >= 1280) for (const c of await clippedTables(p)) failures.push(`${where}: clipped: ${c}`);
       for (const c of await emptyStateViolations(p)) failures.push(`${where}: empty: ${c}`);
+      if (opts.width < 768) for (const c of await phoneFormActions(p)) failures.push(`${where}: actions: ${c}`);
     }
     if (stop.account) await check(where, () => expectWayBack(p));
     if (stop.account && opts.overflow) await check(where, () => expectAccountNav(p, url));

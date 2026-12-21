@@ -8,10 +8,19 @@
 // - N14: at 1440 px the PageHeader's primary action sits on the h1's row, also under a long
 //   description (the tenant list).
 // - N11: at 390 px a user card starts with the email and is at most 120 px high; no administrator
-//   card starts with "—".
-// - N10: at 1440 px the tenants table does not scroll sideways.
+//   card starts with "—"; tenant and audit cards (09.3-23) are at most 140 px high, and an audit
+//   card's details button is the corner chevron.
+// - N10: at 1440 px the tenants table does not scroll sideways; the tenants and audit tables pass
+//   the gate's clipped check, so no cut cell shows fewer than 12 characters (09.3-23, re-review A),
+//   and the tenant list has no discovery URL column, only its copy action.
 // - N9: an empty list shows one primary button and no search (empty Users), and the empty
 //   Organizations list one "Create organization" button.
+//
+// - 09.3-23 (re-review 2026-12-21):
+//   - K: at 390 px the user page's tab strip shows an overflow cue (a faded edge,
+//     `data-more-end` / `data-more-start` on [data-tab-strip-fade]) that follows scrolling.
+//   - D: at 1440 px a wide header action row does not squeeze the description below 60ch.
+//   - I: the count under a one-page list names the list's own noun ("1 signing key", "N events").
 //
 // Seeds a tenant of its own (deleted afterwards) with a user and an application, and a second,
 // empty tenant. Nothing is stubbed; no screenshots.
@@ -32,7 +41,7 @@ import {
 import { consoleLogin, consoleUrl } from '../lib/console';
 import { deleteTenant } from '../lib/email-code';
 import { createTenant, randomSlug } from '../lib/upstream';
-import { emptyStateViolations, unstyledControls } from '../lib/ux-gate';
+import { clippedTables, emptyStateViolations, unstyledControls } from '../lib/ux-gate';
 
 let token: string;
 let slug: string;
@@ -163,6 +172,35 @@ test('N11: phone cards follow the column roles', async ({ page }) => {
     expect(box?.height ?? 999).toBeLessThanOrEqual(120);
   });
 
+  await test.step('tenant cards are at most 140 px high', async () => {
+    await page.goto(consoleUrl('tenants'));
+    const cards = page.locator('main table tbody tr');
+    await expect(cards.first()).toBeVisible();
+    const heights = await cards.evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height));
+    expect(heights.length).toBeGreaterThan(0);
+    for (const h of heights) expect(h).toBeLessThanOrEqual(140);
+  });
+
+  await test.step('audit cards are at most 140 px high; Details is the corner chevron', async () => {
+    await page.goto(consoleUrl(`t/${slug}/audit`));
+    const cards = page.locator('main table tbody tr');
+    await expect(cards.first()).toBeVisible();
+    const heights = await cards.evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height));
+    expect(heights.length).toBeGreaterThan(0);
+    for (const h of heights) expect(h).toBeLessThanOrEqual(140);
+    const card = cards.filter({ hasText: userEmail });
+    const details = card.getByRole('button', { name: /^Details of User created/ });
+    await expect(details).toBeVisible();
+    const [cardBox, buttonBox] = [await card.boundingBox(), await details.boundingBox()];
+    expect(cardBox && buttonBox).toBeTruthy();
+    if (cardBox && buttonBox) {
+      expect(buttonBox.y - cardBox.y).toBeLessThanOrEqual(12);
+      expect(cardBox.x + cardBox.width - (buttonBox.x + buttonBox.width)).toBeLessThanOrEqual(12);
+    }
+    await details.click();
+    await expect(page.getByRole('dialog', { name: 'Audit event' })).toBeVisible();
+  });
+
   await test.step('no administrator card starts with "—"', async () => {
     await page.goto(consoleUrl('t/system/users'));
     await expect(page.getByRole('heading', { level: 1, name: 'Administrators' })).toBeVisible();
@@ -181,11 +219,31 @@ test('N10: the tenants table does not scroll sideways at 1440 px', async ({ page
   await expect(container.locator('tbody tr').first()).toBeVisible();
   const { scroll, client } = await container.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
   expect(scroll).toBeLessThanOrEqual(client + 1);
-  // The long values are cut with their full text in a title.
-  await expect(container.locator('[data-testid^="tenant-discovery-"]').first()).toHaveAttribute(
-    'title',
-    /\/\.well-known\/openid-configuration$/,
+  // The discovery URL is a copy action (the issuer plus a fixed suffix), not a cut column.
+  await expect(container.getByRole('columnheader', { name: 'Discovery URL' })).toHaveCount(1);
+  await expect(container.locator('[data-testid^="tenant-discovery-"]')).toHaveCount(0);
+  const copy = container.getByTestId(`copy-discovery-${slug}`);
+  await expect(copy).toHaveAccessibleName(`Copy discovery URL of ${slug}`);
+  await expect(copy).toHaveAttribute('data-url', /\/\.well-known\/openid-configuration$/);
+  // Cut values carry a title and show a readable part.
+  expect(await clippedTables(page)).toEqual([]);
+});
+
+test('N10: the audit table shows readable actors and targets at 1440 px', async ({ page }) => {
+  await signIn(page, 1440);
+  await page.goto(consoleUrl(`t/${slug}/audit`));
+  const table = page.getByRole('table', { name: 'Audit events' });
+  await expect(table.locator('tbody tr').first()).toBeVisible();
+  // Not vacuous: the seeded user's creation is listed with its email as the target.
+  await expect(table.getByRole('row').filter({ hasText: userEmail })).toHaveCount(1);
+  expect(await clippedTables(page)).toEqual([]);
+  // The actor is as large as the other cells (re-review J).
+  const sizes = await table.locator('tbody tr').first().evaluate((row) =>
+    Array.from(row.querySelectorAll('[data-testid="audit-ref"]')).map((el) => getComputedStyle(el).fontSize),
   );
+  expect(sizes.length).toBeGreaterThan(0);
+  const timeSize = await table.locator('tbody tr td').first().evaluate((el) => getComputedStyle(el).fontSize);
+  for (const size of sizes) expect(size).toBe(timeSize);
 });
 
 test('N9: an empty list shows one create action and no search', async ({ page }) => {
@@ -208,4 +266,55 @@ test('N9: an empty list shows one create action and no search', async ({ page })
     await expect(page.locator('main').getByRole('button', { name: 'Create organization' })).toHaveCount(0);
     expect(await emptyStateViolations(page)).toEqual([]);
   });
+});
+
+test('K: phone tab strips show an overflow cue that follows scrolling', async ({ page }) => {
+  await signIn(page, 390, 844);
+  await page.goto(consoleUrl(`t/${slug}/users`));
+  await page.locator('main table tbody tr').first().getByRole('link', { name: userEmail, exact: true }).click();
+  const strip = page.getByRole('tablist', { name: 'User sections' });
+  await expect(strip).toBeVisible();
+  const fade = page.locator('[data-tab-strip-fade]').filter({ has: strip });
+  // Not vacuous: the strip is wider than the phone.
+  const widths = await strip.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(widths.scroll).toBeGreaterThan(widths.client);
+  await expect(fade).toHaveAttribute('data-more-end', 'true');
+  await expect(fade).toHaveAttribute('data-more-start', 'false');
+  // The cue is painted: the end edge's pseudo element is opaque.
+  await expect.poll(() => fade.evaluate((el) => getComputedStyle(el, '::after').opacity)).toBe('1');
+  await strip.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  await expect(fade).toHaveAttribute('data-more-end', 'false');
+  await expect(fade).toHaveAttribute('data-more-start', 'true');
+  // The current tab stays reachable: choosing the last tab keeps it inside the strip.
+  await page.getByRole('tab', { name: 'Attributes' }).click();
+  const [tab, box] = [await page.getByRole('tab', { name: 'Attributes' }).boundingBox(), await strip.boundingBox()];
+  expect(tab && box).toBeTruthy();
+  if (tab && box) expect(tab.x + tab.width).toBeLessThanOrEqual(box.x + box.width + 1);
+});
+
+test('D: a wide header action row does not squeeze the description', async ({ page }) => {
+  await signIn(page, 1440);
+  await page.goto(consoleUrl('t/system/users'));
+  await expect(page.getByRole('heading', { level: 1, name: 'Administrators' })).toBeVisible();
+  const description = page.getByTestId('page-header-description');
+  await expect(description).toBeVisible();
+  const { width, sixtyCh } = await description.evaluate((el) => {
+    const probe = document.createElement('span');
+    probe.textContent = '0'.repeat(60);
+    el.appendChild(probe);
+    const w = probe.getBoundingClientRect().width;
+    probe.remove();
+    return { width: el.getBoundingClientRect().width, sixtyCh: w };
+  });
+  expect(width).toBeGreaterThanOrEqual(sixtyCh);
+});
+
+test('I: list counts name the list noun', async ({ page }) => {
+  await signIn(page, 1440);
+  await page.goto(consoleUrl(`t/${slug}/keys`));
+  await expect(page.getByTestId('data-table-count')).toHaveText(/^\d+ signing keys?$/);
+  await page.goto(consoleUrl(`t/${slug}/audit`));
+  await expect(page.getByTestId('data-table-count')).toHaveText(/^\d+ events?$/);
+  await page.goto(consoleUrl(`t/${slug}/users`));
+  await expect(page.getByTestId('data-table-count')).toHaveText('1 user');
 });

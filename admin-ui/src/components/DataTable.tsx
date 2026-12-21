@@ -23,10 +23,12 @@ export type DataTableFeatures = typeof dataTableFeatures;
  * - `badge`: shown inline with the other badges on one line under the title block
  * - `field`: a label/value pair (the default)
  * - `hidden`: not on the card (the desktop table still shows it)
+ * - `corner`: an action (one small button) pinned to the card's top-right corner, where the row
+ *   chevron sits on linked lists; the card keeps room for it
  * Without any title column, the first column is the title. Cells whose value is empty (null,
  * undefined, "") are not rendered on cards, so no card shows or starts with "—".
  */
-export type MobileRole = "title" | "subtitle" | "badge" | "hidden" | "field";
+export type MobileRole = "title" | "subtitle" | "badge" | "hidden" | "field" | "corner";
 
 // The column roles live in TanStack's own column meta (module augmentation): one mechanism, set
 // per column as `meta: { mobile: "title", truncate: true }`.
@@ -37,7 +39,9 @@ declare module "@tanstack/table-core" {
     /**
      * Long values (URLs, ids): at desktop width the column takes the table's spare width and its
      * content is cut to one line with an ellipsis (the `max-width: 0` table-cell technique), so
-     * the table never scrolls sideways. A string value is wrapped and gets the full text as its
+     * the table never scrolls sideways. The column never gets narrower than TRUNCATE_MIN (10rem),
+     * so a cut value still shows a readable part (the UX gate fails a cut cell that shows fewer
+     * than 12 characters). A string value is wrapped and gets the full text as its
      * title; a custom cell (accessor not a string, e.g. the tenant list's issuer) cuts its own
      * element (`truncate`) and sets its own title.
      */
@@ -95,8 +99,11 @@ interface DataTableProps<TData extends RowData> {
    * keep working.
    */
   rowLink?: (row: TData) => RowLink;
-  /** Plural noun of the "N items" count shown instead of the pager when there is one page. */
-  itemNoun?: string;
+  /**
+   * Plural noun of the "N <noun>" count shown instead of the pager when there is one page ("users",
+   * "signing keys"); required so every list counts its own items, never "items".
+   */
+  itemNoun: string;
   /** data-* attributes of a row's <tr> (stable hooks for specs, e.g. { "data-kind": row.kind }). */
   rowAttributes?: (row: TData) => Record<`data-${string}`, string>;
 }
@@ -123,7 +130,11 @@ const MOBILE_CELL: Record<MobileRole, string> = {
   badge: "max-md:order-3 max-md:w-auto max-md:py-0.5",
   field: "max-md:order-4 max-md:w-full",
   hidden: "max-md:hidden",
+  corner: "max-md:absolute max-md:top-1.5 max-md:right-1.5 max-md:p-0!",
 };
+
+/** The floor of a `truncate` column at desktop width (see ColumnMeta.truncate). */
+const TRUNCATE_MIN = "md:min-w-40";
 
 /** A cell value that is empty on a card (not rendered there). */
 function isEmptyValue(value: unknown): boolean {
@@ -133,10 +144,14 @@ function isEmptyValue(value: unknown): boolean {
 /** Clicks on these (or inside them) are the element's own, not a row navigation. */
 const INTERACTIVE = "a, button, input, select, textarea, label, summary, [role=button], [contenteditable=true]";
 
-function countText(count: number, itemNoun = "items"): string {
-  // itemNoun is plural; the singular drops a trailing "s" ("clients" -> "client").
-  const noun = count === 1 ? itemNoun.replace(/s$/, "") : itemNoun;
-  return `${count} ${noun}`;
+/** The singular of a plural noun: "deliveries" -> "delivery", "signing keys" -> "signing key". */
+export function singularNoun(plural: string): string {
+  if (/ies$/.test(plural)) return plural.replace(/ies$/, "y");
+  return plural.replace(/s$/, "");
+}
+
+function countText(count: number, itemNoun: string): string {
+  return `${count} ${count === 1 ? singularNoun(itemNoun) : itemNoun}`;
 }
 
 /** The text label of a column on phone cards: its header when that is a string. */
@@ -177,6 +192,7 @@ export function DataTable<TData extends RowData>({
   const leafColumns = table.getAllLeafColumns();
   // Without an explicit title column, the first column is the card's title.
   const hasTitle = leafColumns.some((c) => c.columnDef.meta?.mobile === "title");
+  const hasCorner = leafColumns.some((c) => c.columnDef.meta?.mobile === "corner");
   const roleOf = (columnId: string, index: number): MobileRole =>
     leafColumns.find((c) => c.id === columnId)?.columnDef.meta?.mobile ?? (!hasTitle && index === 0 ? "title" : "field");
 
@@ -207,7 +223,7 @@ export function DataTable<TData extends RowData>({
                     scope="col"
                     className={cn(
                       header.column.columnDef.meta?.fit && "w-px whitespace-nowrap",
-                      header.column.columnDef.meta?.truncate && "md:w-full",
+                      header.column.columnDef.meta?.truncate && cn("md:w-full", TRUNCATE_MIN),
                     )}
                   >
                     {header.isPlaceholder ? null : <table.FlexRender header={header} />}
@@ -246,7 +262,8 @@ export function DataTable<TData extends RowData>({
                     onClick={link ? onRowClick(link) : undefined}
                     className={cn(
                       "max-md:relative max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-2 max-md:rounded-md max-md:border max-md:p-2 max-md:last:border!",
-                      link && "hover:bg-muted cursor-pointer max-md:pr-10",
+                      (link || hasCorner) && "max-md:pr-10",
+                      link && "hover:bg-muted cursor-pointer",
                     )}
                   >
                     {row.getAllCells().map((cell, index) => {
@@ -269,7 +286,7 @@ export function DataTable<TData extends RowData>({
                             // Display columns (no accessor) have no value to judge.
                             cell.column.accessorFn !== undefined && isEmptyValue(value) && "max-md:hidden",
                             meta?.fit && "w-px whitespace-nowrap",
-                            meta?.truncate && "md:w-full md:max-w-0",
+                            meta?.truncate && cn("md:w-full md:max-w-0", TRUNCATE_MIN),
                           )}
                         >
                           {meta?.truncate && typeof value === "string" ? (

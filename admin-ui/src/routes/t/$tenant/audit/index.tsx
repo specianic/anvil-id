@@ -9,6 +9,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
+import { ChevronRight } from "lucide-react";
 import { type FormEvent, type MouseEvent, type ReactNode, useId, useMemo, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import { SYSTEM_TENANT, labelFor, useTenant } from "@/lib/tenant";
@@ -270,7 +271,7 @@ function RefCell({
   if (target && resolved) {
     return (
       <span
-        className="block text-xs max-md:break-all md:truncate"
+        className="block text-sm max-md:wrap-anywhere md:truncate"
         title={resolved.name}
         data-testid="audit-ref"
         data-resolved="true"
@@ -285,17 +286,17 @@ function RefCell({
       </span>
     );
   }
-  if (!raw) return <span className="text-xs">{prefix ?? "—"}</span>;
+  if (!raw) return <span className="text-sm">{prefix ?? "—"}</span>;
   if (carried) {
     return (
-      <span className="block text-xs max-md:break-all md:truncate" data-testid="audit-ref" data-resolved="false" title={raw}>
+      <span className="block text-sm max-md:wrap-anywhere md:truncate" data-testid="audit-ref" data-resolved="false" title={raw}>
         {prefix ? <span className="text-muted-foreground">{prefix} </span> : null}
         {carried}
       </span>
     );
   }
   return (
-    <span className="block text-xs md:truncate" data-testid="audit-ref" data-resolved="false" title={raw}>
+    <span className="block text-sm md:truncate" data-testid="audit-ref" data-resolved="false" title={raw}>
       {prefix ? <span className="text-muted-foreground">{prefix} </span> : null}
       <span className="font-mono">
         {shortId(raw)}
@@ -354,31 +355,35 @@ function AuditFilters({ search }: { search: AuditSearch }) {
       <div className="w-full sm:w-52">
         <TextField label="To" name="to" type="datetime-local" value={draft.to ?? ""} onChange={set("to")} />
       </div>
-      <div className="w-full sm:w-52">
+      {/* Actor and Target share a row on a phone (short text fields), so the filters take less height. */}
+      <div className="w-[calc(50%-0.375rem)] sm:w-52">
         <TextField
           label="Actor"
           name="actor"
-          placeholder="User, client or admin id"
+          placeholder="User or client id"
           value={draft.actor ?? ""}
           onChange={set("actor")}
           autoComplete="off"
         />
       </div>
-      <div className="w-full sm:w-52">
+      <div className="w-[calc(50%-0.375rem)] sm:w-52">
         <TextField
           label="Target"
           name="target"
-          placeholder="User, client or session id"
+          placeholder="User, client, session"
           value={draft.target ?? ""}
           onChange={set("target")}
           autoComplete="off"
         />
       </div>
-      <div className="flex gap-2">
-        <Button type="submit">Apply filters</Button>
+      <div className="flex gap-2 max-md:w-full">
+        <Button type="submit" className="max-md:flex-1">
+          Apply filters
+        </Button>
         <Button
           type="button"
           variant="outline"
+          className="max-md:flex-1"
           onClick={() => {
             setDraft({});
             void navigate({ search: {} });
@@ -424,14 +429,20 @@ function AuditTable({ search, filters }: { search: AuditSearch; filters: ReactNo
   const columns = useMemo(
     () =>
       col.columns([
-        col.accessor("at", { header: "Time", meta: { mobile: "subtitle" }, cell: (info) => formatDateTime(info.getValue()) }),
+        // On a phone card the time shares the badge line with the outcome (a card stays short).
+        col.accessor("at", {
+          header: "Time",
+          meta: { mobile: "badge" },
+          cell: (info) => <span className="max-md:text-muted-foreground">{formatDateTime(info.getValue())}</span>,
+        }),
         col.accessor("action", {
           header: "Action",
           meta: { mobile: "title" },
           cell: (info) => (
             <span className="flex flex-col">
               <span>{AUDIT_ACTIONS[info.getValue()].label}</span>
-              <span className="text-muted-foreground font-mono text-xs">{info.getValue()}</span>
+              {/* The raw action name: on the desktop table and in the details, not on phone cards. */}
+              <span className="text-muted-foreground font-mono text-xs max-md:hidden">{info.getValue()}</span>
             </span>
           ),
         }),
@@ -466,19 +477,22 @@ function AuditTable({ search, filters }: { search: AuditSearch; filters: ReactNo
             />
           ),
         }),
-        col.accessor("ip", { header: "IP address", cell: (info) => info.getValue() ?? "—" }),
+        col.accessor("ip", { header: "IP address", meta: { mobile: "hidden" }, cell: (info) => info.getValue() ?? "—" }),
         col.display({
           id: "details",
           header: () => <span className="sr-only">Details</span>,
-          meta: { fit: true },
+          // On a phone card the button is a chevron in the card's corner (like a linked row's).
+          meta: { fit: true, mobile: "corner" },
           cell: (info) => (
             <Button
               variant="outline"
               size="sm"
+              className="max-md:size-8 max-md:border-0 max-md:bg-transparent max-md:p-0"
               onClick={() => setSelected(info.row.original)}
               aria-label={`Details of ${AUDIT_ACTIONS[info.row.original.action].label} at ${formatDateTime(info.row.original.at)}`}
             >
-              Details
+              <span className="max-md:hidden">Details</span>
+              <ChevronRight aria-hidden="true" className="text-muted-foreground md:hidden" />
             </Button>
           ),
         }),
@@ -523,6 +537,7 @@ function AuditTable({ search, filters }: { search: AuditSearch; filters: ReactNo
             )
           }
           emptyMessage="No audit events match these filters."
+          itemNoun="events"
           rowAttributes={(e) => ({ "data-event-id": e.id })}
           pager={pager}
           nextCursor={query.data?.next_cursor}
@@ -549,7 +564,7 @@ function AuditTable({ search, filters }: { search: AuditSearch; filters: ReactNo
               ).map(([label, value]) => (
                 <div key={label} className="grid grid-cols-3 gap-4 py-2">
                   <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="col-span-2 break-all">{value}</dd>
+                  <dd className="col-span-2 wrap-anywhere">{value}</dd>
                 </div>
               ))}
             </dl>
@@ -594,8 +609,7 @@ function AuditPage() {
       <PageHeader
         title={title}
         tenant={tenant}
-        crumbs={[{ label: "Overview", to: "/t/$tenant", params: { tenant } }, { label: title }]}
-        description="Who did what in this tenant, and when. Select an event for its details."
+        description="Who did what in this tenant, and when."
       />
       <AuditTable key={`t-${key}`} search={search} filters={<AuditFilters key={`f-${key}`} search={search} />} />
     </div>

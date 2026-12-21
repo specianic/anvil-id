@@ -84,7 +84,7 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     await expect(page).toHaveURL((url) => url.pathname === '/console/tenants');
     await expect(page.getByRole('heading', { level: 1, name: 'Tenants' })).toBeVisible();
     // The tenant list belongs to the installation: its navigation is not a tenant's.
-    for (const name of ['Tenants', 'New tenant', 'System tenant']) {
+    for (const name of ['Tenants', 'Create tenant', 'System tenant']) {
       await expect(mainNav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await expect(mainNav.getByRole('link', { name: 'Tenants', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -101,7 +101,7 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     await page.goto(consoleUrl('tenants'));
     await page.getByTestId('new-tenant').click();
     await expect(page).toHaveURL((url) => url.pathname === '/console/tenants/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'New tenant' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create tenant' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Tenants' })).toHaveAttribute(
       'href',
       '/console/tenants',
@@ -188,7 +188,10 @@ test('admin console: create, switch to and delete a tenant', async ({ page, brow
     await expect(row).toContainText(`Console ${slug}`);
     const issuer = tenantIssuer(slug);
     await expect(row.getByTestId(`tenant-issuer-${slug}`)).toHaveText(issuer);
-    const discovery = ((await row.getByTestId(`tenant-discovery-${slug}`).textContent()) ?? '').trim();
+    // The discovery URL is the row's copy action (09.3-23: no cut column of its own).
+    const copy = row.getByTestId(`copy-discovery-${slug}`);
+    await expect(copy).toHaveAccessibleName(`Copy discovery URL of ${slug}`);
+    const discovery = ((await copy.getAttribute('data-url')) ?? '').trim();
     expect(discovery).toBe(`${issuer}/.well-known/openid-configuration`);
 
     const res = await fetch(discovery, { headers: { accept: 'application/json' } });
