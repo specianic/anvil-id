@@ -8,7 +8,7 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
-## [1.3.0] - 2026-12-20
+## [1.3.0] - 2026-12-21
 
 UI/UX overhaul of the admin console and the end-user pages, driven by a recorded UX audit. No
 migration, and every public API stays compatible; the admin API gains two additive operations.

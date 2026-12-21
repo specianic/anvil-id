@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v0.1
 milestone_name: milestone
 status: unknown
-stopped_at: "09.3-24 at Task 3 checkpoint (owner: push and tag 1.3.0)"
-last_updated: "2026-12-21T02:09:29.762Z"
-last_activity: "2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)"
+stopped_at: "Phase 9.3 complete; owner go-ahead for push and v1.3.0 tag after green CI"
+last_updated: "2026-12-21T02:56:26.883Z"
+last_activity: "2026-12-21 (Phase 9.3 UI/UX overhaul complete; owner go-ahead to push and tag v1.3.0 on green CI)"
 progress:
   total_phases: 13
   completed_phases: 7
@@ -36,7 +36,7 @@ published (docs run 46199310614, HTTP 200).
 **Parallel:** Phase 8 "1.x Certified" — owner-gated: OpenID certification, external security review (+ gap plans),
 SAML real-IdP checklist (e.g. AWS IAM Identity Center / Okta) and experimental-flag removal.
 Later (PRD): 2.0 incl. SAML identity provider, Terraform provider; admin MCP server (owner-deferred).
-**Last Activity:** 2026-12-19 (Phase 9.2 complete, 1.2.0 released: tag v1.2.0 on 9859159, release run 50467930890; remaining roadmap is owner-gated Phase 8)
+**Last Activity:** 2026-12-21 (Phase 9.3 UI/UX overhaul complete; owner go-ahead to push and tag v1.3.0 on green CI)
 
 ## Performance Metrics
 

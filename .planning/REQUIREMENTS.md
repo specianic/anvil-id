@@ -144,12 +144,12 @@ after home-realm discovery routes a user to a SAML IdP.
 
 - [x] **ADM-13**: An administrator creates, rotates and deletes admin API clients (system tenant, `client_credentials`, admin scopes from presets or granular) from a guided console page; the secret is shown once and every change is audited; the environment admin client is shown as managed by the environment and cannot be changed there [1.2.0]
 - [x] **ORG-07**: Per-SAML-connection opt-in (`send_login_hint`, default off): the email entered on the email-first page goes into the AuthnRequest as `<saml:Subject><saml:NameID>`, so IdPs that honour it do not ask again; the asserted identity still comes only from the verified assertion [1.2.0]
-- [ ] **UI-09**: Wayfinding: a console admin reaches their own account from the console header and returns to the console; `/ui/account` is an account overview; every account page offers a way back to the app or console; every console route has a unique title and a breadcrumb; the system tenant is visibly and navigationally distinct [1.3.0]
-- [ ] **UI-10**: Task language and information architecture: the console says "Applications", the navigation groups match their contents, long settings pages are split, and labels describe the outcome with protocol terms in help text [1.3.0]
-- [ ] **UI-11**: Shared primitives: one page header, empty state, status badge, data table (row click, pager, mobile cards), form actions, choice card and danger zone in the console; button variants and form primitives on the end-user pages; no parallel copies [1.3.0]
-- [ ] **UI-12**: Guided flows: creating an application shows the minimum up front and ends with concrete next steps (fixed `.env` block, per-kind snippets); email, webhook, attribute and user pages follow the audit's guided-flow fixes where the server supports them [1.3.0]
-- [ ] **UI-13**: End-user pages: the signed-in, sign-in error, security, sessions, error, registration and logout pages follow the audit, with a designed account layout on desktop and phone, all without JavaScript [1.3.0]
-- [ ] **UI-14**: Objective UX gate in the default e2e suite: no horizontal overflow at 390 px, unique console titles, zero axe violations and no console errors on the captured pages, a way back from every account page; the tour is re-run and re-reviewed at the end [1.3.0]
+- [x] **UI-09**: Wayfinding: a console admin reaches their own account from the console header and returns to the console; `/ui/account` is an account overview; every account page offers a way back to the app or console; every console route has a unique title and a breadcrumb; the system tenant is visibly and navigationally distinct [1.3.0]
+- [x] **UI-10**: Task language and information architecture: the console says "Applications", the navigation groups match their contents, long settings pages are split, and labels describe the outcome with protocol terms in help text [1.3.0]
+- [x] **UI-11**: Shared primitives: one page header, empty state, status badge, data table (row click, pager, mobile cards), form actions, choice card and danger zone in the console; button variants and form primitives on the end-user pages; no parallel copies [1.3.0]
+- [x] **UI-12**: Guided flows: creating an application shows the minimum up front and ends with concrete next steps (fixed `.env` block, per-kind snippets); email, webhook, attribute and user pages follow the audit's guided-flow fixes where the server supports them [1.3.0]
+- [x] **UI-13**: End-user pages: the signed-in, sign-in error, security, sessions, error, registration and logout pages follow the audit, with a designed account layout on desktop and phone, all without JavaScript [1.3.0]
+- [x] **UI-14**: Objective UX gate in the default e2e suite: no horizontal overflow at 390 px, unique console titles, zero axe violations and no console errors on the captured pages, a way back from every account page; the tour is re-run and re-reviewed at the end [1.3.0]
 
 ## v2 Requirements (after 1.0)
 
@@ -293,11 +293,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ADM-13 | Phase 9.2 | Complete (local; Postgres e2e and conformance in CI after push) |
 | ORG-07 | Phase 9.2 | Complete (local; saml-interop for every IdP and Postgres e2e in CI after push) |
 | UI-9 | Phase 9.3 | Pending |
-| UI-10 | Phase 9.3 | Pending |
-| UI-11 | Phase 9.3 | Pending |
-| UI-12 | Phase 9.3 | Pending |
-| UI-13 | Phase 9.3 | Pending |
-| UI-14 | Phase 9.3 | Pending |
+| UI-10 | Phase 9.3 | Complete |
+| UI-11 | Phase 9.3 | Complete |
+| UI-12 | Phase 9.3 | Complete |
+| UI-13 | Phase 9.3 | Complete |
+| UI-14 | Phase 9.3 | Complete |
 
 **Partial pull-ins:**
 - OIDC-14: per research conflict C2 (user decision), release 0.1 (Phase 2) already ships the subset the
