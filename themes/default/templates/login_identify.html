@@ -89,6 +89,11 @@
 <p id="login-passkey-status" class="anvil-muted" data-webauthn-status aria-live="polite"></p>
 </form>
 <script src="{{ page.asset_base }}/webauthn.js" defer></script>
+{% endif %}{% if recovery_code_start %}
+<form id="login-recovery-code-start" class="anvil-recovery-code-start" method="post" action="{{ recovery_code_start }}">
+<input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
+<button type="submit" id="login-recovery-code-start-submit" class="anvil-button-link">{{ t("login.lost_passkey") }}</button>
+</form>
 {% endif %}
 {% endif %}
 {% if page.links.recovery or page.links.registration %}

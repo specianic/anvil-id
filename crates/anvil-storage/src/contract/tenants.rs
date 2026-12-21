@@ -183,6 +183,8 @@ pub async fn tenant_update_settings_round_trip(s: &TestStorage) {
         email_otp: false,
         magic_link: false,
         auto_link: true,
+        // A non-default value must round-trip.
+        passkey_recovery_codes: false,
         upstream_registration: None,
         default_locale: "en".to_owned(),
         // Phase 5 sections live in the settings JSON: non-default values must round-trip.

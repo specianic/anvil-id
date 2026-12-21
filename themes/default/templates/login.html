@@ -19,6 +19,10 @@
       shown read-only (`login-email-locked`), with the form `login-change-email-form` / button
       `login-change-email` (posts `choice=change`) back to the email page. None on the combined
       form, which then renders exactly as before.
+    - `recovery_code_start` (URL or none): the tenant lets passkey-only users sign in with a
+      recovery code; the form `login-recovery-code-start` / button
+      `login-recovery-code-start-submit` ("Lost your passkey? Use a recovery code") posts the CSRF
+      token there and works without JavaScript.
     - `continue_app` (or none): the name of the application a live request signs in to; shown as
       "to continue to {app}" (`continue-to`) under the heading.
     The password form is written out here (instead of forms.render) so the CAPTCHA widget and the
@@ -88,6 +92,11 @@
 <p id="login-passkey-status" class="anvil-muted" data-webauthn-status aria-live="polite"></p>
 </form>
 <script src="{{ page.asset_base }}/webauthn.js" defer></script>
+{% endif %}{% if recovery_code_start %}
+<form id="login-recovery-code-start" class="anvil-recovery-code-start" method="post" action="{{ recovery_code_start }}">
+<input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
+<button type="submit" id="login-recovery-code-start-submit" class="anvil-button-link">{{ t("login.lost_passkey") }}</button>
+</form>
 {% endif %}
 {% if page.links.recovery or page.links.registration %}
 <nav class="anvil-links" aria-label="{{ t("nav.account_help") }}">

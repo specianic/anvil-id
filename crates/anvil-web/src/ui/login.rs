@@ -96,8 +96,8 @@ use anvil_core::flow::form::FieldKind;
 use anvil_core::flow::form::{FormDescription, FormMessage, MessageLevel};
 use anvil_core::flow::login::{
     ENROLL_FORM_ID, IDENTIFY_FORM_ID, IdentifyInput, PASSKEY_ENROLMENT_FAILED,
-    SECOND_FACTOR_FORM_ID, SECOND_FACTOR_PASSKEY_FAILED, SECOND_FACTOR_PASSKEY_FIELD,
-    SSO_CHOICE_FORM_ID, UPSTREAM_LINK_FORM_ID,
+    RECOVERY_CODE_FORM_ID, SECOND_FACTOR_FORM_ID, SECOND_FACTOR_PASSKEY_FAILED,
+    SECOND_FACTOR_PASSKEY_FIELD, SSO_CHOICE_FORM_ID, UPSTREAM_LINK_FORM_ID,
 };
 use anvil_core::model::{
     AuthRequestId, BrowserSession, CaptchaSettings, FlowId, FlowKind, RequestContext, UserId,
@@ -510,9 +510,10 @@ async fn empty_sign_in(
 }
 
 /// The page of a sign-in submission the brute-force gate answered (lock, CAPTCHA demand) or the
-/// driver refused, shared by the password and passkey sign-in. The sign-in form keeps its
-/// upstream buttons, so a locked or CAPTCHA-gated user still sees the other ways to sign in.
-async fn sign_in_gate_page(
+/// driver refused, shared by the password, passkey and recovery-code sign-in. The sign-in form
+/// keeps its upstream buttons, so a locked or CAPTCHA-gated user still sees the other ways to
+/// sign in.
+pub(super) async fn sign_in_gate_page(
     state: &AppState,
     tenant: &ResolvedTenant,
     loc: &Locale,
@@ -546,7 +547,7 @@ async fn sign_in_gate_page(
                     .settings
                     .captcha
                     .as_ref()
-                    .filter(|_| form.id == "login"),
+                    .filter(|_| form.id == "login" || form.id == RECOVERY_CODE_FORM_ID),
                 upstream: identify_buttons(state, tenant, loc, &form).await,
                 ..Extras::default()
             };
@@ -1105,6 +1106,7 @@ pub(super) fn prg_path(form_id: &str) -> Option<&'static str> {
         "login" | IDENTIFY_FORM_ID | SSO_CHOICE_FORM_ID | UPSTREAM_LINK_FORM_ID => Some("login"),
         SECOND_FACTOR_FORM_ID | ENROLL_FORM_ID => Some("login/second-factor"),
         EMAIL_CODE_FORM_ID => Some("login/email-code"),
+        RECOVERY_CODE_FORM_ID => Some(super::recovery_code_sign_in::PATH),
         "registration" => Some("registration"),
         "recovery" | "recovery-reset" => Some("recovery"),
         "verification" => Some("verification"),
@@ -1499,6 +1501,7 @@ pub(super) fn form_template(form_id: &str) -> (&'static str, &'static str) {
         SECOND_FACTOR_FORM_ID => ("second_factor.html", "title.second_factor"),
         ENROLL_FORM_ID => ("mfa_enroll.html", "title.mfa_enroll"),
         EMAIL_CODE_FORM_ID => ("email_code.html", "title.email_code"),
+        RECOVERY_CODE_FORM_ID => ("login_recovery_code.html", "title.login_recovery_code"),
         "registration" => ("registration.html", "title.registration"),
         "verification" => ("verification.html", "title.verification"),
         "recovery" => ("recovery.html", "title.recovery"),
@@ -1699,6 +1702,7 @@ pub(super) fn render_tenant_form_with(
     let mut email_code = None;
     let mut resend_action = None;
     let mut change_email = None;
+    let mut recovery_code = None;
     match (form.id.as_str(), flow_of(&form)) {
         (EMAIL_CODE_FORM_ID, Some(flow)) => {
             factor_token = extras.factor_token.clone();
@@ -1714,6 +1718,15 @@ pub(super) fn render_tenant_form_with(
                     action: carry_ui_locales(&format!("{base}/login/passkey?flow={flow}"), loc),
                 });
             }
+            if has(&LoginMethod::RecoveryCode) {
+                recovery_code = Some(carry_ui_locales(
+                    &format!("{base}/login/recovery-code/start?flow={flow}"),
+                    loc,
+                ));
+            }
+            captcha = extras.captcha;
+        }
+        (RECOVERY_CODE_FORM_ID, Some(_)) => {
             captcha = extras.captcha;
         }
         (SECOND_FACTOR_FORM_ID, Some(flow)) => {
@@ -1809,6 +1822,7 @@ pub(super) fn render_tenant_form_with(
         secret_groups => secret_groups,
         upstream => Value::from(Serde(&upstream)),
         email_code => Value::from(Serde(&email_code)),
+        recovery_code_start => recovery_code,
         resend_action => resend_action,
         continue_app => continue_app,
     };

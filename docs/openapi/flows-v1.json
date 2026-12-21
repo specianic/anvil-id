@@ -1204,6 +1204,21 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "\"Lost your passkey?\": submit `method: recovery_code_sign_in` with `identifier` and\n`recovery_code` (users who sign in with passkeys only; single factor).",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "recovery_code"
+                ]
+              }
+            }
           }
         ],
         "description": "A way to sign in. New kinds may be added (clients must ignore unknown kinds)."
@@ -1341,6 +1356,7 @@
           "identify",
           "totp",
           "recovery_code",
+          "recovery_code_sign_in",
           "email_code_request",
           "email_code",
           "upstream",

@@ -57,7 +57,10 @@ async fn login_with_password_completes_and_continue_to_issues_a_code() {
     );
     assert_eq!(field(&v, "identifier")["kind"], "email");
     assert_eq!(field(&v, "password")["kind"], "password");
-    assert_eq!(method_kinds(&v), vec!["password", "passkey"]);
+    assert_eq!(
+        method_kinds(&v),
+        vec!["password", "passkey", "recovery_code"]
+    );
 
     let resp = flow.submit(&app, &password(EMAIL, PASSWORD)).await;
     assert_eq!(resp.status, 200, "{}", resp.text());
@@ -134,7 +137,13 @@ async fn login_lists_email_code_and_magic_link_when_enabled() {
     let (_, v) = start(&app, "login", &json!({})).await;
     assert_eq!(
         method_kinds(&v),
-        vec!["password", "passkey", "email_code", "magic_link"]
+        vec![
+            "password",
+            "passkey",
+            "email_code",
+            "magic_link",
+            "recovery_code"
+        ]
     );
 }
 

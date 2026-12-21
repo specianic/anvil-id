@@ -61,6 +61,9 @@ pub struct FlowEnv {
     pub policy: PasswordPolicy,
     /// Email code / magic-link sign-in is enabled (tenant `email_otp` or `magic_link`).
     pub email_code: bool,
+    /// Passkey-only users may sign in with a recovery code (tenant `passkey_recovery_codes`,
+    /// `crate::policy::recovery_codes`). Which users qualify is the service's decision.
+    pub recovery_code_sign_in: bool,
 }
 
 impl Default for FlowEnv {
@@ -70,6 +73,7 @@ impl Default for FlowEnv {
             require_verified_email: false,
             policy: PasswordPolicy::default(),
             email_code: false,
+            recovery_code_sign_in: false,
         }
     }
 }
@@ -172,6 +176,15 @@ pub enum FlowInput {
     RecoveryCode {
         code: String,
     },
+    /// "Lost your passkey? Use a recovery code" (login, a primary step): show the recovery-code
+    /// sign-in form ([`LoginStep::RecoveryCode`]).
+    RecoveryCodeStart,
+    /// Sign in with `identifier` and one of its recovery codes (login, the recovery-code step or
+    /// a primary step): single factor, passkey-only users only (`flow::login`).
+    RecoveryCodeSignIn {
+        identifier: String,
+        code: String,
+    },
     /// Send a sign-in email (login, identify step) to `email`; `None` sends a new code to the
     /// address of the current one (email step).
     EmailCodeRequest {
@@ -196,6 +209,8 @@ impl FlowInput {
             | Self::PasskeyAssertion { .. }
             | Self::Totp { .. }
             | Self::RecoveryCode { .. }
+            | Self::RecoveryCodeStart
+            | Self::RecoveryCodeSignIn { .. }
             | Self::EmailCodeRequest { .. }
             | Self::EmailCode { .. }
             | Self::EmailLink { .. } => FlowKind::Login,
@@ -251,6 +266,12 @@ impl std::fmt::Debug for FlowInput {
                 .debug_struct("RecoveryCode")
                 .field("code", &REDACTED)
                 .finish(),
+            Self::RecoveryCodeStart => f.write_str("RecoveryCodeStart"),
+            Self::RecoveryCodeSignIn { identifier, .. } => f
+                .debug_struct("RecoveryCodeSignIn")
+                .field("identifier", identifier)
+                .field("code", &REDACTED)
+                .finish(),
             Self::EmailCodeRequest { email } => f
                 .debug_struct("EmailCodeRequest")
                 .field("email", email)
@@ -285,6 +306,9 @@ pub enum SessionAuth {
     EmailCode,
     /// An emailed code or link, then a TOTP code or a recovery code.
     EmailCodeSecondFactor,
+    /// A recovery code of a passkey-only user on its own ("Lost your passkey?",
+    /// `crate::policy::recovery_codes`): single factor, never multi-factor.
+    RecoveryCode,
 }
 
 /// `(acr, amr)` of a session: password `[pwd]` + pwd ACR; password plus TOTP or recovery code
@@ -292,6 +316,9 @@ pub enum SessionAuth {
 /// passkey is backup eligible (synced), `hwk` otherwise; upstream provider `[fed]` + pwd ACR
 /// (single factor), plus a second factor `[fed, otp, mfa]` + MFA ACR; emailed code or link `[otp]`
 /// + pwd ACR (single factor, RFC 8176 `otp`), plus a second factor `[otp, mfa]` + MFA ACR.
+///
+/// A recovery code on its own (lost passkey) is `[otp]` with the pwd ACR: single factor, a
+/// one-time code (RFC 8176 `otp`, the value recovery codes carry as a second factor too).
 pub fn session_acr_amr(
     auth: SessionAuth,
     passkey_backup_eligible: bool,
@@ -312,6 +339,7 @@ pub fn session_acr_amr(
         SessionAuth::FederatedSecondFactor => (ACR_MFA, v(&[AMR_FED, AMR_OTP, AMR_MFA])),
         SessionAuth::EmailCode => (ACR_PWD, v(&[AMR_OTP])),
         SessionAuth::EmailCodeSecondFactor => (ACR_MFA, v(&[AMR_OTP, AMR_MFA])),
+        SessionAuth::RecoveryCode => (ACR_PWD, v(&[AMR_OTP])),
     }
 }
 
@@ -389,6 +417,12 @@ pub enum Effect {
     /// Consume a recovery code of `user_id` (atomically, with the notification email).
     /// Establishes the user. Fails with `SecondFactorInvalid`.
     ConsumeRecoveryCode { user_id: UserId, code: SecretString },
+    /// Recovery-code sign-in (`crate::policy::recovery_codes`): look the user up by (normalised)
+    /// email and, only when recovery codes back up their passkey, consume `code` (atomically,
+    /// with the notification email). Establishes the user. Every refusal (unknown, blocked or
+    /// not passkey-only user, no codes, wrong or used code, unverified email under
+    /// `require_verified_email`) fails with the same `InvalidCredentials`.
+    SignInWithRecoveryCode { email: String, code: SecretString },
     /// Confirm the enrolment of the sealed `pending` TOTP secret with `code`; the secret is taken
     /// out of the flow state (compare-and-swap, single use) only when the code is right. Creates
     /// the credential and a recovery-code set and establishes the user. Fails with
@@ -482,6 +516,11 @@ impl std::fmt::Debug for Effect {
                 .field("user_id", user_id)
                 .field("code", &REDACTED)
                 .finish(),
+            Self::SignInWithRecoveryCode { email, .. } => f
+                .debug_struct("SignInWithRecoveryCode")
+                .field("email", email)
+                .field("code", &REDACTED)
+                .finish(),
             Self::ConfirmTotpEnrolment { user_id, .. } => f
                 .debug_struct("ConfirmTotpEnrolment")
                 .field("user_id", user_id)
@@ -564,6 +603,10 @@ pub fn transition(state: FlowState, input: FlowInput, env: &FlowEnv) -> (FlowSta
         }
         (FlowState::Login(s), FlowInput::Totp { code }) => login::totp(s, code),
         (FlowState::Login(s), FlowInput::RecoveryCode { code }) => login::recovery_code(s, code),
+        (FlowState::Login(s), FlowInput::RecoveryCodeStart) => login::recovery_code_start(s, env),
+        (FlowState::Login(s), FlowInput::RecoveryCodeSignIn { identifier, code }) => {
+            login::recovery_code_sign_in(s, identifier, code, env)
+        }
         (FlowState::Login(s), FlowInput::EmailCodeRequest { email }) => {
             email_code::request(s, email, env)
         }
@@ -1042,6 +1085,11 @@ mod tests {
         assert_eq!(
             session_acr_amr(SessionAuth::EmailCodeSecondFactor, false),
             (ACR_MFA, s(&["otp", "mfa"]))
+        );
+        // A recovery code on its own (lost passkey) is single factor and never claims mfa.
+        assert_eq!(
+            session_acr_amr(SessionAuth::RecoveryCode, true),
+            (ACR_PWD, s(&["otp"]))
         );
     }
 

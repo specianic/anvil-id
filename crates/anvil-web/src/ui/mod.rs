@@ -25,6 +25,7 @@ mod mfa;
 pub(crate) mod nav;
 mod preview;
 mod recovery;
+mod recovery_code_sign_in;
 mod registration;
 mod select_account;
 mod setup;
@@ -64,6 +65,7 @@ pub fn routes() -> Router<AppState> {
         .merge(account_attributes::routes())
         .merge(select_account::routes())
         .merge(email_code::routes())
+        .merge(recovery_code_sign_in::routes())
         .merge(logout::routes())
         .merge(preview::routes())
         .merge(upstream::routes())

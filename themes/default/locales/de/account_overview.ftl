@@ -56,3 +56,10 @@ security-passkey_name_new = Name des neuen Passkeys
 security-rename = Umbenennen
 security-rename_label = Neuer Name für Passkey { $label }
 security-rename_save = Namen speichern
+
+# Wiederherstellungscodes von Nutzern nur mit Passkey (1.5).
+security-passkey_recovery_codes_intro = Jeder Code meldet Sie einmal an, falls Sie Ihren Passkey verlieren. Bewahren Sie sie sicher auf.
+security-create_recovery_codes = Wiederherstellungscodes erstellen
+recovery_codes-help_passkey = Falls Sie Ihren Passkey verlieren, können Sie sich mit jedem Code einmal anmelden. Bewahren Sie die Codes sicher auf: Sie werden nur jetzt angezeigt.
+account-signed_in_with_recovery_code = Sie haben sich mit einem Wiederherstellungscode angemeldet. Fügen Sie jetzt einen neuen Passkey hinzu, damit Sie sich wieder ohne Code anmelden können. Jeder Code funktioniert nur einmal.
+account-recovery_codes_created = Wiederherstellungscodes wurden erstellt.

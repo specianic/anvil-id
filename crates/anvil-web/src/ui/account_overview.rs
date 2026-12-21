@@ -111,7 +111,7 @@ async fn render(
         Ok(p) => p,
         Err(e) => return core_error_page_in(state, Some(tenant), loc, &e),
     };
-    let security = match accounts.overview(tid, session).await {
+    let security = match accounts.overview(&tenant.tenant, session).await {
         Ok(o) => o,
         Err(e) => return core_error_page_in(state, Some(tenant), loc, &e),
     };

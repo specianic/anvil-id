@@ -70,6 +70,19 @@
 //! Password, email-code and magic-link sign-in for an address whose domain forces SSO are refused
 //! by the service with [`USE_SSO`].
 //!
+//! # Recovery-code sign-in ("Lost your passkey?")
+//!
+//! A passkey-only user who lost their passkey signs in with a recovery code on its own
+//! (`crate::policy::recovery_codes`). [`FlowInput::RecoveryCodeStart`](super::engine::FlowInput)
+//! moves a primary step to [`LoginStep::RecoveryCode`] (form [`RECOVERY_CODE_FORM_ID`]: email and
+//! code); [`recovery_code_sign_in`] plans [`Effect::SignInWithRecoveryCode`] and a single-factor
+//! session ([`SessionAuth::RecoveryCode`], `amr = [otp]`). No second factor follows: the only one
+//! such a user has is the lost passkey, so the MFA policy is not applied here and the session
+//! stays single factor; a client that needs more is answered by the authorization endpoint as for
+//! any single-factor session. Every refusal shows the one message [`RECOVERY_CODE_FAILED`]. Both
+//! inputs are refused (`flow.invalid_input`) when the tenant setting is off, during a step-up and
+//! while an upstream identity waits for link confirmation.
+//!
 //! Inputs that do not belong to the current step re-render the step's form with
 //! `flow.invalid_input` and plan no effects.
 //!
@@ -106,6 +119,10 @@ pub const UPSTREAM_LINK_FORM_ID: &str = "upstream-link";
 pub const IDENTIFY_FORM_ID: &str = "login-identify";
 /// Id of the single-sign-on choice form ([`LoginStep::SsoChoice`]).
 pub const SSO_CHOICE_FORM_ID: &str = "login-sso-choice";
+/// Id of the recovery-code sign-in form ([`LoginStep::RecoveryCode`]).
+pub const RECOVERY_CODE_FORM_ID: &str = "login-recovery-code";
+/// Message key of every refused recovery-code sign-in (enumeration safe).
+pub const RECOVERY_CODE_FAILED: &str = "login.recovery_code_invalid";
 /// Message key of a local sign-in (password, email code, magic link) refused because the email's
 /// domain signs in through its organization's identity provider.
 pub const USE_SSO: &str = "hrd.use_sso";
@@ -224,6 +241,9 @@ pub enum LoginStep {
     /// The email's domain routes to `connection_id` and its org still allows passwords: continue
     /// with single sign-on or use the password instead.
     SsoChoice { connection_id: ConnectionId },
+    /// "Lost your passkey?": the email and a recovery code (single-factor sign-in of a
+    /// passkey-only user, see the module docs).
+    RecoveryCode,
 }
 
 impl LoginStep {
@@ -411,6 +431,65 @@ pub(super) fn recovery_code(state: LoginState, code: String) -> (FlowState, Vec<
         }
         _ => invalid_input(state),
     }
+}
+
+/// "Lost your passkey? Use a recovery code": from a primary step of a fresh sign-in, move to
+/// [`LoginStep::RecoveryCode`] (the typed identifier is kept) and render its form.
+pub(super) fn recovery_code_start(
+    mut state: LoginState,
+    env: &FlowEnv,
+) -> (FlowState, Vec<Effect>) {
+    if !recovery_code_allowed(&state, env) {
+        return invalid_input(state);
+    }
+    state.step = LoginStep::RecoveryCode;
+    state.passkey_challenge = None;
+    let f = recovery_code_form(&state, Vec::new());
+    (FlowState::Login(state), vec![Effect::Render(f)])
+}
+
+/// A recovery-code sign-in: from the recovery-code step (or directly from a primary step, the
+/// headless API's one call). A malformed email or an empty code plans no lookup and shows the
+/// same message as a refused code.
+pub(super) fn recovery_code_sign_in(
+    mut state: LoginState,
+    identifier: String,
+    code: String,
+    env: &FlowEnv,
+) -> (FlowState, Vec<Effect>) {
+    if !recovery_code_allowed(&state, env) {
+        return invalid_input(state);
+    }
+    state.step = LoginStep::RecoveryCode;
+    state.passkey_challenge = None;
+    let identifier = identifier.trim().to_owned();
+    state.identifier = (!identifier.is_empty()).then(|| identifier.clone());
+    match normalize_email(&identifier) {
+        Ok(email) if !code.trim().is_empty() => {
+            let effects = vec![
+                Effect::SignInWithRecoveryCode {
+                    email,
+                    code: secret(code),
+                },
+                Effect::CreateSession(SessionAuth::RecoveryCode),
+            ];
+            (FlowState::Login(state), effects)
+        }
+        _ => {
+            let f = recovery_code_form(&state, vec![error(RECOVERY_CODE_FAILED)]);
+            (FlowState::Login(state), vec![Effect::Render(f)])
+        }
+    }
+}
+
+/// Whether the recovery-code sign-in may start or run in `state`: the tenant allows it, the
+/// login is a fresh sign-in (no step-up, no pending link confirmation) and in a primary step or
+/// the recovery-code step itself.
+fn recovery_code_allowed(state: &LoginState, env: &FlowEnv) -> bool {
+    env.recovery_code_sign_in
+        && state.step_up_session.is_none()
+        && state.pending_link.is_none()
+        && (state.step.is_primary() || state.step == LoginStep::RecoveryCode)
 }
 
 /// The password of `user_id` was verified and the user has a second factor: move to the
@@ -659,6 +738,13 @@ pub(super) fn on_failure(state: &LoginState, failure: Failure) -> FormDescriptio
             };
             current_form(state, vec![error(key)])
         }
+        LoginStep::RecoveryCode => {
+            let key = match failure {
+                Failure::Overloaded => "service.overloaded",
+                _ => RECOVERY_CODE_FAILED,
+            };
+            recovery_code_form(state, vec![error(key)])
+        }
     }
 }
 
@@ -671,6 +757,7 @@ pub(super) fn current_form(state: &LoginState, messages: Vec<FormMessage>) -> Fo
         LoginStep::EmailCode => email_code::form_for(state.email_code.as_deref(), messages),
         LoginStep::EmailFirst => identify_form(state, messages),
         LoginStep::SsoChoice { .. } => sso_choice_form(state, messages),
+        LoginStep::RecoveryCode => recovery_code_form(state, messages),
     }
 }
 
@@ -876,6 +963,53 @@ pub(super) fn sso_choice_form(state: &LoginState, messages: Vec<FormMessage>) ->
             Vec::new(),
         )],
         all,
+    )
+}
+
+/// The recovery-code sign-in form for `identifier` (echoed) with `messages`, not bound to a flow:
+/// what a renderer shows when the brute-force gate answers before the flow runs.
+pub fn recovery_code_sign_in_form(
+    identifier: Option<String>,
+    messages: Vec<FormMessage>,
+) -> FormDescription {
+    let state = LoginState {
+        identifier,
+        step: LoginStep::RecoveryCode,
+        ..LoginState::default()
+    };
+    recovery_code_form(&state, messages)
+}
+
+/// The recovery-code sign-in form: the email (`identifier`, echoed) and the `recovery_code`,
+/// posted to `login/recovery-code`.
+pub(super) fn recovery_code_form(
+    state: &LoginState,
+    messages: Vec<FormMessage>,
+) -> FormDescription {
+    build_form(
+        RECOVERY_CODE_FORM_ID,
+        "login/recovery-code",
+        vec![
+            field(
+                "identifier",
+                FieldKind::Email,
+                "field.email",
+                state.identifier.clone(),
+                true,
+                Some("username"),
+                Vec::new(),
+            ),
+            field(
+                "recovery_code",
+                FieldKind::Text,
+                "field.recovery_code",
+                None,
+                true,
+                Some("off"),
+                Vec::new(),
+            ),
+        ],
+        messages,
     )
 }
 
@@ -2394,6 +2528,171 @@ mod tests {
         // `email_first` is not written while false (old readers see the same JSON).
         let json = serde_json::to_string(&FlowState::Login(LoginState::default())).unwrap();
         assert!(!json.contains("email_first"));
+    }
+
+    fn recovery_env(on: bool) -> FlowEnv {
+        FlowEnv {
+            recovery_code_sign_in: on,
+            ..FlowEnv::default()
+        }
+    }
+
+    fn start_recovery(state: LoginState, on: bool) -> (FlowState, Vec<Effect>) {
+        engine_transition(
+            FlowState::Login(state),
+            FlowInput::RecoveryCodeStart,
+            &recovery_env(on),
+        )
+    }
+
+    fn recovery_sign_in(
+        state: LoginState,
+        identifier: &str,
+        code: &str,
+        on: bool,
+    ) -> (FlowState, Vec<Effect>) {
+        engine_transition(
+            FlowState::Login(state),
+            FlowInput::RecoveryCodeSignIn {
+                identifier: identifier.into(),
+                code: code.into(),
+            },
+            &recovery_env(on),
+        )
+    }
+
+    #[test]
+    fn lost_passkey_start_shows_the_recovery_code_form() {
+        let state = LoginState {
+            identifier: Some("alice@example.com".into()),
+            passkey_challenge: Some("challenge".into()),
+            ..LoginState::default()
+        };
+        let (next, effects) = start_recovery(state, true);
+        let f = rendered(&effects);
+        assert_eq!(f.id, RECOVERY_CODE_FORM_ID);
+        assert_eq!(f.action, "login/recovery-code");
+        let names: Vec<&str> = f.fields.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(names, vec!["identifier", "recovery_code"]);
+        assert_eq!(f.fields[0].value.as_deref(), Some("alice@example.com"));
+        assert_eq!(f.fields[1].value, None, "a code is never echoed");
+        let FlowState::Login(s) = next else {
+            panic!("login")
+        };
+        assert_eq!(s.step, LoginStep::RecoveryCode);
+        assert_eq!(
+            s.passkey_challenge, None,
+            "the pending challenge is dropped"
+        );
+        // From the email page as well.
+        let (first, _) = email_first();
+        let (_, effects) = start_recovery(first, true);
+        assert_eq!(rendered(&effects).id, RECOVERY_CODE_FORM_ID);
+    }
+
+    #[test]
+    fn lost_passkey_is_refused_when_off_during_step_up_and_link_confirmation() {
+        for on in [false, true] {
+            let mut refused = vec![
+                LoginState {
+                    step_up_session: Some(SessionId::new_v7()),
+                    ..LoginState::default()
+                },
+                LoginState {
+                    pending_link: Some(Box::new(pending_link(Some("alice@example.com")))),
+                    ..LoginState::default()
+                },
+                second_factor_state(BOTH).1,
+            ];
+            if !on {
+                refused.push(LoginState::default());
+            }
+            for state in refused {
+                for (_, effects) in [
+                    start_recovery(state.clone(), on),
+                    recovery_sign_in(state.clone(), "alice@example.com", "ABCD-EFGH", on),
+                ] {
+                    let f = rendered(&effects);
+                    assert!(
+                        f.messages.iter().any(|m| m.key == "flow.invalid_input"),
+                        "{state:?}"
+                    );
+                    assert!(
+                        !effects
+                            .iter()
+                            .any(|e| matches!(e, Effect::SignInWithRecoveryCode { .. })),
+                        "nothing is looked up"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lost_passkey_sign_in_is_a_single_factor_session() {
+        let recovering = LoginState {
+            step: LoginStep::RecoveryCode,
+            ..LoginState::default()
+        };
+        // From the recovery-code step and directly from the sign-in step (headless).
+        for state in [recovering, LoginState::default()] {
+            let (next, effects) =
+                recovery_sign_in(state, " Alice@Example.com ", "abcd-efgh-ijkl-mnop", true);
+            assert_eq!(effects.len(), 2, "{effects:?}");
+            match &effects[0] {
+                Effect::SignInWithRecoveryCode { email, code } => {
+                    assert_eq!(email, "alice@example.com");
+                    assert_eq!(
+                        secrecy::ExposeSecret::expose_secret(code),
+                        "abcd-efgh-ijkl-mnop"
+                    );
+                }
+                other => panic!("{other:?}"),
+            }
+            assert!(
+                matches!(effects[1], Effect::CreateSession(SessionAuth::RecoveryCode)),
+                "no second factor follows: {effects:?}"
+            );
+            let FlowState::Login(s) = next else {
+                panic!("login")
+            };
+            assert_eq!(s.step, LoginStep::RecoveryCode);
+            assert_eq!(s.identifier.as_deref(), Some("Alice@Example.com"));
+        }
+    }
+
+    #[test]
+    fn lost_passkey_sign_in_refusals_share_one_message() {
+        let recovering = LoginState {
+            step: LoginStep::RecoveryCode,
+            ..LoginState::default()
+        };
+        for (identifier, code) in [("not an email", "ABCD"), ("alice@example.com", "  ")] {
+            let (_, effects) = recovery_sign_in(recovering.clone(), identifier, code, true);
+            let f = rendered(&effects);
+            assert_eq!(f.id, RECOVERY_CODE_FORM_ID);
+            assert_eq!(f.messages[0].key, RECOVERY_CODE_FAILED);
+        }
+        for failure in [
+            Failure::InvalidCredentials,
+            Failure::EmailNotVerified,
+            Failure::SecondFactorInvalid,
+        ] {
+            let f = on_failure(&recovering, failure);
+            assert_eq!(f.id, RECOVERY_CODE_FORM_ID);
+            assert_eq!(f.messages[0].key, RECOVERY_CODE_FAILED, "{failure:?}");
+        }
+        assert_eq!(
+            on_failure(&recovering, Failure::Overloaded).messages[0].key,
+            "service.overloaded"
+        );
+        // A recovery code is never accepted as a second factor from this step.
+        let (_, effects) = engine_transition(
+            FlowState::Login(recovering),
+            FlowInput::RecoveryCode { code: "x".into() },
+            &recovery_env(true),
+        );
+        assert_eq!(rendered(&effects).messages[0].key, "flow.invalid_input");
     }
 
     #[test]
