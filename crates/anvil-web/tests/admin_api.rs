@@ -338,6 +338,38 @@ async fn client_create_get_rotate_update_delete() {
     .await;
     assert_field_error(&resp, "redirect_uris");
 
+    // jwks_uri is not supported on update either (no remote key fetching): any value is refused,
+    // the https and SSRF-shaped ones alike, and nothing is saved.
+    for uri in [
+        "https://rp.example/jwks",
+        "http://rp.example/jwks",
+        "https://127.0.0.1/jwks",
+    ] {
+        let resp = call(
+            &app,
+            Method::PATCH,
+            &format!("{base}/{client_id}"),
+            Some(&t),
+            Some(json!({"name": "Not saved", "jwks_uri": uri})),
+        )
+        .await;
+        assert!(
+            resp.status.is_client_error(),
+            "jwks_uri {uri} on update must be refused: {} {}",
+            resp.status,
+            resp.text()
+        );
+    }
+    let resp = call(
+        &app,
+        Method::GET,
+        &format!("{base}/{client_id}"),
+        Some(&t),
+        None,
+    )
+    .await;
+    assert_eq!(body_json(&resp)["name"], "Renamed");
+
     let resp = call(
         &app,
         Method::DELETE,
