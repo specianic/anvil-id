@@ -8,6 +8,15 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Account: users can delete their own account from the Security page (recent sign-in and a
+  confirmation step, no JavaScript needed). It is the same deletion as the admin API's (sessions,
+  tokens, back-channel logout, `user_deleted` audit with the user as actor, `user.deleted`
+  webhook); the system tenant's last administrator is refused. On by default; turn it off per
+  tenant with the new setting `allow_account_deletion` (admin API, tenant YAML, console
+  "Account deletion").
+
 ## [1.4.0] - 2026-12-21
 
 Closes the lifecycle gaps found by a review of 1.3.0: things that could be created or seen but
