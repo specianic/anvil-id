@@ -8,6 +8,13 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-21
+
+Self-service account deletion, recovery codes for people who sign in with a passkey only, and key
+set URLs (`jwks_uri`) for `private_key_jwt` applications. One additive migration. Both new
+end-user features are on by default; see [docs/UPGRADING.md](docs/UPGRADING.md#140-to-150) to turn
+them off before or right after upgrading.
+
 ### Added
 
 - Clients: `private_key_jwt` keys from a `jwks_uri` (key set URL) as an alternative to an inline
@@ -451,7 +458,8 @@ milestones and the 1.0 feature set.
 - Password sign-in, registration, email verification and recovery; setup page for the first
   administrator; management API.
 
-[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/specianic/anvil-id/releases/tag/v1.5.0
 [1.4.0]: https://github.com/specianic/anvil-id/releases/tag/v1.4.0
 [1.3.0]: https://github.com/specianic/anvil-id/releases/tag/v1.3.0
 [1.2.0]: https://github.com/specianic/anvil-id/releases/tag/v1.2.0

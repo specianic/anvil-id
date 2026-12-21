@@ -5,6 +5,13 @@ AnvilID migrates its database automatically when `anvilid serve` starts (turn th
 database and the key-encryption key (KEK) before every upgrade; a downgrade means restoring that
 backup.
 
+**Upgrading to 1.5.0:**
+
+- From **1.4.0**: see [1.4.0 to 1.5.0](#140-to-150). One additive migration. Two new end-user
+  features are on by default: self-service account deletion and recovery codes for passkey-only
+  users. Turn them off first if your users must not have them.
+- From **1.3.0** or older: also read the sections for 1.4.0 and earlier below.
+
 **Upgrading to 1.4.0:**
 
 - From **1.3.0**: see [1.3.0 to 1.4.0](#130-to-140). There is no migration. The admin API gains two
@@ -903,6 +910,39 @@ the repository's test scripts, not the server.
   `structure` instead of `status_not_success`.
 - The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
   [Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.2.0.
+
+## 1.4.0 to 1.5.0
+
+Back up the database and the KEK first, as for every upgrade.
+
+### On by default: account deletion and passkey recovery codes
+
+After the upgrade, in every tenant:
+
+- users can delete their own account from the Security page (recent sign-in and a confirmation
+  step; the system tenant's last administrator is refused);
+- users who sign in with a passkey only (no password, no authenticator app) can create recovery
+  codes and sign in with one from "Lost your passkey? Use a recovery code".
+
+If a tenant must not offer them (for example accounts that are provisioned and removed by another
+system), turn them off with the tenant settings (under `settings:`) `allow_account_deletion: false` and
+`passkey_recovery_codes: false`: in the tenant configuration file before you upgrade, or right
+after it in the console (Sign-in & sign-up) or with `PATCH /api/admin/v1/tenants/{slug}`.
+
+### Database
+
+One additive migration: SQLite `0013_release_1_5_0.sql`, Postgres `0011_release_1_5_0.sql`. It adds
+the nullable column `client.jwks_uri`; existing applications are unchanged. Migrations are
+forward-only, so going back to 1.4.0 means restoring the backup. A rolling upgrade is possible:
+1.4.0 instances ignore the new column.
+
+### Theme overrides
+
+Changed templates: `login.html` and `login_identify.html` ("Lost your passkey?" button),
+`account_security.html` (Delete account section, recovery codes for passkey-only users),
+`account_confirm.html`, `recovery_codes.html`, and the new `login_recovery_code.html`. Operators
+who override these must add the new controls, or their users will not see the features. See
+[themes/default/README.md](../themes/default/README.md) for the variables.
 
 ## 1.3.0 to 1.4.0
 

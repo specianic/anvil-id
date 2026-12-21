@@ -24,6 +24,8 @@ for what 1.x promises.
 
 ## Next: 1.x
 
+- **1.5.0:** self-service account deletion, recovery codes for passkey-only users, and key set
+  URLs (`jwks_uri`) for `private_key_jwt` applications.
 - **1.4.0:** closes lifecycle gaps found after 1.3.0 (rename, cancel, resend, leave and decline
   where only create or view existed).
 - **1.3.0:** a UI/UX overhaul of the admin console and the end-user pages: task

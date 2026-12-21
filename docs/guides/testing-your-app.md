@@ -86,7 +86,7 @@ With the container image, listen on all interfaces inside the container and publ
 your machine's loopback only:
 
 ```sh
-docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.4.0 dev --listen 0.0.0.0:8080
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.5.0 dev --listen 0.0.0.0:8080
 ```
 
 The instance is for development only: `anvilid dev` refuses a public URL that is not
@@ -323,7 +323,7 @@ In GitHub Actions:
     echo "::add-mask::$s"
     echo "EXAMPLE_CLIENT_SECRET=$s" >> "$GITHUB_ENV"
 - id: anvilid
-  uses: specianic/anvil-id@v1.4.0
+  uses: specianic/anvil-id@v1.5.0
   with:
     seed: examples/seed
     pass-env: EXAMPLE_CLIENT_SECRET
@@ -349,7 +349,7 @@ import { GenericContainer, Wait } from "testcontainers";
 
 const port = await freePort(); // listen(0) on 127.0.0.1, read the port, close
 const issuer = `http://localhost:${port}`;
-const container = await new GenericContainer("ghcr.io/specianic/anvil-id:1.4.0")
+const container = await new GenericContainer("ghcr.io/specianic/anvil-id:1.5.0")
   .withExposedPorts({ container: 8080, host: port })
   .withEnvironment({
     ANVILID_PUBLIC_URL: issuer,
@@ -369,7 +369,7 @@ Rust (`testcontainers` 0.27.3):
 ```rust
 let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
 let issuer = format!("http://localhost:{port}");
-let _container = GenericImage::new("ghcr.io/specianic/anvil-id", "1.4.0")
+let _container = GenericImage::new("ghcr.io/specianic/anvil-id", "1.5.0")
     .with_exposed_port(8080.tcp())
     .with_mapped_port(port, 8080.tcp())
     .with_env_var("ANVILID_PUBLIC_URL", issuer.as_str())
