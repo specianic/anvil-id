@@ -1,11 +1,14 @@
 {#- Account email page and email-change confirmation (plan 04-15). Variables (besides
     page/account_base/account_nav): messages [{level, key, text}], mode.
-      mode "change":  csrf_token, action, email, email_verified, recent_auth, login_url
+      mode "change":  csrf_token, action, verify_action, email, email_verified, recent_auth,
+                      login_url
       mode "confirm": confirm_action, token (the link token, carried in a hidden field)
       mode "done":    nothing else
     Selectors: form email-change (input new_email, submit email-change-submit), form email-confirm
     (submit email-confirm-submit), current address current-email, re-auth notice account-reauth
-    with link link-reauth. -#}
+    with link link-reauth. Next to an unverified address: form email-verify-resend (submit
+    email-verify-resend-submit) posting to verify_action, a new verification email (same CSRF
+    token and flow as the change form). -#}
 {% extends "account_base.html" %}
 {% block account %}
 <div class="anvil-form-messages" id="account-messages" aria-live="polite">
@@ -21,6 +24,13 @@
     so it is not a second region named by the h1 next to #account-content (axe landmark-unique). -#}
 <section class="anvil-account-section" id="email">
 <p>{{ t("email_change.current") }} <strong id="current-email"><bdi>{{ email }}</bdi></strong> {% if email_verified %}<span class="anvil-badge" id="email-verified">{{ t("account_overview.email_verified") }}</span>{% else %}<span class="anvil-status-warn" id="email-unverified">{{ t("account_overview.email_unverified") }}</span>{% endif %}</p>
+{% if not email_verified %}
+<form id="email-verify-resend" method="post" action="{{ verify_action }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<p class="anvil-muted" id="email-verify-help">{{ t("account.verification_help") }}</p>
+<button type="submit" id="email-verify-resend-submit" class="anvil-secondary">{{ t("account.verification_resend") }}</button>
+</form>
+{% endif %}
 {#- A pending email change (pending: {email, sent, sent_iso, resend_action, cancel_action}, or
     none): #email-pending with #email-pending-address, form email-pending-resend (submit
     email-pending-resend-submit, needs a recent sign-in) and form email-pending-cancel (submit

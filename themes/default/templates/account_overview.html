@@ -6,8 +6,10 @@
     Selectors: page account-overview; cards overview-identity, overview-security,
     overview-sessions; facts overview-name, overview-email, overview-email-verified (badge, only
     when verified) or overview-email-unverified, overview-two-step (data-state on/off),
-    overview-sessions-count; section links overview-links with overview-link-{section}. No form,
-    no script. 09.3-18: with 2-step verification off the fact carries the set-up action
+    overview-sessions-count; section links overview-links with overview-link-{section}. No
+    script. The only form: next to an unverified address, overview-verify-resend (submit
+    overview-verify-resend-submit) posting to verify_action with csrf_token (a new verification
+    email; the answer is the email page). 09.3-18: with 2-step verification off the fact carries the set-up action
     two-step-cta (the security page's authenticator app row); two_step_warning (handler: system
     tenant without passkey or TOTP) turns it to the warning tone and shows the callout
     two-step-warning above the cards.
@@ -42,6 +44,12 @@
 <h2 id="overview-identity-heading">{{ t("account_overview.identity_heading") }}</h2>
 <p id="overview-name">{% if overview.name %}<bdi>{{ overview.name }}</bdi>{% else %}<span class="anvil-muted">{{ t("account_overview.no_name") }}</span>{% endif %}</p>
 <p><bdi id="overview-email">{% for ch in overview.email %}{% if ch == "." %}<wbr>{% endif %}{{ ch }}{% if ch == "@" %}<wbr>{% endif %}{% endfor %}</bdi> {% if overview.email_verified %}<span class="anvil-badge" id="overview-email-verified">{{ t("account_overview.email_verified") }}</span>{% else %}<span class="anvil-status-warn" id="overview-email-unverified">{{ t("account_overview.email_unverified") }}</span>{% endif %}</p>
+{% if not overview.email_verified and verify_action %}
+<form id="overview-verify-resend" method="post" action="{{ verify_action }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<button type="submit" id="overview-verify-resend-submit" class="anvil-secondary">{{ t("account.verification_resend") }}</button>
+</form>
+{% endif %}
 <p><a id="overview-edit-profile" href="{{ base }}/ui/account/profile{{ q }}">{{ t("account_overview.edit_profile") }}</a></p>
 </li>
 <li class="anvil-overview-card" id="overview-security">

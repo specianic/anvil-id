@@ -13253,7 +13253,9 @@
           "user_exported",
           "password_profile_created",
           "password_profile_deleted",
-          "user_recovery_sent"
+          "user_recovery_sent",
+          "verification_email_sent",
+          "org_invitation_declined"
         ]
       },
       "AuditActorView": {

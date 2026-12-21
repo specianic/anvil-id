@@ -161,7 +161,10 @@ fn classify(action: AuditAction) -> Option<(WebhookEventType, Subject)> {
         | A::PasswordProfileCreated
         | A::PasswordProfileDeleted
         // An administrator-triggered password reset email: audited, not a lifecycle event.
-        | A::UserRecoverySent => None,
+        | A::UserRecoverySent
+        // A self-service verification resend and a declined invitation: audited only.
+        | A::VerificationEmailSent
+        | A::OrgInvitationDeclined => None,
     }
 }
 
@@ -583,6 +586,8 @@ mod tests {
             AuditAction::PasswordProfileCreated,
             AuditAction::PasswordProfileDeleted,
             AuditAction::UserRecoverySent,
+            AuditAction::VerificationEmailSent,
+            AuditAction::OrgInvitationDeclined,
         ] {
             assert_eq!(
                 webhook_event("acme", &admin_event(action, ORG, org_details())),

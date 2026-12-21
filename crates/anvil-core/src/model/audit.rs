@@ -227,6 +227,11 @@ pub enum AuditAction {
     PasswordProfileDeleted,
     /// An administrator sent a user a password-reset email (07.1-06). Never carries the token.
     UserRecoverySent,
+    /// A signed-in user asked for a new verification email from the account pages. Never
+    /// carries the token.
+    VerificationEmailSent,
+    /// The invited, signed-in user declined an organization invitation.
+    OrgInvitationDeclined,
 }
 
 str_enum!(AuditAction {
@@ -334,6 +339,8 @@ str_enum!(AuditAction {
     PasswordProfileCreated => "password_profile_created",
     PasswordProfileDeleted => "password_profile_deleted",
     UserRecoverySent => "user_recovery_sent",
+    VerificationEmailSent => "verification_email_sent",
+    OrgInvitationDeclined => "org_invitation_declined",
 });
 
 /// Structured event details. Only typed constructors build it, and none of them accepts a
@@ -593,7 +600,7 @@ mod tests {
         for v in AuditOutcome::ALL {
             assert_eq!(AuditOutcome::parse(v.as_str()), Some(*v));
         }
-        assert_eq!(AuditAction::ALL.len(), 103);
+        assert_eq!(AuditAction::ALL.len(), 105);
         for (action, name) in [
             (AuditAction::UsersImported, "users_imported"),
             (AuditAction::UserExported, "user_exported"),
@@ -606,6 +613,14 @@ mod tests {
                 "password_profile_deleted",
             ),
             (AuditAction::UserRecoverySent, "user_recovery_sent"),
+            (
+                AuditAction::VerificationEmailSent,
+                "verification_email_sent",
+            ),
+            (
+                AuditAction::OrgInvitationDeclined,
+                "org_invitation_declined",
+            ),
         ] {
             assert_eq!(action.as_str(), name);
             assert_eq!(AuditAction::parse(name), Some(action));

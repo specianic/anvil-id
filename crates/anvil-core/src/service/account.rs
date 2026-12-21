@@ -56,6 +56,8 @@ use crate::ports::{
 };
 
 mod email_change;
+mod verification;
+pub use verification::VerificationResend;
 
 /// Number of recovery codes in a set.
 pub const RECOVERY_CODE_COUNT: usize = 10;

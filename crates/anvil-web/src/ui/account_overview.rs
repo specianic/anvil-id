@@ -7,9 +7,11 @@
 //!
 //! Without a session the overview answers 303 to the sign-in page with
 //! `return_to=/ui/account/` (an allowlisted target, `policy::return_to`), so the user lands back
-//! on the overview. The page has no form besides the header's sign-out, needs no JavaScript, keeps
-//! the default CSP and is `Cache-Control: no-store` (it shows the user's email). Everything it
-//! shows is read through the account and session services.
+//! on the overview. Its only forms are the header's sign-out and, next to an unverified address,
+//! "Send a new verification email" (bound to a settings flow started for it, posting to the email
+//! page's action, `ui::account_profile`). It needs no JavaScript, keeps the default CSP and is
+//! `Cache-Control: no-store` (it shows the user's email). Everything it shows is read through the
+//! account and session services.
 
 use anvil_core::model::BrowserSession;
 use axum::Router;
@@ -20,7 +22,10 @@ use axum::routing::get;
 use axum_extra::extract::cookie::CookieJar;
 use serde::Serialize;
 
+use secrecy::ExposeSecret as _;
+
 use super::account_attributes::attributes_nav_or_page;
+use super::account_profile::EMAIL_VERIFY;
 use super::account_security::{AccountHeader, account_header, client_id_param, two_step_warning};
 use super::consent::{account_locale, current_session, no_store};
 use super::nav::{AccountSection, NavContext};
@@ -132,8 +137,31 @@ async fn render(
         two_step: security.totp.is_some() || !security.passkeys.is_empty(),
         sessions,
     };
+    // The resend form of an unverified address, bound to a settings flow of its own.
+    let (verify_action, verify_csrf, jar) = if view.email_verified {
+        (None, None, CookieJar::new())
+    } else {
+        match accounts.start(tid, session).await {
+            Ok(started) => (
+                Some(format!(
+                    "{}{}",
+                    tenant.ui_url(&format!("{EMAIL_VERIFY}?flow={}", started.flow_id)),
+                    header.client_query_tail()
+                )),
+                Some(started.csrf_token.expose_secret().to_owned()),
+                CookieJar::new().add(
+                    state
+                        .cookies()
+                        .flow_cookie(&tenant.tenant, started.cookie_token.expose_secret()),
+                ),
+            ),
+            Err(e) => return core_error_page_in(state, Some(tenant), loc, &e),
+        }
+    };
     let ctx = minijinja::context! {
         page => PageContext::for_tenant(state, tenant, loc, "title.account_overview").into_value(),
+        verify_action => verify_action,
+        csrf_token => verify_csrf,
         account_base => tenant.base_path(),
         account_nav => "overview",
         account_attributes_nav => attributes_nav,
@@ -142,7 +170,7 @@ async fn render(
         overview => minijinja::Value::from(minijinja::value::Serde(&view)),
     };
     match state.renderer().page("account_overview.html", ctx) {
-        Ok(html) => no_store((StatusCode::OK, html).into_response()),
+        Ok(html) => no_store((StatusCode::OK, jar, html).into_response()),
         Err(e) => {
             tracing::error!(error = %e, "rendering the account overview failed");
             core_error_page_in(

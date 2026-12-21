@@ -261,6 +261,8 @@ wire_enum!(
         PasswordProfileCreated,
         PasswordProfileDeleted,
         UserRecoverySent,
+        VerificationEmailSent,
+        OrgInvitationDeclined,
     }
 );
 wire_enum!(

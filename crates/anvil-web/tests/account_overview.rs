@@ -116,9 +116,14 @@ async fn overview_shows_the_account_facts_and_links_each_section() {
     assert!(overview.contains("aria-current=\"page\""), "{overview}");
     assert_eq!(html.matches("aria-current=\"page\"").count(), 1, "{html}");
     assert!(html.find("account-nav-overview") < html.find("account-nav-profile"));
-    // No JavaScript, and no form besides the header's sign-out.
+    // No JavaScript, and no form besides the header's sign-out and, for this unverified
+    // address, "Send a new verification email".
     assert!(!html.contains("<script"), "{html}");
-    assert_eq!(html.matches("<form").count(), 1, "{html}");
+    assert_eq!(html.matches("<form").count(), 2, "{html}");
+    assert!(
+        html.contains("<form id=\"overview-verify-resend\" method=\"post\""),
+        "{html}"
+    );
     assert!(
         html.contains("<form id=\"form-sign-out\" method=\"post\""),
         "{html}"
@@ -155,6 +160,8 @@ async fn overview_shows_the_account_facts_and_links_each_section() {
     let badge = tag(&html, "overview-email-verified");
     assert!(badge.contains("class=\"anvil-badge\""), "{badge}");
     assert!(!html.contains("id=\"overview-email-unverified\""), "{html}");
+    // Verified: the sign-out is the only form again.
+    assert_eq!(html.matches("<form").count(), 1, "{html}");
     assert!(
         tag(&html, "overview-sessions-count").contains("data-count=\"3\""),
         "{html}"

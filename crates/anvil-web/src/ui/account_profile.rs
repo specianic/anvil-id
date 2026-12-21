@@ -6,6 +6,7 @@
 //! | `POST /ui/account/profile?flow=` | saves it (audited `profile_updated`) |
 //! | `GET  /ui/account/email` | current address and the change form; starts a settings flow |
 //! | `POST /ui/account/email?flow=` | sends a confirmation link to the new address (re-auth) |
+//! | `POST /ui/account/email/verify?flow=` | sends a new verification link to the current, unverified address |
 //! | `POST /ui/account/email/change/resend?flow=` | sends the pending change's confirmation link again (re-auth) |
 //! | `POST /ui/account/email/change/cancel?flow=` | cancels the pending change: its link stops working |
 //! | `GET  /ui/account/email/confirm?token=` | shows a "Confirm new email" button only |
@@ -24,12 +25,26 @@
 //! (409). Form actions and redirects carry `client_id` only for a resolved static client (the
 //! account header's back link). The confirmation link is consumed only by the POST, so mail scanners that
 //! fetch the link never use it up. No page needs JavaScript; the default CSP applies.
+//!
+//! # New verification email
+//!
+//! The email page (and the account overview) show "Send a new verification email" next to an
+//! unverified address. The form is bound to a settings flow like the others (no recent sign-in
+//! needed) and the core sends the registration's verification email again
+//! (`AccountService::resend_verification`; a verified address gets nothing). Each send counts
+//! against the one limiter as an attempt of the user from this IP (strict key, progressive
+//! backoff) and of the user from anywhere (loose key); a locked key answers the email page with
+//! `account.verification_throttled` (429, `Retry-After`) and sends nothing. The answer is the
+//! email page itself (`account.verification_sent`).
 
+use anvil_cache::limiter::{Decision, LimitKey};
 use anvil_core::error::CoreError;
-use anvil_core::model::{BrowserSession, FlowId};
+use anvil_core::model::TenantId;
+use anvil_core::model::{BrowserSession, FlowId, UserId};
 use anvil_core::service::account::{
-    AccountError, AccountFailure, PasswordDeps, ProfileInput, SettingsBinding,
+    AccountError, AccountFailure, PasswordDeps, ProfileInput, SettingsBinding, VerificationResend,
 };
+use anvil_core::service::flow::FlowContext;
 use axum::Router;
 use axum::extract::rejection::FormRejection;
 use axum::extract::{Form, Query, RawQuery, State};
@@ -45,10 +60,12 @@ use super::account_security::{account_header, client_id_param};
 use super::consent::{PageMessage, account_locale, localized};
 use super::flash::{self, Flash, FlashValues};
 use super::format::{human, iso};
-use super::login::{UiQuery, csrf_page, rejected_form};
+use super::login::{UiQuery, csrf_page, rejected_form, tenant_relying_party, ui_base};
 use super::nav::{AccountSection, NavContext};
+use crate::client_ip::ClientIp;
 use crate::errors::core_error_page_in;
 use crate::i18n::{Locale, RequestLocale};
+use crate::layers::ratelimit::{guard_attempt, identifier_hash, record_attempt};
 use crate::render::PageContext;
 use crate::request_context::AuditContext;
 use crate::state::AppState;
@@ -60,6 +77,8 @@ const EMAIL_CONFIRM: &str = "/ui/account/email/confirm";
 /// Sends the pending email change's link again / cancels it (`AccountService`, `email_change`).
 const EMAIL_RESEND: &str = "/ui/account/email/change/resend";
 const EMAIL_CANCEL: &str = "/ui/account/email/change/cancel";
+/// The "Send a new verification email" action (email page and account overview).
+pub(super) const EMAIL_VERIFY: &str = "/ui/account/email/verify";
 const PASSWORD: &str = "/ui/account/password";
 
 /// Form ids (the flash belongs to one form).
@@ -75,6 +94,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route(EMAIL_CONFIRM, get(confirm_show).post(confirm_submit))
         .route(EMAIL_RESEND, post(resend_submit))
         .route(EMAIL_CANCEL, post(cancel_submit))
+        .route(EMAIL_VERIFY, post(verify_submit))
         .route(PASSWORD, get(password_show).post(password_submit))
 }
 
@@ -728,6 +748,7 @@ async fn render_email(
         csrf_token => &bound.csrf,
         messages => messages_value(state, loc, messages),
         action => format!("{}{}", flow_url(tenant, EMAIL, bound.flow_id), header.client_query_tail()),
+        verify_action => format!("{}{}", flow_url(tenant, EMAIL_VERIFY, bound.flow_id), header.client_query_tail()),
         email => profile.email,
         email_verified => profile.email_verified,
         pending => minijinja::Value::from(minijinja::value::Serde(&pending)),
@@ -857,6 +878,120 @@ async fn email_submit(
             .await
         }
     }
+}
+
+/// The limiter keys of verification resends by `user` from `ip`: the strict (user, IP) key
+/// locks progressively, the loose user key escalates to a delay (`ratelimit::guard_attempt`).
+/// Their namespace is their own: resends never count against a sign-in.
+fn resend_keys(tenant: TenantId, user: UserId, ip: std::net::IpAddr) -> (LimitKey, LimitKey) {
+    let ident = identifier_hash(&format!("verification-resend:{user}"));
+    (
+        LimitKey::IdentIp { tenant, ident, ip },
+        LimitKey::Identifier { tenant, ident },
+    )
+}
+
+/// `POST /ui/account/email/verify?flow=`: a new verification email for the current address
+/// (module docs). Answers the email page.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "axum handler: one argument per extractor"
+)]
+async fn verify_submit(
+    State(state): State<AppState>,
+    tenant: ResolvedTenant,
+    locale: RequestLocale,
+    jar: CookieJar,
+    AuditContext(ctx): AuditContext,
+    ClientIp(ip): ClientIp,
+    Query(q): Query<UiQuery>,
+    RawQuery(raw): RawQuery,
+    form: Result<Form<AccountForm>, FormRejection>,
+) -> Response {
+    let form = match form {
+        Ok(Form(form)) => form,
+        Err(e) => return rejected_form(&state, Some(&tenant), &locale.0, &e),
+    };
+    let sub = match submission(
+        &state,
+        &tenant,
+        &locale,
+        &jar,
+        &q,
+        raw.as_deref(),
+        form.csrf_token.clone(),
+        AccountSection::Email,
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(resp) => return *resp,
+    };
+    let (strict, loose) = resend_keys(tenant.tenant.id, sub.session.user_id, ip);
+    if let Decision::Deny { retry_after } = guard_attempt(&state, &strict, &loose, false).await {
+        let mut resp = render_email(
+            &state,
+            &tenant,
+            &sub.locale,
+            sub.bound(),
+            &sub.session,
+            vec![PageMessage::error("account.verification_throttled")],
+            StatusCode::TOO_MANY_REQUESTS,
+        )
+        .await;
+        let secs = retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0);
+        resp.headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from(secs.max(1)));
+        return resp;
+    }
+    let base = ui_base(&tenant);
+    let rp = tenant_relying_party(&tenant);
+    let cx = FlowContext {
+        tenant: &tenant.tenant,
+        issuer: &tenant.issuer,
+        ui_base: &base,
+        rp: &rp,
+        ctx: &ctx,
+    };
+    let result = state
+        .ui_account_service()
+        .resend_verification(&cx, &sub.session, &sub.binding())
+        .await;
+    let message = match result {
+        Ok(VerificationResend::Sent) => {
+            // Every send counts: the limiter allows a few, then backs off.
+            record_attempt(&state, tenant.tenant.id, &ctx, &[strict, loose], false).await;
+            "account.verification_sent"
+        }
+        Ok(VerificationResend::AlreadyVerified) => "account.verification_already",
+        Err(e) => {
+            let (failure, status) = match classify(&state, &tenant, &sub.locale, e) {
+                Ok(c) => c,
+                Err(resp) => return *resp,
+            };
+            return sub
+                .refused_redirect(
+                    &state,
+                    &tenant,
+                    EMAIL,
+                    EMAIL_FORM,
+                    failure,
+                    status,
+                    FlashValues::default(),
+                )
+                .await;
+        }
+    };
+    render_email(
+        &state,
+        &tenant,
+        &sub.locale,
+        sub.bound(),
+        &sub.session,
+        vec![PageMessage::info(message)],
+        StatusCode::OK,
+    )
+    .await
 }
 
 /// A pending email change as the email page shows it.
