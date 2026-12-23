@@ -149,7 +149,7 @@ use time::{Duration, OffsetDateTime};
 use super::account::SettingsBinding;
 use super::account::{
     TotpEnrolment, authenticator_sign_in, create_confirmed_totp, enrolment, open_pending_totp,
-    passkey_recovery_codes, pending_totp_step, seal_pending_totp,
+    pending_totp_step, recovery_code_sign_in, seal_pending_totp,
 };
 use super::audit::AuditService;
 use super::authorize::{mfa_context, second_factor_methods, step_up_methods};
@@ -3061,7 +3061,7 @@ impl FlowService {
     /// tenant requires it) whom the fallback's policy names:
     ///
     /// - [`PasskeyFallback::RecoveryCode`]: recovery codes back up their passkey
-    ///   ([`passkey_recovery_codes`]); the code is consumed by [`Self::consume_recovery_code_of`]
+    ///   ([`recovery_code_sign_in`]); the code is consumed by [`Self::consume_recovery_code_of`]
     ///   (single conditional update, notice email, audited `recovery_code_used`).
     /// - [`PasskeyFallback::AuthenticatorCode`]: TOTP signs them in on its own
     ///   ([`authenticator_sign_in`]); the code is checked by [`Self::accept_totp_code`], the
@@ -3100,7 +3100,7 @@ impl FlowService {
         {
             let ok = match fallback {
                 PasskeyFallback::RecoveryCode => {
-                    passkey_recovery_codes(self.storage.as_ref(), cx.tenant, user.id).await?
+                    recovery_code_sign_in(self.storage.as_ref(), cx.tenant, user.id).await?
                         && self.consume_recovery_code_of(cx, &user, code).await?
                 }
                 PasskeyFallback::AuthenticatorCode => {

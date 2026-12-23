@@ -13,6 +13,11 @@
 //!   ACR, never `mfa`, and it never satisfies a second-factor or step-up requirement. The codes
 //!   are never offered as a second factor for this user.
 //!
+//! - **Signing in alone** ([`signs_in_alone`]): on "Lost your passkey?" an unused code signs in a
+//!   user without a password who holds a passkey or an authenticator app (so the codes that came
+//!   with TOTP also help when both the passkey and the phone are gone). Never for a user with a
+//!   password.
+//!
 //! Removing the user's last passkey while no TOTP is enrolled deletes the codes in the same
 //! storage transaction (`ports::UserRepo::delete_passkey_unless_last`,
 //! `ports::UserRepo::delete_credential`): codes never outlive the factor they back up. Turning
@@ -31,6 +36,21 @@ pub fn backs_up_passkey(
     tenant_allows && !has_password && !has_totp && has_passkey
 }
 
+/// Whether an unused recovery code signs this user in on its own ("Lost your passkey?"): the
+/// tenant allows it (`passkey_recovery_codes`), the user has no password, and holds a passkey or
+/// an authenticator app. Wider than [`backs_up_passkey`]: a passwordless user with TOTP got their
+/// codes with the TOTP enrolment and needs them when both the passkey and the phone are gone. A
+/// user with a password never qualifies (a code must not bypass it); for them codes stay a second
+/// factor.
+pub fn signs_in_alone(
+    tenant_allows: bool,
+    has_password: bool,
+    has_totp: bool,
+    has_passkey: bool,
+) -> bool {
+    tenant_allows && !has_password && (has_passkey || has_totp)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -46,5 +66,20 @@ mod tests {
         assert!(!backs_up_passkey(true, false, true, true));
         // Nothing to back up.
         assert!(!backs_up_passkey(true, false, false, false));
+    }
+
+    #[test]
+    fn codes_sign_in_alone_for_passwordless_users_only() {
+        assert!(signs_in_alone(true, false, false, true));
+        // Passwordless with an authenticator app: the codes came with it and back up both.
+        assert!(signs_in_alone(true, false, true, true));
+        assert!(signs_in_alone(true, false, true, false));
+        // The tenant switch is off.
+        assert!(!signs_in_alone(false, false, true, true));
+        // A password is never bypassed.
+        assert!(!signs_in_alone(true, true, false, true));
+        assert!(!signs_in_alone(true, true, true, true));
+        // Nothing they could have lost.
+        assert!(!signs_in_alone(true, false, false, false));
     }
 }

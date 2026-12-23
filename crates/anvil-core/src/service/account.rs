@@ -50,7 +50,7 @@ use crate::model::{
     UserUpdate, credential_aad, normalize_email, seal_payload,
 };
 use crate::policy::authenticator_sign_in::signs_in as totp_signs_in;
-use crate::policy::recovery_codes::backs_up_passkey;
+use crate::policy::recovery_codes::{backs_up_passkey, signs_in_alone};
 use crate::policy::{PasswordPolicy, check_password};
 use crate::ports::{
     BreachChecker, Clock, DeleteLinkOutcome, PasskeyCeremonies, PasskeyUser, PasswordHasher,
@@ -253,7 +253,7 @@ pub struct SignInWays {
     /// (`crate::policy::authenticator_sign_in::signs_in`).
     pub authenticator: bool,
     /// Unused recovery codes that sign in on their own when the passkey is lost
-    /// (`crate::policy::recovery_codes::backs_up_passkey`).
+    /// (`crate::policy::recovery_codes::signs_in_alone`).
     pub recovery_codes: bool,
     /// A sign-in code by email to the verified address (tenant `email_otp`).
     pub email_code: bool,
@@ -328,6 +328,7 @@ impl AccountService {
     ) -> Result<AccountOverview, CoreError> {
         let user = session.user_id;
         let passkey_codes = passkey_recovery_codes(self.storage.as_ref(), tenant, user).await?;
+        let code_sign_in = recovery_code_sign_in(self.storage.as_ref(), tenant, user).await?;
         let settings = &tenant.settings;
         let users = self.storage.users();
         let all = users.list_credentials(tenant.id, user).await?;
@@ -357,7 +358,7 @@ impl AccountService {
                 has_password,
                 totp.is_some(),
             ),
-            recovery_codes: passkey_codes && recovery_codes_remaining > 0,
+            recovery_codes: code_sign_in && recovery_codes_remaining > 0,
             email_code: settings.email_otp && verified,
             magic_link: settings.magic_link && verified,
             linked_account,
@@ -1633,6 +1634,24 @@ pub async fn passkey_recovery_codes(
     let has_totp = users.totp(tenant.id, user).await?.is_some();
     let has_passkey = !users.passkeys(tenant.id, user).await?.is_empty();
     Ok(backs_up_passkey(true, has_password, has_totp, has_passkey))
+}
+
+/// Whether an unused recovery code signs `user` in on its own in `tenant` ("Lost your passkey?",
+/// [`crate::policy::recovery_codes::signs_in_alone`] over the tenant setting and the user's stored
+/// credentials). Read only.
+pub async fn recovery_code_sign_in(
+    storage: &dyn Storage,
+    tenant: &Tenant,
+    user: UserId,
+) -> Result<bool, CoreError> {
+    if !tenant.settings.passkey_recovery_codes {
+        return Ok(false);
+    }
+    let users = storage.users();
+    let has_password = users.password(tenant.id, user).await?.is_some();
+    let has_totp = users.totp(tenant.id, user).await?.is_some();
+    let has_passkey = !users.passkeys(tenant.id, user).await?.is_empty();
+    Ok(signs_in_alone(true, has_password, has_totp, has_passkey))
 }
 
 /// Whether a code from the authenticator app signs `user` in on its own in `tenant`

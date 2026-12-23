@@ -1113,7 +1113,10 @@ async fn with_the_switch_off_the_app_is_no_way_in() {
     assert_eq!(resp.status, 409, "{}", resp.text());
     let html = app.get(PAGE).await.html();
     assert!(!html.contains("id=\"way-authenticator\""), "{html}");
-    assert!(html.contains("id=\"sign-in-ways-single\""), "{html}");
+    // The codes that came with the app still sign this passwordless user in when the passkey is
+    // lost (`policy::recovery_codes::signs_in_alone`), so the page lists two ways.
+    assert!(html.contains("id=\"way-recovery-codes\""), "{html}");
+    assert!(!html.contains("id=\"sign-in-ways-single\""), "{html}");
 }
 
 #[tokio::test]
@@ -1166,4 +1169,56 @@ async fn the_security_page_lists_the_ways_to_sign_in() {
         !html.contains("a code from the app also signs you in"),
         "{html}"
     );
+}
+
+#[tokio::test]
+async fn a_passwordless_user_who_lost_passkey_and_phone_signs_in_with_a_recovery_code() {
+    use secrecy::ExposeSecret as _;
+    let app = app().await;
+    let carol = passwordless(&app, CAROL).await;
+    add_passkey(&app, carol).await;
+    enrol_totp(&app, carol).await;
+    // The set that came with the authenticator app (plaintext known to the test).
+    let (codes, hashes) = new_recovery_codes(app.kek()).expect("codes");
+    app.storage()
+        .users()
+        .replace_recovery_codes(default_tenant(&app).id, carol, &hashes, app.clock().now())
+        .await
+        .expect("store codes");
+    let code = codes[0].expose_secret().to_owned();
+
+    // "Lost your passkey?" opens the app form first; switch to the recovery code.
+    let page = app.get("/ui/login").await.html();
+    let start = action_of(&app, &page, "login-recovery-code-start");
+    let html = app
+        .post_form(&start, &[("csrf_token", &csrf_from(&page))])
+        .await
+        .html();
+    let switch = action_of(&app, &html, "login-fallback-recovery_code");
+    let resp = app
+        .post_form(&switch, &[("csrf_token", csrf_from(&html).as_str())])
+        .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let html = resp.html();
+    let action = action_of(&app, &html, "login-recovery-code");
+    let resp = post_from(
+        &app,
+        peer(2),
+        &action,
+        &[
+            ("csrf_token", csrf_from(&html).as_str()),
+            ("identifier", CAROL),
+            ("recovery_code", code.as_str()),
+        ],
+    )
+    .await;
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    assert!(
+        location(&resp).contains("/ui/account/security?notice=recovery_code_sign_in"),
+        "{}",
+        location(&resp)
+    );
+    let session = current_session(&app).await;
+    assert_eq!(session.user_id, carol);
+    assert_eq!(session.amr, vec![AMR_OTP.to_owned()], "single factor");
 }
