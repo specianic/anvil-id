@@ -298,6 +298,31 @@ pub(crate) async fn second_factor_methods(
     })
 }
 
+/// The second factors that may step `session` up: [`second_factor_methods`] without TOTP and
+/// its recovery codes when the session's only method may have been a TOTP code
+/// ([`crate::policy::authenticator_sign_in::steps_up`]: a one-time-code session of a user
+/// without a password). The one answer for the step-up flow and for [`mfa_context`], so the
+/// decision and the offered factors agree.
+pub(crate) async fn step_up_methods(
+    storage: &dyn Storage,
+    tenant: TenantId,
+    session: &BrowserSession,
+) -> Result<SecondFactorMethods, CoreError> {
+    let mut methods = second_factor_methods(storage, tenant, session.user_id).await?;
+    if methods.totp {
+        let has_password = storage
+            .users()
+            .password(tenant, session.user_id)
+            .await?
+            .is_some();
+        if !crate::policy::authenticator_sign_in::steps_up(&session.amr, has_password) {
+            methods.totp = false;
+            methods.recovery = false;
+        }
+    }
+    Ok(methods)
+}
+
 /// The active-org decision for `user` at `client` with the request's `organization` parameter
 /// ([`resolve_active_org`] over the user's memberships). The one place that loads the
 /// memberships for an authorization (MFA policy and the org bound to the code).
@@ -336,7 +361,8 @@ fn org_mfa_policy(active: &ActiveOrg) -> Option<crate::model::MfaPolicy> {
 /// The MFA inputs of a request for `session`'s user: effective policy of tenant, active org and
 /// client ([`effective_policy_for`]; the org once the session's user and the request select
 /// one), the request's `acr`, and (only when a single-factor session would be checked) whether
-/// the user has a second factor (TOTP or a passkey, [`second_factor_methods`]).
+/// the user has a second factor that can step this session up (TOTP or a passkey,
+/// [`step_up_methods`]).
 pub(crate) async fn mfa_context(
     storage: &dyn Storage,
     tenant: &Tenant,
@@ -363,9 +389,7 @@ pub(crate) async fn mfa_context(
         && !session_is_mfa(s)
         && ctx.wants_mfa()
     {
-        ctx.user_has_factor = second_factor_methods(storage, tenant.id, s.user_id)
-            .await?
-            .any();
+        ctx.user_has_factor = step_up_methods(storage, tenant.id, s).await?.any();
     }
     Ok(ctx)
 }

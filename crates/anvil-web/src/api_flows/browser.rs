@@ -37,7 +37,7 @@
 
 use anvil_core::error::CoreError;
 use anvil_core::flow::email_code::EMAIL_CODE_FORM_ID;
-use anvil_core::flow::engine::FlowInput;
+use anvil_core::flow::engine::{FlowInput, PasskeyFallback};
 use anvil_core::flow::form::{FormDescription, MessageLevel};
 use anvil_core::flow::login::{IDENTIFY_FORM_ID, IdentifyInput, SSO_CHOICE_FORM_ID};
 use anvil_core::model::{AuthRequestId, FlowId, RegistrationMode, RequestContext, normalize_email};
@@ -240,10 +240,12 @@ impl Out<'_> {
         if self.localized() {
             localize_form(self.state.renderer().catalogs(), self.loc, &mut form);
         }
+        // The sign-in forms, and a passkey fallback's form (which offers the other fallback).
         let mut methods = if matches!(
             form.id.as_str(),
             "login" | IDENTIFY_FORM_ID | SSO_CHOICE_FORM_ID
-        ) {
+        ) || PasskeyFallback::from_form_id(&form.id).is_some()
+        {
             flow_driver::offered_methods(self.state, self.tenant, self.loc, &form).await
         } else {
             Vec::new()
@@ -856,7 +858,14 @@ pub(super) async fn dispatch(
         SubmitMethod::Password => s.password(binding).await,
         SubmitMethod::Identify => s.identify(binding).await,
         SubmitMethod::Totp | SubmitMethod::RecoveryCode => s.second_factor(binding, method).await,
-        SubmitMethod::RecoveryCodeSignIn => s.recovery_code_sign_in(binding).await,
+        SubmitMethod::RecoveryCodeSignIn => {
+            s.passkey_fallback_sign_in(binding, PasskeyFallback::RecoveryCode)
+                .await
+        }
+        SubmitMethod::AuthenticatorCodeSignIn => {
+            s.passkey_fallback_sign_in(binding, PasskeyFallback::AuthenticatorCode)
+                .await
+        }
         SubmitMethod::EmailCodeRequest => s.email_code_request(binding).await,
         SubmitMethod::EmailCode => s.email_code(binding).await,
         SubmitMethod::Upstream => out.browser_required(flow).await,
@@ -901,6 +910,7 @@ fn method_kind(m: SubmitMethod) -> FlowKindDto {
         | SubmitMethod::Totp
         | SubmitMethod::RecoveryCode
         | SubmitMethod::RecoveryCodeSignIn
+        | SubmitMethod::AuthenticatorCodeSignIn
         | SubmitMethod::EmailCodeRequest
         | SubmitMethod::EmailCode
         | SubmitMethod::Upstream => FlowKindDto::Login,
@@ -988,12 +998,17 @@ impl Submission<'_> {
         self.out.drive(self.flow, outcome, extras, None).await
     }
 
-    /// `ui::recovery_code_sign_in::submit`: identifier and recovery code behind the brute-force
-    /// gate of a password for that identifier. `method_not_available` when the tenant setting is
-    /// off. Unlike the page, a sign-in completes like any other (`completed` with `continue_to`):
-    /// the client decides where to send the user next.
-    async fn recovery_code_sign_in(&self, binding: FlowBinding<'_>) -> Response {
-        if !self.tenant().tenant.settings.passkey_recovery_codes {
+    /// `ui::passkey_fallback::submit`: identifier and a code of `fallback` (the authenticator
+    /// app's `code` or a `recovery_code`) behind the brute-force gate of a password for that
+    /// identifier. `method_not_available` when the fallback's tenant setting is off. Unlike the
+    /// recovery-code page, every such sign-in completes like any other (`completed` with
+    /// `continue_to`): the client decides where to send the user next.
+    async fn passkey_fallback_sign_in(
+        &self,
+        binding: FlowBinding<'_>,
+        fallback: PasskeyFallback,
+    ) -> Response {
+        if !fallback.on_in(&self.tenant().tenant.settings) {
             return problem(StatusCode::BAD_REQUEST, "method_not_available");
         }
         let identifier = self
@@ -1003,7 +1018,8 @@ impl Submission<'_> {
             .cloned()
             .unwrap_or_default();
         let captcha = self.req.captcha.clone().unwrap_or_default();
-        let throttle = Throttle::RecoveryCode {
+        let throttle = Throttle::PasskeyFallback {
+            fallback,
             identifier: &identifier,
             ip: self.ip,
             captcha: CaptchaAnswer {
@@ -1011,9 +1027,10 @@ impl Submission<'_> {
                 hcaptcha: captcha.hcaptcha.as_deref(),
             },
         };
-        let input = FlowInput::RecoveryCodeSignIn {
+        let input = FlowInput::PasskeyFallbackSignIn {
+            fallback,
             identifier: identifier.clone(),
-            code: self.req.value("recovery_code").unwrap_or_default(),
+            code: self.req.value(fallback.code_field()).unwrap_or_default(),
         };
         let outcome = flow_driver::submit(
             self.state(),

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{#- "Lost your passkey?" sign-in with the authenticator app (1.6; form id
+    `login-authenticator-code`, fields `identifier` and `code`). Only users without a password who
+    enrolled an authenticator app can use it; every refusal shows the one message
+    `login.authenticator_code_invalid`. Variables besides `page` and `form`: `captcha`
+    ({provider, site_key} or none, rendered inside the form) and `fallback_switch` (the
+    recovery-code sign-in, when the tenant offers it). The body is login_fallback_form.html,
+    shared with login_recovery_code.html (selectors there). Works without JavaScript. -#}
+{% block heading %}{{ t("title.login_authenticator_code") }}{% endblock %}
+{% block content %}
+{% include "login_fallback_form.html" %}
+{% endblock %}

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (EXISTS (SELECT 1 FROM credential c\n                            WHERE c.tenant_id = ?1 AND c.user_id = ?2\n                              AND (c.kind IN ('password', 'webauthn')\n                                   OR (?6 AND c.kind = 'totp'))\n                              AND c.id IS NOT ?3)\n                   OR EXISTS (SELECT 1 FROM identity_link o\n                               WHERE o.tenant_id = ?1 AND o.user_id = ?2 AND o.id IS NOT ?4)\n                   OR (?5 AND EXISTS (SELECT 1 FROM user u\n                                       WHERE u.tenant_id = ?1 AND u.id = ?2\n                                         AND u.email_verified = 1))) AS \"keeps!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "keeps!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e1161c2d28fd942522b22a063afd372b133f1e4b62472b87ce70c67b6afcd292"
+}

@@ -11,7 +11,9 @@ use anvil_core::model::{
     IdentityLinkId, NewConnection, NewEmail, NewIdentityLink, NewMembership, NewSelfServiceToken,
     NewUser, OrgId, TenantId, User, UserId,
 };
-use anvil_core::ports::{AddMemberOutcome, ConnectionRepo, DeleteLinkOutcome, StorageError};
+use anvil_core::ports::{
+    AddMemberOutcome, ConnectionRepo, DeleteLinkOutcome, SignInOptions, StorageError,
+};
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -462,7 +464,7 @@ impl ConnectionRepo for PgConnections {
         tenant: TenantId,
         user: UserId,
         id: IdentityLinkId,
-        email_sign_in: bool,
+        sign_in: SignInOptions,
     ) -> Result<DeleteLinkOutcome, StorageError> {
         let mut tx = self.pool.begin().await.map_err(map_err)?;
         // Serialise guarded removals (unlinks, passkey removals) of the same user.
@@ -484,7 +486,7 @@ impl ConnectionRepo for PgConnections {
             return Ok(DeleteLinkOutcome::NotFound);
         }
         // The guard shared with passkey removal (TOTP is never a sign-in method).
-        if !keeps_sign_in_method(&mut tx, tenant, user, None, Some(id), email_sign_in).await? {
+        if !keeps_sign_in_method(&mut tx, tenant, user, None, Some(id), sign_in).await? {
             return Ok(DeleteLinkOutcome::LastSignInMethod);
         }
         sqlx::query!(

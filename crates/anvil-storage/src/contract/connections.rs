@@ -6,7 +6,7 @@ use anvil_core::model::{
     ConnectionId, ConnectionUpdate, CredentialId, CredentialKind, IdentityLinkId, NewConnection,
     NewIdentityLink, NewUser, SelfServiceKind, TenantId, User, UserId,
 };
-use anvil_core::ports::{DeleteLinkOutcome, StorageError};
+use anvil_core::ports::{DeleteLinkOutcome, SignInOptions, StorageError};
 use time::Duration;
 
 use super::TestStorage;
@@ -295,7 +295,7 @@ pub async fn identity_link_delete_only_own(s: &TestStorage) {
     repo.create_link(tenant, &link).await.expect("create_link");
 
     assert_eq!(
-        repo.delete_link(tenant, attacker.id, link.id, false)
+        repo.delete_link(tenant, attacker.id, link.id, email(false))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::NotFound,
@@ -308,7 +308,7 @@ pub async fn identity_link_delete_only_own(s: &TestStorage) {
             .is_some()
     );
     assert_eq!(
-        repo.delete_link(tenant, user.id, link.id, false)
+        repo.delete_link(tenant, user.id, link.id, email(false))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::Deleted
@@ -318,7 +318,7 @@ pub async fn identity_link_delete_only_own(s: &TestStorage) {
         None
     );
     assert_eq!(
-        repo.delete_link(tenant, user.id, link.id, false)
+        repo.delete_link(tenant, user.id, link.id, email(false))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::NotFound
@@ -371,7 +371,7 @@ pub async fn delete_link_keeps_a_sign_in_method(s: &TestStorage) {
     let link = seed_link(s, tenant, only.id).await;
     for email_sign_in in [false, true] {
         assert_eq!(
-            repo.delete_link(tenant, only.id, link.id, email_sign_in)
+            repo.delete_link(tenant, only.id, link.id, email(email_sign_in))
                 .await
                 .expect("delete_link"),
             DeleteLinkOutcome::LastSignInMethod,
@@ -385,7 +385,7 @@ pub async fn delete_link_keeps_a_sign_in_method(s: &TestStorage) {
         .await
         .expect("create_totp");
     assert_eq!(
-        repo.delete_link(tenant, only.id, link.id, true)
+        repo.delete_link(tenant, only.id, link.id, email(true))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::LastSignInMethod,
@@ -396,13 +396,13 @@ pub async fn delete_link_keeps_a_sign_in_method(s: &TestStorage) {
     let verified = seed_bare_user(s, tenant, true).await;
     let link = seed_link(s, tenant, verified.id).await;
     assert_eq!(
-        repo.delete_link(tenant, verified.id, link.id, false)
+        repo.delete_link(tenant, verified.id, link.id, email(false))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::LastSignInMethod
     );
     assert_eq!(
-        repo.delete_link(tenant, verified.id, link.id, true)
+        repo.delete_link(tenant, verified.id, link.id, email(true))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::Deleted,
@@ -414,7 +414,7 @@ pub async fn delete_link_keeps_a_sign_in_method(s: &TestStorage) {
     let with_password = seed_user(s, tenant).await;
     let link = seed_link(s, tenant, with_password.id).await;
     assert_eq!(
-        repo.delete_link(tenant, with_password.id, link.id, false)
+        repo.delete_link(tenant, with_password.id, link.id, email(false))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::Deleted
@@ -428,7 +428,7 @@ pub async fn delete_link_keeps_a_sign_in_method(s: &TestStorage) {
         .expect("create_passkey");
     let link = seed_link(s, tenant, with_passkey.id).await;
     assert_eq!(
-        repo.delete_link(tenant, with_passkey.id, link.id, false)
+        repo.delete_link(tenant, with_passkey.id, link.id, email(false))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::Deleted
@@ -439,13 +439,13 @@ pub async fn delete_link_keeps_a_sign_in_method(s: &TestStorage) {
     let first = seed_link(s, tenant, two.id).await;
     let second = seed_link(s, tenant, two.id).await;
     assert_eq!(
-        repo.delete_link(tenant, two.id, first.id, false)
+        repo.delete_link(tenant, two.id, first.id, email(false))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::Deleted
     );
     assert_eq!(
-        repo.delete_link(tenant, two.id, second.id, false)
+        repo.delete_link(tenant, two.id, second.id, email(false))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::LastSignInMethod
@@ -462,7 +462,9 @@ pub async fn delete_link_keeps_a_sign_in_method(s: &TestStorage) {
         (tenant, UserId::new_v7(), victim_link.id),
     ] {
         assert_eq!(
-            repo.delete_link(t, u, id, true).await.expect("delete_link"),
+            repo.delete_link(t, u, id, email(true))
+                .await
+                .expect("delete_link"),
             DeleteLinkOutcome::NotFound
         );
     }
@@ -483,7 +485,7 @@ pub async fn delete_link_concurrent_never_removes_the_last_method(s: &TestStorag
             async move {
                 storage
                     .connections()
-                    .delete_link(tenant, user.id, id, true)
+                    .delete_link(tenant, user.id, id, email(true))
                     .await
             }
         })
@@ -726,7 +728,7 @@ pub async fn connections_isolated_by_tenant(s: &TestStorage) {
             .expect("touch")
     );
     assert_eq!(
-        repo.delete_link(other, user.id, link.id, true)
+        repo.delete_link(other, user.id, link.id, email(true))
             .await
             .expect("delete_link"),
         DeleteLinkOutcome::NotFound
@@ -888,7 +890,7 @@ pub async fn connection_has_links(s: &TestStorage) {
     );
     // Keep a password so the link is not the user's last sign-in method.
     assert_eq!(
-        repo.delete_link(tenant, user.id, link.id, false)
+        repo.delete_link(tenant, user.id, link.id, email(false))
             .await
             .expect("delete link"),
         DeleteLinkOutcome::Deleted
@@ -1003,26 +1005,25 @@ pub async fn delete_passkey_keeps_a_sign_in_method(s: &TestStorage) {
     for email_sign_in in [false, true] {
         assert_eq!(
             users
-                .delete_passkey_unless_last(tenant, only.id, key, email_sign_in)
+                .delete_credential_unless_last(tenant, only.id, key, email(email_sign_in))
                 .await
-                .expect("delete_passkey_unless_last"),
+                .expect("delete_credential_unless_last"),
             DeleteLinkOutcome::LastSignInMethod,
             "TOTP and an unverified email never count (email_sign_in = {email_sign_in})"
         );
         assert_eq!(passkey_ids(s, tenant, only.id).await, vec![key]);
     }
-    // The TOTP credential, an unknown id, another tenant or user: NotFound, nothing deleted.
+    // An unknown id, another tenant or user: NotFound, nothing deleted.
     for (t, u, id) in [
-        (tenant, only.id, totp.id),
         (tenant, only.id, CredentialId::new_v7()),
         (other_tenant, only.id, key),
         (tenant, UserId::new_v7(), key),
     ] {
         assert_eq!(
             users
-                .delete_passkey_unless_last(t, u, id, true)
+                .delete_credential_unless_last(t, u, id, email(true))
                 .await
-                .expect("delete_passkey_unless_last"),
+                .expect("delete_credential_unless_last"),
             DeleteLinkOutcome::NotFound
         );
     }
@@ -1042,18 +1043,18 @@ pub async fn delete_passkey_keeps_a_sign_in_method(s: &TestStorage) {
     seed_bare_passkey(s, tenant, with_password.id).await;
     assert_eq!(
         users
-            .delete_passkey_unless_last(tenant, with_password.id, password, true)
+            .delete_credential_unless_last(tenant, with_password.id, password, email(true))
             .await
-            .expect("delete_passkey_unless_last"),
+            .expect("delete_credential_unless_last"),
         DeleteLinkOutcome::NotFound
     );
     // With the password left, the passkey goes.
     let pk = passkey_ids(s, tenant, with_password.id).await[0];
     assert_eq!(
         users
-            .delete_passkey_unless_last(tenant, with_password.id, pk, false)
+            .delete_credential_unless_last(tenant, with_password.id, pk, email(false))
             .await
-            .expect("delete_passkey_unless_last"),
+            .expect("delete_credential_unless_last"),
         DeleteLinkOutcome::Deleted
     );
 
@@ -1063,14 +1064,14 @@ pub async fn delete_passkey_keeps_a_sign_in_method(s: &TestStorage) {
     let second = seed_bare_passkey(s, tenant, two.id).await;
     assert_eq!(
         users
-            .delete_passkey_unless_last(tenant, two.id, first, false)
+            .delete_credential_unless_last(tenant, two.id, first, email(false))
             .await
             .expect("delete"),
         DeleteLinkOutcome::Deleted
     );
     assert_eq!(
         users
-            .delete_passkey_unless_last(tenant, two.id, second, false)
+            .delete_credential_unless_last(tenant, two.id, second, email(false))
             .await
             .expect("delete"),
         DeleteLinkOutcome::LastSignInMethod
@@ -1080,7 +1081,7 @@ pub async fn delete_passkey_keeps_a_sign_in_method(s: &TestStorage) {
     seed_link(s, tenant, linked.id).await;
     assert_eq!(
         users
-            .delete_passkey_unless_last(tenant, linked.id, key, false)
+            .delete_credential_unless_last(tenant, linked.id, key, email(false))
             .await
             .expect("delete"),
         DeleteLinkOutcome::Deleted
@@ -1089,19 +1090,154 @@ pub async fn delete_passkey_keeps_a_sign_in_method(s: &TestStorage) {
     let key = seed_bare_passkey(s, tenant, verified.id).await;
     assert_eq!(
         users
-            .delete_passkey_unless_last(tenant, verified.id, key, false)
+            .delete_credential_unless_last(tenant, verified.id, key, email(false))
             .await
             .expect("delete"),
         DeleteLinkOutcome::LastSignInMethod
     );
     assert_eq!(
         users
-            .delete_passkey_unless_last(tenant, verified.id, key, true)
+            .delete_credential_unless_last(tenant, verified.id, key, email(true))
             .await
             .expect("delete"),
         DeleteLinkOutcome::Deleted
     );
     assert!(passkey_ids(s, tenant, verified.id).await.is_empty());
+}
+
+/// Authenticator-app sign-in (`SignInOptions::totp`, `policy::authenticator_sign_in`): an
+/// enrolled TOTP credential counts as a way in, so the last passkey of a passwordless user may
+/// go while it is on, and the TOTP credential itself is guarded when nothing else is left.
+pub async fn delete_credential_counts_totp_sign_in(s: &TestStorage) {
+    let tenant = seed_tenant(s).await;
+    let users = s.storage.users();
+    let totp_on = SignInOptions {
+        email: false,
+        totp: true,
+    };
+    let user = seed_bare_user(s, tenant, true).await;
+    let key = seed_bare_passkey(s, tenant, user.id).await;
+    let totp = new_totp();
+    users
+        .create_totp(tenant, user.id, &totp, &recovery_codes(2), now_ms())
+        .await
+        .expect("create_totp");
+
+    // Off: TOTP is a second factor only and the passkey is the last way in.
+    assert_eq!(
+        users
+            .delete_credential_unless_last(tenant, user.id, key, email(false))
+            .await
+            .expect("delete"),
+        DeleteLinkOutcome::LastSignInMethod
+    );
+    // On: the authenticator app keeps a way in; the codes back the app and stay.
+    assert_eq!(
+        users
+            .delete_credential_unless_last(tenant, user.id, key, totp_on)
+            .await
+            .expect("delete"),
+        DeleteLinkOutcome::Deleted
+    );
+    assert!(passkey_ids(s, tenant, user.id).await.is_empty());
+    assert_eq!(
+        users
+            .recovery_codes_remaining(tenant, user.id)
+            .await
+            .expect("remaining"),
+        2
+    );
+    // Now the app is the last way in: refused whatever else is switched on but missing.
+    for sign_in in [email(false), totp_on] {
+        assert_eq!(
+            users
+                .delete_credential_unless_last(tenant, user.id, totp.id, sign_in)
+                .await
+                .expect("delete"),
+            DeleteLinkOutcome::LastSignInMethod
+        );
+    }
+    assert!(users.totp(tenant, user.id).await.expect("totp").is_some());
+    // A verified email with email sign-in on keeps a way in: the app (and its codes) go.
+    assert_eq!(
+        users
+            .delete_credential_unless_last(
+                tenant,
+                user.id,
+                totp.id,
+                SignInOptions {
+                    email: true,
+                    totp: true,
+                },
+            )
+            .await
+            .expect("delete"),
+        DeleteLinkOutcome::Deleted
+    );
+    assert!(users.totp(tenant, user.id).await.expect("totp").is_none());
+    assert_eq!(
+        users
+            .recovery_codes_remaining(tenant, user.id)
+            .await
+            .expect("remaining"),
+        0,
+        "the codes went with the app"
+    );
+
+    // A passwordless user with a passkey and TOTP: removing the TOTP keeps the passkey.
+    let both = seed_bare_user(s, tenant, false).await;
+    seed_bare_passkey(s, tenant, both.id).await;
+    let app = new_totp();
+    users
+        .create_totp(tenant, both.id, &app, &recovery_codes(1), now_ms())
+        .await
+        .expect("create_totp");
+    assert_eq!(
+        users
+            .delete_credential_unless_last(tenant, both.id, app.id, totp_on)
+            .await
+            .expect("delete"),
+        DeleteLinkOutcome::Deleted
+    );
+
+    // A user with a password: TOTP removal is never refused.
+    let with_password = seed_user(s, tenant).await;
+    let app = new_totp();
+    users
+        .create_totp(tenant, with_password.id, &app, &recovery_codes(1), now_ms())
+        .await
+        .expect("create_totp");
+    assert_eq!(
+        users
+            .delete_credential_unless_last(tenant, with_password.id, app.id, email(false))
+            .await
+            .expect("delete"),
+        DeleteLinkOutcome::Deleted
+    );
+
+    // Unlinking the last link of a passwordless TOTP user: the app counts only while on.
+    let linked = seed_bare_user(s, tenant, false).await;
+    let link = seed_link(s, tenant, linked.id).await.id;
+    users
+        .create_totp(tenant, linked.id, &new_totp(), &recovery_codes(1), now_ms())
+        .await
+        .expect("create_totp");
+    assert_eq!(
+        s.storage
+            .connections()
+            .delete_link(tenant, linked.id, link, email(false))
+            .await
+            .expect("delete_link"),
+        DeleteLinkOutcome::LastSignInMethod
+    );
+    assert_eq!(
+        s.storage
+            .connections()
+            .delete_link(tenant, linked.id, link, totp_on)
+            .await
+            .expect("delete_link"),
+        DeleteLinkOutcome::Deleted
+    );
 }
 
 /// A passkey removal and an unlink race on a user whose only methods are that passkey and that
@@ -1119,12 +1255,12 @@ pub async fn delete_passkey_and_unlink_concurrent_never_remove_the_last_method(s
                 if i == 0 {
                     storage
                         .users()
-                        .delete_passkey_unless_last(tenant, user.id, key, false)
+                        .delete_credential_unless_last(tenant, user.id, key, email(false))
                         .await
                 } else {
                     storage
                         .connections()
-                        .delete_link(tenant, user.id, link, false)
+                        .delete_link(tenant, user.id, link, email(false))
                         .await
                 }
             }

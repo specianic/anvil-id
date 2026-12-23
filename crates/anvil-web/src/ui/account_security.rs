@@ -352,6 +352,50 @@ fn flow_url(tenant: &ResolvedTenant, path: &str, flow: FlowId) -> String {
     tenant.ui_url(&format!("{path}?flow={flow}"))
 }
 
+/// The page's "Ways to sign in" ([`anvil_core::service::account::SignInWays`]).
+#[derive(Serialize)]
+struct SignInWaysView {
+    password: bool,
+    passkey: bool,
+    authenticator: bool,
+    recovery_codes: bool,
+    email_code: bool,
+    magic_link: bool,
+    linked_account: bool,
+}
+
+impl SignInWaysView {
+    /// How many ways are listed.
+    fn count(&self) -> usize {
+        [
+            self.password,
+            self.passkey,
+            self.authenticator,
+            self.recovery_codes,
+            self.email_code,
+            self.magic_link,
+            self.linked_account,
+        ]
+        .into_iter()
+        .filter(|w| *w)
+        .count()
+    }
+}
+
+impl From<anvil_core::service::account::SignInWays> for SignInWaysView {
+    fn from(w: anvil_core::service::account::SignInWays) -> Self {
+        Self {
+            password: w.password,
+            passkey: w.passkey,
+            authenticator: w.authenticator,
+            recovery_codes: w.recovery_codes,
+            email_code: w.email_code,
+            magic_link: w.magic_link,
+            linked_account: w.linked_account,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct CredentialRow {
     id: String,
@@ -494,6 +538,7 @@ async fn render_overview_with(
         Err(page) => return *page,
     };
     let messages = localized(state, loc, messages);
+    let ways = SignInWaysView::from(overview.sign_in_ways);
     let ctx = minijinja::context! {
         page => account_page(state, tenant, loc, "title.account_security"),
         account_base => tenant.base_path(),
@@ -508,6 +553,9 @@ async fn render_overview_with(
         totp => minijinja::Value::from(minijinja::value::Serde(&totp)),
         recovery_codes_remaining => overview.recovery_codes_remaining,
         passkey_recovery_codes => overview.passkey_recovery_codes,
+        authenticator_sign_in => overview.authenticator_sign_in,
+        sign_in_ways => minijinja::Value::from(minijinja::value::Serde(&ways)),
+        sign_in_ways_count => ways.count(),
         passkey_url => flow_url(tenant, "/ui/account/security/passkey", flow),
         passkey_options_url => flow_url(tenant, "/ui/account/security/passkey/options", flow),
         totp_url => flow_url(tenant, "/ui/account/security/totp", flow),
@@ -783,11 +831,11 @@ async fn show(
 }
 
 /// The fixed message of a `?notice=` the page was opened with: after a recovery-code sign-in
-/// ([`super::recovery_code_sign_in::NOTICE`]) the request to add a new passkey. Any other value is
+/// ([`super::passkey_fallback::NOTICE`]) the request to add a new passkey. Any other value is
 /// ignored; nothing from the query is echoed.
 fn notice_messages(query: Option<&str>) -> Vec<PageMessage> {
     let recovery_code = url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
-        .any(|(k, v)| k == "notice" && v == super::recovery_code_sign_in::NOTICE);
+        .any(|(k, v)| k == "notice" && v == super::passkey_fallback::NOTICE);
     if recovery_code {
         vec![PageMessage::info("account.signed_in_with_recovery_code")]
     } else {

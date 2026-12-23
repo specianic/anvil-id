@@ -417,30 +417,30 @@ pub trait UserRepo: Send + Sync {
         now: OffsetDateTime,
     ) -> Result<bool, StorageError>;
 
-    /// Deletes one passkey of `user` unless it is the user's last sign-in method, in **one
-    /// transaction**, with the guard of [`ConnectionRepo::delete_link`]: the passkey is deleted
-    /// only if afterwards the user still has a password credential, another passkey, an identity
-    /// link, or `email_sign_in && user.email_verified` (TOTP never counts). Both methods share the
+    /// Deletes one passkey or the TOTP credential of `user` unless it is the user's last sign-in
+    /// method, in **one transaction**, with the guard of [`ConnectionRepo::delete_link`]: the
+    /// credential is deleted only if afterwards the user still has a way to sign in
+    /// ([`SignInOptions`]: a password, another passkey, an identity link, a verified email under
+    /// `sign_in.email`, or a TOTP credential under `sign_in.totp`). Both methods share the
     /// backend's one guard and serialise on the same user (Postgres: the user row `FOR UPDATE`;
     /// SQLite: the single writer), so concurrent removals and unlinks can never remove the last
-    /// method. A TOTP credential, a password, another user's passkey or an unknown id is
-    /// [`DeleteLinkOutcome::NotFound`] and nothing is deleted. When the deleted passkey was the
-    /// user's last one and no TOTP is enrolled, the user's recovery codes are deleted in the same
-    /// transaction (`crate::policy::recovery_codes`).
-    async fn delete_passkey_unless_last(
+    /// method. A password, another user's credential or an unknown id is
+    /// [`DeleteLinkOutcome::NotFound`] and nothing is deleted. The recovery codes follow
+    /// [`Self::delete_credential`] (`crate::policy::recovery_codes`).
+    async fn delete_credential_unless_last(
         &self,
         tenant: TenantId,
         user: UserId,
         id: CredentialId,
-        email_sign_in: bool,
+        sign_in: SignInOptions,
     ) -> Result<DeleteLinkOutcome, StorageError>;
 
     /// Deletes one passkey or TOTP credential of `user`. Deleting the TOTP credential, or the
     /// last passkey of a user without TOTP, also deletes the user's recovery codes in the same
     /// transaction (`crate::policy::recovery_codes`). Passwords cannot be deleted
     /// through this method. `false` if no such credential of this user exists. No sign-in method
-    /// guard: administrators may remove any passkey (self-service removal of a passkey uses
-    /// [`Self::delete_passkey_unless_last`]).
+    /// guard: administrators may remove any credential (self-service removal uses
+    /// [`Self::delete_credential_unless_last`]).
     async fn delete_credential(
         &self,
         tenant: TenantId,
@@ -1248,8 +1248,9 @@ pub trait ConnectionRepo: Send + Sync {
 
     /// Deletes one link of `user` unless it is the user's last sign-in method, in **one
     /// transaction**. The link is deleted only if afterwards the user still has a password
-    /// credential, a passkey (webauthn credential), another identity link, or
-    /// `email_sign_in && user.email_verified` (TOTP is a second factor, never a sign-in method).
+    /// credential, a passkey (webauthn credential), another identity link,
+    /// `sign_in.email && user.email_verified`, or `sign_in.totp` and a TOTP credential
+    /// ([`SignInOptions`]).
     /// Calls for links of the same user are serialised (Postgres: the user row is locked
     /// `FOR UPDATE` first; SQLite: the single writer), so concurrent unlinks can never remove
     /// the last method. Another user's link or an unknown id is
@@ -1259,7 +1260,7 @@ pub trait ConnectionRepo: Send + Sync {
         tenant: TenantId,
         user: UserId,
         id: IdentityLinkId,
-        email_sign_in: bool,
+        sign_in: SignInOptions,
     ) -> Result<DeleteLinkOutcome, StorageError>;
 
     /// Creates the user (no password), the link and optionally a self-service token (e.g.
@@ -2071,8 +2072,32 @@ pub enum ConsumeOutcome {
     NotFound,
 }
 
+/// The tenant settings that make a factor a way to sign in, for the last-sign-in-method guard of
+/// [`ConnectionRepo::delete_link`] and [`UserRepo::delete_credential_unless_last`]. A password, a
+/// passkey and an identity link always count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SignInOptions {
+    /// Email-code or magic-link sign-in is on: a verified email counts.
+    pub email: bool,
+    /// Authenticator-app sign-in is on (`crate::policy::authenticator_sign_in`): an enrolled TOTP
+    /// credential counts. Only a user without a password can sign in with it, and a user with a
+    /// password keeps the password, so the guard needs no password check for it.
+    pub totp: bool,
+}
+
+impl SignInOptions {
+    /// The options of `tenant`'s settings.
+    pub fn of(tenant: &crate::model::Tenant) -> Self {
+        let s = &tenant.settings;
+        Self {
+            email: s.email_otp || s.magic_link,
+            totp: s.authenticator_sign_in,
+        }
+    }
+}
+
 /// Result of a guarded sign-in method removal: [`ConnectionRepo::delete_link`] and
-/// [`UserRepo::delete_passkey_unless_last`].
+/// [`UserRepo::delete_credential_unless_last`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteLinkOutcome {
     /// The link (or passkey) was deleted.

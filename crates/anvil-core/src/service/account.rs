@@ -49,11 +49,12 @@ use crate::model::{
     RequestContext, SecretHash, SelfServiceKind, TOTP_SEED_PURPOSE, Tenant, TenantId, User, UserId,
     UserUpdate, credential_aad, normalize_email, seal_payload,
 };
+use crate::policy::authenticator_sign_in::signs_in as totp_signs_in;
 use crate::policy::recovery_codes::backs_up_passkey;
 use crate::policy::{PasswordPolicy, check_password};
 use crate::ports::{
     BreachChecker, Clock, DeleteLinkOutcome, PasskeyCeremonies, PasskeyUser, PasswordHasher,
-    RelyingParty, Storage, StorageError,
+    RelyingParty, SignInOptions, Storage, StorageError,
 };
 
 mod deletion;
@@ -230,8 +231,36 @@ pub struct AccountOverview {
     /// Recovery codes back up this user's passkey ([`passkey_recovery_codes`]): the page offers
     /// creating them without an authenticator app.
     pub passkey_recovery_codes: bool,
+    /// The tenant lets this user sign in with an authenticator app alone once they enrol one
+    /// (`authenticator_sign_in` on and no password, `crate::policy::authenticator_sign_in`).
+    pub authenticator_sign_in: bool,
+    /// What this user can sign in with now (the page's "Ways to sign in").
+    pub sign_in_ways: SignInWays,
     /// The session may change credentials now (signed in within [`REAUTH_WINDOW`](crate::flow::settings::REAUTH_WINDOW)).
     pub recent_auth: bool,
+}
+
+/// The ways a user can sign in now, given their credentials and the tenant settings: what the
+/// account security page lists so a user sees their fallbacks. Every flag follows the rule the
+/// sign-in itself applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SignInWays {
+    /// A password is set.
+    pub password: bool,
+    /// At least one passkey.
+    pub passkey: bool,
+    /// A code from the authenticator app signs in on its own
+    /// (`crate::policy::authenticator_sign_in::signs_in`).
+    pub authenticator: bool,
+    /// Unused recovery codes that sign in on their own when the passkey is lost
+    /// (`crate::policy::recovery_codes::backs_up_passkey`).
+    pub recovery_codes: bool,
+    /// A sign-in code by email to the verified address (tenant `email_otp`).
+    pub email_code: bool,
+    /// A sign-in link by email to the verified address (tenant `magic_link`).
+    pub magic_link: bool,
+    /// An account at another provider is linked.
+    pub linked_account: bool,
 }
 
 /// A pending TOTP enrolment for display: the `otpauth://` URI (QR code) and the base32 secret
@@ -297,25 +326,49 @@ impl AccountService {
         tenant: &Tenant,
         session: &BrowserSession,
     ) -> Result<AccountOverview, CoreError> {
-        let passkey_codes =
-            passkey_recovery_codes(self.storage.as_ref(), tenant, session.user_id).await?;
-        let tenant = tenant.id;
+        let user = session.user_id;
+        let passkey_codes = passkey_recovery_codes(self.storage.as_ref(), tenant, user).await?;
+        let settings = &tenant.settings;
         let users = self.storage.users();
-        let all = users.list_credentials(tenant, session.user_id).await?;
-        let passkeys = all
+        let all = users.list_credentials(tenant.id, user).await?;
+        let passkeys: Vec<CredentialSummary> = all
             .iter()
             .filter(|c| c.kind == CredentialKind::Webauthn)
             .cloned()
             .collect();
+        let has_password = all.iter().any(|c| c.kind == CredentialKind::Password);
         let totp = all.into_iter().find(|c| c.kind == CredentialKind::Totp);
-        let recovery_codes_remaining = users
-            .recovery_codes_remaining(tenant, session.user_id)
-            .await?;
+        let recovery_codes_remaining = users.recovery_codes_remaining(tenant.id, user).await?;
+        let verified = users
+            .get(tenant.id, user)
+            .await?
+            .is_some_and(|u| u.email_verified);
+        let linked_account = !self
+            .storage
+            .connections()
+            .links_for_user(tenant.id, user)
+            .await?
+            .is_empty();
+        let sign_in_ways = SignInWays {
+            password: has_password,
+            passkey: !passkeys.is_empty(),
+            authenticator: totp_signs_in(
+                settings.authenticator_sign_in,
+                has_password,
+                totp.is_some(),
+            ),
+            recovery_codes: passkey_codes && recovery_codes_remaining > 0,
+            email_code: settings.email_otp && verified,
+            magic_link: settings.magic_link && verified,
+            linked_account,
+        };
         Ok(AccountOverview {
             passkeys,
             totp,
             recovery_codes_remaining,
             passkey_recovery_codes: passkey_codes,
+            authenticator_sign_in: settings.authenticator_sign_in && !has_password,
+            sign_in_ways,
             recent_auth: is_recent_auth(session.auth_time, self.clock.now()),
         })
     }
@@ -657,12 +710,14 @@ impl AccountService {
 
     /// Removes one of the user's passkeys or the TOTP credential (with its recovery codes).
     ///
-    /// A passkey is a sign-in method: removing the last one is refused with
-    /// [`AccountFailure::LastSignInMethod`] under the rule of [`Self::unlink`] (no password, no
-    /// other passkey, no linked identity and no email sign-in), checked and deleted as one
-    /// storage intent ([`crate::ports::UserRepo::delete_passkey_unless_last`]). The TOTP
-    /// credential is a second factor, not a sign-in method, so its removal is never refused by
-    /// that rule.
+    /// Removing the user's last way to sign in is refused with
+    /// [`AccountFailure::LastSignInMethod`] under the rule of [`Self::unlink`]
+    /// ([`SignInOptions`]: no password, no other passkey, no linked identity, no email sign-in and
+    /// no TOTP that signs in on its own), checked and deleted as one storage intent
+    /// ([`crate::ports::UserRepo::delete_credential_unless_last`]). So a passwordless user whose
+    /// authenticator app signs them in may remove their last passkey, and may not remove the app
+    /// while it is the only way left; for a user with a password TOTP is a second factor and its
+    /// removal is never refused.
     pub async fn remove_credential(
         &self,
         tenant: &Tenant,
@@ -678,7 +733,7 @@ impl AccountService {
                 session.user_id,
                 id,
                 AuditActor::user(session.user_id),
-                Some(email_sign_in(tenant)),
+                Some(SignInOptions::of(tenant)),
                 ctx,
             )
             .await?
@@ -764,16 +819,16 @@ impl AccountService {
         }
     }
 
-    /// Deletes a passkey or TOTP credential of `user` and audits it. With
-    /// `guard = Some(email_sign_in)` a passkey is deleted only if it is not the last sign-in
-    /// method; `None` deletes without the guard (administrators). TOTP is never guarded.
+    /// Deletes a passkey or TOTP credential of `user` and audits it. With `guard = Some(options)`
+    /// it is deleted only if it is not the last sign-in method; `None` deletes without the guard
+    /// (administrators).
     async fn remove(
         &self,
         tenant: TenantId,
         user: UserId,
         id: CredentialId,
         actor: AuditActor,
-        guard: Option<bool>,
+        guard: Option<SignInOptions>,
         ctx: &RequestContext,
     ) -> Result<Removal, CoreError> {
         let users = self.storage.users();
@@ -786,10 +841,10 @@ impl AccountService {
         else {
             return Ok(Removal::NotFound);
         };
-        match (kind, guard) {
-            (CredentialKind::Webauthn, Some(email_sign_in)) => {
+        match guard {
+            Some(sign_in) => {
                 match users
-                    .delete_passkey_unless_last(tenant, user, id, email_sign_in)
+                    .delete_credential_unless_last(tenant, user, id, sign_in)
                     .await?
                 {
                     DeleteLinkOutcome::Deleted => {}
@@ -797,7 +852,7 @@ impl AccountService {
                     DeleteLinkOutcome::LastSignInMethod => return Ok(Removal::LastSignInMethod),
                 }
             }
-            _ => {
+            None => {
                 if !users.delete_credential(tenant, user, id).await? {
                     return Ok(Removal::NotFound);
                 }
@@ -827,12 +882,6 @@ enum Removal {
     Removed(CredentialKind),
     NotFound,
     LastSignInMethod,
-}
-
-/// Whether the tenant lets a user with a verified email sign in by email (one-time codes or
-/// magic links): part of the last-sign-in-method rule of unlinking and passkey removal.
-fn email_sign_in(tenant: &Tenant) -> bool {
-    tenant.settings.email_otp || tenant.settings.magic_link
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1379,7 +1428,7 @@ impl AccountService {
             .map(|c| c.slug)
             .unwrap_or_default();
         match connections
-            .delete_link(tenant.id, user, link, email_sign_in(tenant))
+            .delete_link(tenant.id, user, link, SignInOptions::of(tenant))
             .await?
         {
             DeleteLinkOutcome::Deleted => {}
@@ -1584,6 +1633,23 @@ pub async fn passkey_recovery_codes(
     let has_totp = users.totp(tenant.id, user).await?.is_some();
     let has_passkey = !users.passkeys(tenant.id, user).await?.is_empty();
     Ok(backs_up_passkey(true, has_password, has_totp, has_passkey))
+}
+
+/// Whether a code from the authenticator app signs `user` in on its own in `tenant`
+/// ([`crate::policy::authenticator_sign_in::signs_in`] over the tenant setting and the user's
+/// stored credentials). Read only.
+pub async fn authenticator_sign_in(
+    storage: &dyn Storage,
+    tenant: &Tenant,
+    user: UserId,
+) -> Result<bool, CoreError> {
+    if !tenant.settings.authenticator_sign_in {
+        return Ok(false);
+    }
+    let users = storage.users();
+    let has_password = users.password(tenant.id, user).await?.is_some();
+    let has_totp = users.totp(tenant.id, user).await?.is_some();
+    Ok(totp_signs_in(true, has_password, has_totp))
 }
 
 /// A fresh recovery-code set: the plaintext codes (shown once) and their peppered hashes.

@@ -92,6 +92,11 @@ pub struct TenantSettings {
     /// (`crate::policy::recovery_codes`). On by default; off refuses both.
     #[serde(default = "default_true")]
     pub passkey_recovery_codes: bool,
+    /// Users without a password who enrolled an authenticator app (TOTP) may sign in with their
+    /// email address and a code from the app alone (`crate::policy::authenticator_sign_in`):
+    /// single factor. On by default; off keeps TOTP a second factor only.
+    #[serde(default = "default_true")]
+    pub authenticator_sign_in: bool,
     /// Whether upstream sign-in may create accounts; `None` follows `registration`.
     pub upstream_registration: Option<bool>,
     /// Page language when neither `ui_locales` nor `Accept-Language` matches.
@@ -208,6 +213,7 @@ impl Default for TenantSettings {
             magic_link: false,
             auto_link: true,
             passkey_recovery_codes: true,
+            authenticator_sign_in: true,
             upstream_registration: None,
             default_locale: default_locale(),
             dcr: DcrSettings::default(),
@@ -692,6 +698,7 @@ mod tests {
             s.passkey_recovery_codes,
             "on by default for stored settings"
         );
+        assert!(s.authenticator_sign_in, "on by default for stored settings");
         assert_eq!(s.upstream_registration, None);
         assert_eq!(s.default_locale, "en");
         for p in MfaPolicy::ALL {

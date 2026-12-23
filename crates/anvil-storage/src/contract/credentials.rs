@@ -546,7 +546,7 @@ pub async fn delete_last_passkey_without_totp_removes_recovery_codes(s: &TestSto
         .expect("codes");
     assert_eq!(
         users
-            .delete_passkey_unless_last(tenant, user.id, first.id, false)
+            .delete_credential_unless_last(tenant, user.id, first.id, email(false))
             .await
             .expect("delete"),
         anvil_core::ports::DeleteLinkOutcome::Deleted
@@ -579,7 +579,7 @@ pub async fn delete_last_passkey_without_totp_removes_recovery_codes(s: &TestSto
         .expect("codes");
     assert_eq!(
         users
-            .delete_passkey_unless_last(tenant, user.id, only.id, false)
+            .delete_credential_unless_last(tenant, user.id, only.id, email(false))
             .await
             .expect("delete"),
         anvil_core::ports::DeleteLinkOutcome::Deleted

@@ -95,9 +95,10 @@ use anvil_core::flow::engine::FlowInput;
 use anvil_core::flow::form::FieldKind;
 use anvil_core::flow::form::{FormDescription, FormMessage, MessageLevel};
 use anvil_core::flow::login::{
-    ENROLL_FORM_ID, IDENTIFY_FORM_ID, IdentifyInput, PASSKEY_ENROLMENT_FAILED,
-    RECOVERY_CODE_FORM_ID, SECOND_FACTOR_FORM_ID, SECOND_FACTOR_PASSKEY_FAILED,
-    SECOND_FACTOR_PASSKEY_FIELD, SSO_CHOICE_FORM_ID, UPSTREAM_LINK_FORM_ID,
+    AUTHENTICATOR_CODE_FORM_ID, ENROLL_FORM_ID, IDENTIFY_FORM_ID, IdentifyInput,
+    PASSKEY_ENROLMENT_FAILED, PasskeyFallback, RECOVERY_CODE_FORM_ID, SECOND_FACTOR_FORM_ID,
+    SECOND_FACTOR_PASSKEY_FAILED, SECOND_FACTOR_PASSKEY_FIELD, SSO_CHOICE_FORM_ID,
+    UPSTREAM_LINK_FORM_ID,
 };
 use anvil_core::model::{
     AuthRequestId, BrowserSession, CaptchaSettings, FlowId, FlowKind, RequestContext, UserId,
@@ -542,12 +543,9 @@ pub(super) async fn sign_in_gate_page(
             // tenants) is not gated, and the password step after it carries the widget
             // (`flow_driver::identify`).
             let extras = Extras {
-                captcha: tenant
-                    .tenant
-                    .settings
-                    .captcha
-                    .as_ref()
-                    .filter(|_| form.id == "login" || form.id == RECOVERY_CODE_FORM_ID),
+                captcha: tenant.tenant.settings.captcha.as_ref().filter(|_| {
+                    form.id == "login" || PasskeyFallback::from_form_id(&form.id).is_some()
+                }),
                 upstream: identify_buttons(state, tenant, loc, &form).await,
                 ..Extras::default()
             };
@@ -1106,7 +1104,8 @@ pub(super) fn prg_path(form_id: &str) -> Option<&'static str> {
         "login" | IDENTIFY_FORM_ID | SSO_CHOICE_FORM_ID | UPSTREAM_LINK_FORM_ID => Some("login"),
         SECOND_FACTOR_FORM_ID | ENROLL_FORM_ID => Some("login/second-factor"),
         EMAIL_CODE_FORM_ID => Some("login/email-code"),
-        RECOVERY_CODE_FORM_ID => Some(super::recovery_code_sign_in::PATH),
+        RECOVERY_CODE_FORM_ID => Some(PasskeyFallback::RecoveryCode.path()),
+        AUTHENTICATOR_CODE_FORM_ID => Some(PasskeyFallback::AuthenticatorCode.path()),
         "registration" => Some("registration"),
         "recovery" | "recovery-reset" => Some("recovery"),
         "verification" => Some("verification"),
@@ -1502,6 +1501,10 @@ pub(super) fn form_template(form_id: &str) -> (&'static str, &'static str) {
         ENROLL_FORM_ID => ("mfa_enroll.html", "title.mfa_enroll"),
         EMAIL_CODE_FORM_ID => ("email_code.html", "title.email_code"),
         RECOVERY_CODE_FORM_ID => ("login_recovery_code.html", "title.login_recovery_code"),
+        AUTHENTICATOR_CODE_FORM_ID => (
+            "login_authenticator_code.html",
+            "title.login_authenticator_code",
+        ),
         "registration" => ("registration.html", "title.registration"),
         "verification" => ("verification.html", "title.verification"),
         "recovery" => ("recovery.html", "title.recovery"),
@@ -1567,6 +1570,15 @@ pub(super) struct Extras<'a> {
 #[derive(Serialize)]
 struct PasskeyView {
     options_url: String,
+    action: String,
+}
+
+/// "Use a recovery code instead" / "Use your authenticator app instead" on a passkey fallback's
+/// page: the other fallback `to` (`authenticator_code`, `recovery_code`) and the start URL its
+/// form posts the CSRF token to.
+#[derive(Serialize)]
+struct FallbackSwitch {
+    to: PasskeyFallback,
     action: String,
 }
 
@@ -1703,6 +1715,11 @@ pub(super) fn render_tenant_form_with(
     let mut resend_action = None;
     let mut change_email = None;
     let mut recovery_code = None;
+    let mut fallback_switch = Vec::new();
+    let fallbacks = methods.iter().filter_map(|m| match m {
+        LoginMethod::PasskeyFallback(f) => Some(*f),
+        _ => None,
+    });
     match (form.id.as_str(), flow_of(&form)) {
         (EMAIL_CODE_FORM_ID, Some(flow)) => {
             factor_token = extras.factor_token.clone();
@@ -1718,15 +1735,16 @@ pub(super) fn render_tenant_form_with(
                     action: carry_ui_locales(&format!("{base}/login/passkey?flow={flow}"), loc),
                 });
             }
-            if has(&LoginMethod::RecoveryCode) {
-                recovery_code = Some(carry_ui_locales(
-                    &format!("{base}/login/recovery-code/start?flow={flow}"),
-                    loc,
-                ));
-            }
+            recovery_code = super::passkey_fallback::first_start_url(tenant, loc, fallbacks, flow);
             captcha = extras.captcha;
         }
-        (RECOVERY_CODE_FORM_ID, Some(_)) => {
+        (RECOVERY_CODE_FORM_ID | AUTHENTICATOR_CODE_FORM_ID, Some(flow)) => {
+            fallback_switch = fallbacks
+                .map(|f| FallbackSwitch {
+                    to: f,
+                    action: super::passkey_fallback::start_url(tenant, loc, f, flow),
+                })
+                .collect();
             captcha = extras.captcha;
         }
         (SECOND_FACTOR_FORM_ID, Some(flow)) => {
@@ -1823,6 +1841,7 @@ pub(super) fn render_tenant_form_with(
         upstream => Value::from(Serde(&upstream)),
         email_code => Value::from(Serde(&email_code)),
         recovery_code_start => recovery_code,
+        fallback_switch => Value::from(Serde(&fallback_switch)),
         resend_action => resend_action,
         continue_app => continue_app,
     };

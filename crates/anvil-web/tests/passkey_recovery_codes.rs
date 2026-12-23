@@ -148,22 +148,37 @@ fn action_of(app: &TestApp, html: &str, form_id: &str) -> String {
     )
 }
 
-/// Opens `login` (a sign-in page path) and presses "Lost your passkey? Use a recovery code".
-/// Returns the recovery-code form: its action and CSRF token.
+/// Opens `login` (a sign-in page path), presses "Lost your passkey?" and, when the tenant offers
+/// the authenticator app first (1.6, the default), "Use a recovery code instead". Returns the
+/// recovery-code form: its action and CSRF token.
 async fn open_recovery(app: &TestApp, login: &str) -> (String, String) {
     let page = app.get(login).await;
     assert_eq!(page.status, 200, "{}", page.text());
     let html = page.html();
     let start = action_of(app, &html, "login-recovery-code-start");
-    assert!(
-        start.starts_with("/ui/login/recovery-code/start?flow="),
-        "{start}"
-    );
     let resp = app
         .post_form(&start, &[("csrf_token", &csrf_from(&html))])
         .await;
     assert_eq!(resp.status, 200, "{}", resp.text());
-    let html = resp.html();
+    let mut html = resp.html();
+    if start.starts_with("/ui/login/authenticator-code/start?flow=") {
+        assert!(html.contains("id=\"login-authenticator-code\""), "{html}");
+        let switch = action_of(app, &html, "login-fallback-recovery_code");
+        assert!(
+            switch.starts_with("/ui/login/recovery-code/start?flow="),
+            "{switch}"
+        );
+        let resp = app
+            .post_form(&switch, &[("csrf_token", &csrf_from(&html))])
+            .await;
+        assert_eq!(resp.status, 200, "{}", resp.text());
+        html = resp.html();
+    } else {
+        assert!(
+            start.starts_with("/ui/login/recovery-code/start?flow="),
+            "{start}"
+        );
+    }
     assert!(html.contains("id=\"login-recovery-code\""), "{html}");
     (
         action_of(app, &html, "login-recovery-code"),
@@ -439,7 +454,7 @@ async fn the_sign_in_page_offers_the_recovery_code_form_without_javascript() {
         .expect("start form");
     let form = &html[start..html[start..].find("</form>").unwrap() + start];
     let button = &form[form.find("<button").expect("button")..];
-    assert!(button.contains("Lost your passkey? Use a recovery code"));
+    assert!(button.contains("Lost your passkey? Sign in with a code"));
     assert!(
         !button[..button.find('>').unwrap()].contains("hidden"),
         "visible without JavaScript: {button}"
@@ -645,10 +660,22 @@ async fn the_tenant_switch_turns_codes_off_for_passkey_only_users() {
     let codes = seed_codes(&app, carol).await;
     update_settings(&app, |s| s.passkey_recovery_codes = false).await;
 
-    // Sign-in: no button, and every route is 404 (with a valid flow and CSRF token).
+    // Sign-in: the "Lost your passkey?" button leads to the authenticator app only, and every
+    // recovery-code route is 404 (with a valid flow and CSRF token).
     let page = app.get("/ui/login").await;
     let html = page.html();
-    assert!(!html.contains("login-recovery-code-start"), "{html}");
+    let start = action_of(&app, &html, "login-recovery-code-start");
+    assert!(
+        start.starts_with("/ui/login/authenticator-code/start?flow="),
+        "{start}"
+    );
+    let resp = app
+        .post_form(&start, &[("csrf_token", csrf_from(&html).as_str())])
+        .await;
+    assert!(
+        !resp.html().contains("login-fallback-recovery_code"),
+        "no switch to the recovery code"
+    );
     let flow_action = action_of(&app, &html, "login");
     let flow = flow_action.split("flow=").nth(1).expect("flow").to_owned();
     let csrf = csrf_from(&html);

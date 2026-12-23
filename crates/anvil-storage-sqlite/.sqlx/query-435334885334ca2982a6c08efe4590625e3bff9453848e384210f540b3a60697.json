@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM credential\n          WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3 AND kind IN ('webauthn', 'totp')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "435334885334ca2982a6c08efe4590625e3bff9453848e384210f540b3a60697"
+}

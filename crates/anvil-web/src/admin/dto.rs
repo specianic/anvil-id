@@ -399,6 +399,10 @@ pub struct TenantSettings {
     /// Users who sign in with passkeys only may create recovery codes and sign in with one when
     /// they lose their passkey (single factor, never multi-factor).
     pub passkey_recovery_codes: bool,
+    /// Users without a password who enrolled an authenticator app may sign in with their email
+    /// address and a code from the app (single factor, never multi-factor). TOTP stays a second
+    /// factor for users with a password.
+    pub authenticator_sign_in: bool,
     /// Whether upstream sign-in may create accounts; `null` follows `registration`.
     pub upstream_registration: Option<bool>,
     /// Page language when neither `ui_locales` nor `Accept-Language` matches.
@@ -433,6 +437,7 @@ impl From<CoreTenantSettings> for TenantSettings {
             magic_link: s.magic_link,
             auto_link: s.auto_link,
             passkey_recovery_codes: s.passkey_recovery_codes,
+            authenticator_sign_in: s.authenticator_sign_in,
             upstream_registration: s.upstream_registration,
             default_locale: s.default_locale,
             claims: s.claims.into(),
@@ -725,6 +730,8 @@ pub struct NewTenantSettings {
     pub auto_link: bool,
     /// Default `true`: passkey-only users may use recovery codes.
     pub passkey_recovery_codes: bool,
+    /// Default `true`: users without a password may sign in with their authenticator app.
+    pub authenticator_sign_in: bool,
     /// Default `null` (follow `registration`).
     pub upstream_registration: Option<bool>,
     /// Default `en`; a language tag such as `de` or `pt-BR`.
@@ -755,6 +762,7 @@ impl Default for NewTenantSettings {
             magic_link: core.magic_link,
             auto_link: core.auto_link,
             passkey_recovery_codes: core.passkey_recovery_codes,
+            authenticator_sign_in: core.authenticator_sign_in,
             upstream_registration: core.upstream_registration,
             default_locale: core.default_locale,
             claims: core.claims.into(),
@@ -779,6 +787,7 @@ impl From<NewTenantSettings> for CoreTenantSettings {
             magic_link: s.magic_link,
             auto_link: s.auto_link,
             passkey_recovery_codes: s.passkey_recovery_codes,
+            authenticator_sign_in: s.authenticator_sign_in,
             upstream_registration: s.upstream_registration,
             default_locale: s.default_locale,
             cimd: s.cimd.into(),
@@ -821,6 +830,10 @@ pub struct TenantSettingsPatch {
     /// stored codes are kept and work again when it is turned back on.
     #[serde(default)]
     pub passkey_recovery_codes: Option<bool>,
+    /// Off keeps TOTP a second factor only: users without a password can no longer sign in
+    /// with their authenticator app alone (their enrolled app is kept).
+    #[serde(default)]
+    pub authenticator_sign_in: Option<bool>,
     /// `null` follows `registration`.
     #[serde(default, deserialize_with = "double_option")]
     #[schema(value_type = Option<bool>)]
@@ -868,6 +881,7 @@ impl TenantSettingsPatch {
             || self.magic_link.is_some()
             || self.auto_link.is_some()
             || self.passkey_recovery_codes.is_some()
+            || self.authenticator_sign_in.is_some()
             || self.upstream_registration.is_some()
             || self.default_locale.is_some()
             || self.claims.is_some()
@@ -892,6 +906,9 @@ impl TenantSettingsPatch {
             passkey_recovery_codes: self
                 .passkey_recovery_codes
                 .unwrap_or(current.passkey_recovery_codes),
+            authenticator_sign_in: self
+                .authenticator_sign_in
+                .unwrap_or(current.authenticator_sign_in),
             upstream_registration: self
                 .upstream_registration
                 .unwrap_or(current.upstream_registration),

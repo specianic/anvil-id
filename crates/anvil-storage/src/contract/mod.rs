@@ -263,6 +263,7 @@ macro_rules! storage_contract_tests {
             delete_link_keeps_a_sign_in_method,
             delete_link_concurrent_never_removes_the_last_method,
             delete_passkey_keeps_a_sign_in_method,
+            delete_credential_counts_totp_sign_in,
             delete_passkey_and_unlink_concurrent_never_remove_the_last_method,
             create_user_with_link_is_atomic,
             create_user_with_link_stores_verification_atomically,

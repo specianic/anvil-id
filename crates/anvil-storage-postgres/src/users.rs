@@ -7,7 +7,7 @@ use anvil_core::model::{
     PasswordCredential, PendingEmailChange, RecoveryCodeHash, RecoveryNotice, RevokeReason,
     SecretHash, SelfServiceKind, TenantId, TotpCredential, User, UserId, UserStatus, UserUpdate,
 };
-use anvil_core::ports::{DeleteLinkOutcome, StorageError, UserRepo};
+use anvil_core::ports::{DeleteLinkOutcome, SignInOptions, StorageError, UserRepo};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -614,14 +614,14 @@ impl UserRepo for PgUsers {
         credentials::rename_passkey(&self.pool, tenant, user, id, label, now).await
     }
 
-    async fn delete_passkey_unless_last(
+    async fn delete_credential_unless_last(
         &self,
         tenant: TenantId,
         user: UserId,
         id: CredentialId,
-        email_sign_in: bool,
+        sign_in: SignInOptions,
     ) -> Result<DeleteLinkOutcome, StorageError> {
-        credentials::delete_passkey_unless_last(&self.pool, tenant, user, id, email_sign_in).await
+        credentials::delete_unless_last(&self.pool, tenant, user, id, sign_in).await
     }
 
     async fn delete_credential(

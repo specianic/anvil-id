@@ -1,0 +1,50 @@
+{#- The body of a "Lost your passkey?" sign-in page (1.6), included by
+    login_authenticator_code.html (form `login-authenticator-code`, fields `identifier` and `code`)
+    and login_recovery_code.html (form `login-recovery-code`, fields `identifier` and
+    `recovery_code`). Uses `form`, `captcha` (or none, rendered inside the form),
+    `fallback_switch` ([{to, action}]: the other fallbacks the tenant offers, `to` is
+    `authenticator_code` or `recovery_code`; each is a form `login-fallback-{to}` posting the CSRF
+    token, button `login-fallback-{to}-submit`; the address of an earlier attempt is kept) and
+    `page.links.login`. Selectors: form `{form.id}`, button `{form.id}-submit`, hint
+    `recovery-code-hint`, link `link-login`. Works without JavaScript. -#}
+{% import "form.html" as forms %}
+{% set app = form.id == "login-authenticator-code" %}
+<p id="recovery-code-hint">{{ t("login_authenticator_code.explain") if app else t("login_recovery_code.explain") }}</p>
+<form id="{{ form.id }}" method="post" action="{{ form.action }}" novalidate>
+<input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
+{% if form.messages %}
+<div class="anvil-form-messages{% if "error" in form.messages|map(attribute="level")|list %} anvil-form-error{% endif %}">
+{{ forms.messages(form.messages, form.id) }}
+</div>
+{% endif %}
+{% set ns = namespace(focused=false) %}
+{% for field in form.fields %}
+{% if field.kind == "hidden" %}<input type="hidden" id="{{ field.name }}" name="{{ field.name }}"{% if field.value is not none %} value="{{ field.value }}"{% endif %}>{% else %}
+<div class="anvil-field">
+<label for="{{ field.name }}">{{ field.label }}</label>
+<input id="{{ field.name }}" name="{{ field.name }}" type="{{ field.kind }}"
+{%- if field.value is not none %} value="{{ field.value }}"{% endif %}
+{%- if field.required %} required{% endif %}
+{%- if field.autocomplete %} autocomplete="{{ field.autocomplete }}"{% endif %}
+{%- if field.name == "recovery_code" %} spellcheck="false" autocapitalize="characters"{% endif %}
+{%- if field.name == "code" %} inputmode="numeric" spellcheck="false"{% endif %}
+{%- if not ns.focused and (field.value is none or field.name in ["recovery_code", "code"]) %} autofocus{% set ns.focused = true %}{% endif %}
+{%- if field.messages %} aria-describedby="{% for m in field.messages %}{{ field.name }}-msg-{{ loop.index }}{% if not loop.last %} {% endif %}{% endfor %}"{% endif %}>
+{{ forms.messages(field.messages, field.name) }}
+</div>{% endif %}
+{% endfor %}
+{% if captcha %}{% include "captcha.html" %}
+{% endif %}
+<button type="submit" id="{{ form.id }}-submit">{{ t("login_authenticator_code.submit") if app else t("login_recovery_code.submit") }}</button>
+</form>
+{% for s in fallback_switch %}
+<form id="login-fallback-{{ s.to }}" class="anvil-recovery-code-start" method="post" action="{{ s.action }}">
+<input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
+<button type="submit" id="login-fallback-{{ s.to }}-submit" class="anvil-button-link">{{ t("login.fallback_to_recovery_code") if s.to == "recovery_code" else t("login.fallback_to_authenticator_code") }}</button>
+</form>
+{% endfor %}
+{% if page.links.login %}
+<nav class="anvil-links" aria-label="{{ t("nav.other_options") }}">
+<a id="link-login" href="{{ page.links.login }}">{{ t("login_recovery_code.other_way") }}</a>
+</nav>
+{% endif %}

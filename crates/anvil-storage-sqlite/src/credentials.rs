@@ -11,7 +11,7 @@ use anvil_core::model::{
     CounterOutcome, CredentialId, CredentialKind, CredentialSummary, IdentityLinkId, NewEmail,
     NewPasskey, NewTotp, PasskeyCredential, RecoveryCodeHash, TenantId, TotpCredential, UserId,
 };
-use anvil_core::ports::{DeleteLinkOutcome, StorageError};
+use anvil_core::ports::{DeleteLinkOutcome, SignInOptions, StorageError};
 use sqlx::{SqliteConnection, SqlitePool};
 use time::OffsetDateTime;
 
@@ -357,25 +357,29 @@ pub(crate) async fn rename_passkey(
     Ok(done.rows_affected() == 1)
 }
 
-/// The last-sign-in-method guard, the one copy shared by unlinking and passkey removal: whether
-/// `user` keeps a way to sign in once the credential `without_credential` or the identity link
-/// `without_link` is gone. A way to sign in is a password, a passkey, an identity link, or a
-/// verified email when the tenant offers email sign-in (`email_sign_in`). TOTP is a second
-/// factor, never a sign-in method. Run it inside the writer transaction that deletes.
+/// The last-sign-in-method guard, the one copy shared by unlinking and credential removal:
+/// whether `user` keeps a way to sign in once the credential `without_credential` or the
+/// identity link `without_link` is gone. A way to sign in is a password, a passkey, an identity
+/// link, a verified email when the tenant offers email sign-in (`sign_in.email`), or an enrolled
+/// TOTP credential when the tenant lets users without a password sign in with it
+/// (`sign_in.totp`, `anvil_core::policy::authenticator_sign_in`; a user with a password keeps the
+/// password anyway). Run it inside the writer transaction that deletes.
 pub(crate) async fn keeps_sign_in_method(
     conn: &mut SqliteConnection,
     tenant: TenantId,
     user: UserId,
     without_credential: Option<CredentialId>,
     without_link: Option<IdentityLinkId>,
-    email_sign_in: bool,
+    sign_in: SignInOptions,
 ) -> Result<bool, StorageError> {
     let without_credential = without_credential.map(|c| c.0);
     let without_link = without_link.map(|l| l.0);
     sqlx::query_scalar!(
         r#"SELECT (EXISTS (SELECT 1 FROM credential c
                             WHERE c.tenant_id = ?1 AND c.user_id = ?2
-                              AND c.kind IN ('password', 'webauthn') AND c.id IS NOT ?3)
+                              AND (c.kind IN ('password', 'webauthn')
+                                   OR (?6 AND c.kind = 'totp'))
+                              AND c.id IS NOT ?3)
                    OR EXISTS (SELECT 1 FROM identity_link o
                                WHERE o.tenant_id = ?1 AND o.user_id = ?2 AND o.id IS NOT ?4)
                    OR (?5 AND EXISTS (SELECT 1 FROM user u
@@ -385,46 +389,47 @@ pub(crate) async fn keeps_sign_in_method(
         user.0,
         without_credential,
         without_link,
-        email_sign_in,
+        sign_in.email,
+        sign_in.totp,
     )
     .fetch_one(conn)
     .await
     .map_err(map_err)
 }
 
-/// Deletes a passkey of `user` unless it is the last sign-in method ([`keeps_sign_in_method`]),
-/// in one writer transaction (SQLite serialises writers, so a concurrent removal or unlink runs
-/// entirely before or after this one).
-pub(crate) async fn delete_passkey_unless_last(
+/// Deletes a passkey or the TOTP credential of `user` unless it is the last sign-in method
+/// ([`keeps_sign_in_method`]), in one writer transaction (SQLite serialises writers, so a
+/// concurrent removal or unlink runs entirely before or after this one). The recovery codes
+/// follow [`drop_recovery_codes_after`].
+pub(crate) async fn delete_unless_last(
     writer: &SqlitePool,
     tenant: TenantId,
     user: UserId,
     id: CredentialId,
-    email_sign_in: bool,
+    sign_in: SignInOptions,
 ) -> Result<DeleteLinkOutcome, StorageError> {
     let mut tx = writer.begin().await.map_err(map_err)?;
-    let exists = sqlx::query_scalar!(
-        r#"SELECT 1 AS "one!: i64" FROM credential
-            WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3 AND kind = 'webauthn'"#,
+    let kind = sqlx::query_scalar!(
+        r#"SELECT kind AS "kind!" FROM credential
+            WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3 AND kind IN ('webauthn', 'totp')"#,
         tenant.0,
         user.0,
         id.0,
     )
     .fetch_optional(&mut *tx)
     .await
-    .map_err(map_err)?
-    .is_some();
-    if !exists {
+    .map_err(map_err)?;
+    let Some(kind) = kind else {
         tx.rollback().await.map_err(map_err)?;
         return Ok(DeleteLinkOutcome::NotFound);
-    }
-    if !keeps_sign_in_method(&mut tx, tenant, user, Some(id), None, email_sign_in).await? {
+    };
+    if !keeps_sign_in_method(&mut tx, tenant, user, Some(id), None, sign_in).await? {
         tx.rollback().await.map_err(map_err)?;
         return Ok(DeleteLinkOutcome::LastSignInMethod);
     }
     sqlx::query!(
         "DELETE FROM credential
-          WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3 AND kind = 'webauthn'",
+          WHERE tenant_id = ?1 AND user_id = ?2 AND id = ?3 AND kind IN ('webauthn', 'totp')",
         tenant.0,
         user.0,
         id.0,
@@ -432,19 +437,31 @@ pub(crate) async fn delete_passkey_unless_last(
     .execute(&mut *tx)
     .await
     .map_err(map_err)?;
-    drop_orphan_recovery_codes(&mut tx, tenant, user).await?;
+    drop_recovery_codes_after(&mut tx, tenant, user, &kind).await?;
     tx.commit().await.map_err(map_err)?;
     Ok(DeleteLinkOutcome::Deleted)
 }
 
-/// Deletes the user's recovery codes when no factor they back up is left (no passkey and no
-/// TOTP, `anvil_core::policy::recovery_codes`). Run it inside the transaction that deleted a
-/// passkey.
-async fn drop_orphan_recovery_codes(
+/// After deleting a credential of `kind`: deleting the TOTP deletes the user's recovery codes;
+/// deleting a passkey deletes them only when no factor they back up is left (no passkey and no
+/// TOTP, `anvil_core::policy::recovery_codes`). Run it inside the deleting transaction.
+async fn drop_recovery_codes_after(
     conn: &mut SqliteConnection,
     tenant: TenantId,
     user: UserId,
+    kind: &str,
 ) -> Result<(), StorageError> {
+    if kind == TOTP_KIND {
+        sqlx::query!(
+            "DELETE FROM recovery_code WHERE tenant_id = ?1 AND user_id = ?2",
+            tenant.0,
+            user.0,
+        )
+        .execute(conn)
+        .await
+        .map_err(map_err)?;
+        return Ok(());
+    }
     sqlx::query!(
         "DELETE FROM recovery_code
           WHERE tenant_id = ?1 AND user_id = ?2
@@ -484,22 +501,10 @@ pub(crate) async fn delete(
         tx.rollback().await.map_err(map_err)?;
         return Ok(false);
     };
-    if row.kind == TOTP_KIND {
-        sqlx::query!(
-            "DELETE FROM recovery_code WHERE tenant_id = ?1 AND user_id = ?2",
-            tenant.0,
-            user.0,
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(map_err)?;
-    } else {
-        drop_orphan_recovery_codes(&mut tx, tenant, user).await?;
-    }
+    drop_recovery_codes_after(&mut tx, tenant, user, &row.kind).await?;
     tx.commit().await.map_err(map_err)?;
     Ok(true)
 }
-
 pub(crate) async fn replace_recovery_codes(
     writer: &SqlitePool,
     tenant: TenantId,

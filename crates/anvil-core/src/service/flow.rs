@@ -148,11 +148,11 @@ use time::{Duration, OffsetDateTime};
 
 use super::account::SettingsBinding;
 use super::account::{
-    TotpEnrolment, create_confirmed_totp, enrolment, open_pending_totp, passkey_recovery_codes,
-    pending_totp_step, seal_pending_totp,
+    TotpEnrolment, authenticator_sign_in, create_confirmed_totp, enrolment, open_pending_totp,
+    passkey_recovery_codes, pending_totp_step, seal_pending_totp,
 };
 use super::audit::AuditService;
-use super::authorize::{mfa_context, second_factor_methods};
+use super::authorize::{mfa_context, second_factor_methods, step_up_methods};
 use super::hash_profile::HashProfileService;
 use super::saml::SamlService;
 use super::session::{NewSessionCookie, SessionService};
@@ -163,8 +163,8 @@ use crate::error::CoreError;
 use crate::flow::email_code::{self, Check, EmailCodeState};
 use crate::flow::engine::{
     AfterPrimary, Effect, EmailKind, Failure, FlowEnv, FlowInput, FlowState, LoginState, LoginStep,
-    SecondFactorMethods, SessionAuth, after_primary_auth, enroll_required, on_failure,
-    second_factor_required, session_acr_amr, step_up, transition, upgraded_acr_amr,
+    PasskeyFallback, SecondFactorMethods, SessionAuth, after_primary_auth, enroll_required,
+    on_failure, second_factor_required, session_acr_amr, step_up, transition, upgraded_acr_amr,
 };
 use crate::flow::form::{FormDescription, FormMessage, MessageLevel};
 use crate::flow::login::{
@@ -320,15 +320,17 @@ pub enum AuthAttempt {
     EmailCodeSucceeded {
         subject: UserId,
     },
-    /// A refused recovery-code sign-in (unknown, blocked or not passkey-only account, no codes,
-    /// wrong or used code: indistinguishable). Keyed like a password attempt.
-    RecoveryCodeSignInFailed {
+    /// A refused sign-in without the passkey (recovery code or authenticator-app code; unknown,
+    /// blocked or another kind of account, no such factor, wrong or used code: indistinguishable).
+    /// Keyed like a password attempt.
+    PasskeyFallbackFailed {
         ident_hash: [u8; 32],
     },
-    /// A recovery code signed `user` in (single factor).
-    RecoveryCodeSignInSucceeded {
+    /// A code of `fallback` signed `user` in (single factor).
+    PasskeyFallbackSucceeded {
         ident_hash: [u8; 32],
         user: UserId,
+        fallback: PasskeyFallback,
     },
 }
 
@@ -923,6 +925,7 @@ impl FlowService {
             policy: self.policy,
             email_code: email_code_enabled(cx.tenant),
             recovery_code_sign_in: cx.tenant.settings.passkey_recovery_codes,
+            authenticator_sign_in: cx.tenant.settings.authenticator_sign_in,
         }
     }
 
@@ -2467,7 +2470,7 @@ impl FlowService {
         let (state, form, totp) =
             match mfa_requirement(mfa.policy, mfa.acr, false, mfa.user_has_factor) {
                 MfaRequirement::SecondFactor => {
-                    let methods = self.second_factor_methods(tenant, user.id).await?;
+                    let methods = step_up_methods(self.storage.as_ref(), tenant, session).await?;
                     let (state, form) = step_up(session.id, user.id, methods, None);
                     (state, form, None)
                 }
@@ -3052,76 +3055,145 @@ impl FlowService {
         )))))
     }
 
-    /// [`Effect::SignInWithRecoveryCode`] (`crate::policy::recovery_codes`). The code is hashed
-    /// before the account is looked up; a code is consumed only for an active passkey-only user
-    /// (verified email when the tenant requires it), with a single conditional update and the
-    /// `recovery_code_used` notice in the same transaction, audited `recovery_code_used`. Every
-    /// refusal is the same [`Failure::InvalidCredentials`], audited `login_failed` (method
-    /// `recovery_code`) and counted like a failed password for the address.
-    async fn sign_in_with_recovery_code(
+    /// [`Effect::SignInWithoutPasskey`]: the one implementation of "Lost your passkey?" for both
+    /// fallbacks. A domain that forces SSO is refused first, like a password. The account is
+    /// looked up by email; its code is checked only for an active user (verified email when the
+    /// tenant requires it) whom the fallback's policy names:
+    ///
+    /// - [`PasskeyFallback::RecoveryCode`]: recovery codes back up their passkey
+    ///   ([`passkey_recovery_codes`]); the code is consumed by [`Self::consume_recovery_code_of`]
+    ///   (single conditional update, notice email, audited `recovery_code_used`).
+    /// - [`PasskeyFallback::AuthenticatorCode`]: TOTP signs them in on its own
+    ///   ([`authenticator_sign_in`]); the code is checked by [`Self::accept_totp_code`], the
+    ///   second-factor verifier with its replay protection (a time step is accepted at most once).
+    ///
+    /// Every refusal is the same [`Failure::InvalidCredentials`], audited `login_failed` (method
+    /// `recovery_code` or `authenticator_code`) and counted like a failed password for the
+    /// address ([`AuthAttempt::PasskeyFallbackFailed`]). Success is audited `login_succeeded` by
+    /// the session that follows.
+    async fn sign_in_without_passkey(
         &self,
         cx: &FlowContext<'_>,
         exec: &mut Exec<'_>,
         env: &FlowEnv,
+        fallback: PasskeyFallback,
         email: &str,
         code: &SecretString,
     ) -> Result<Step, CoreError> {
-        const METHOD: &str = "recovery_code";
+        let method = match fallback {
+            PasskeyFallback::RecoveryCode => "recovery_code",
+            PasskeyFallback::AuthenticatorCode => "authenticator_code",
+        };
         let tenant = cx.tenant.id;
         // A domain that forces SSO: refused before any account lookup, like a password.
         if self.local_sign_in_refused(tenant, email).await? {
             let state = decode_state(exec.state_json)?;
-            return self.refuse_local(cx, exec, &state, METHOD).await;
+            return self.refuse_local(cx, exec, &state, method).await;
         }
         let ident_hash = identifier_hash(email);
-        let lookup = recovery_code_lookup(&self.kek, code.expose_secret());
-        let users = self.storage.users();
-        let user = users.get_by_email(tenant, email).await?;
+        let user = self.storage.users().get_by_email(tenant, email).await?;
         let target = user.as_ref().map(|u| u.id);
         let mut accepted = None;
-        if let (Some(user), Some(hash)) = (user, lookup)
+        if let Some(user) = user
             && user.status == UserStatus::Active
             && (user.email_verified || !env.require_verified_email)
-            && passkey_recovery_codes(self.storage.as_ref(), cx.tenant, user.id).await?
         {
-            let now = self.clock.now();
-            let remaining = users
-                .recovery_codes_remaining(tenant, user.id)
-                .await?
-                .saturating_sub(1);
-            let notice = recovery_code_used_email(&self.kek, cx, &user.email, remaining, now)?;
-            if users
-                .consume_recovery_code(tenant, user.id, &hash, now, Some(&notice))
-                .await?
-            {
-                self.audit_user(
-                    cx,
-                    AuditAction::RecoveryCodeUsed,
-                    user.id,
-                    AuditOutcome::Success,
-                    AuditDetails::count("remaining", u64::from(remaining)),
-                )
-                .await?;
+            let ok = match fallback {
+                PasskeyFallback::RecoveryCode => {
+                    passkey_recovery_codes(self.storage.as_ref(), cx.tenant, user.id).await?
+                        && self.consume_recovery_code_of(cx, &user, code).await?
+                }
+                PasskeyFallback::AuthenticatorCode => {
+                    authenticator_sign_in(self.storage.as_ref(), cx.tenant, user.id).await?
+                        && self.accept_totp_code(tenant, user.id, code).await?
+                }
+            };
+            if ok {
                 accepted = Some(user);
             }
         }
         match accepted {
             Some(user) => {
-                exec.attempt = Some(AuthAttempt::RecoveryCodeSignInSucceeded {
+                exec.attempt = Some(AuthAttempt::PasskeyFallbackSucceeded {
                     ident_hash,
                     user: user.id,
+                    fallback,
                 });
-                exec.method = METHOD;
+                exec.method = method;
                 exec.subject = Some(user);
                 Ok(Step::Continue)
             }
             None => {
-                exec.attempt = Some(AuthAttempt::RecoveryCodeSignInFailed { ident_hash });
-                self.audit_login_failed(cx, target, AuditDetails::login(METHOD))
+                exec.attempt = Some(AuthAttempt::PasskeyFallbackFailed { ident_hash });
+                self.audit_login_failed(cx, target, AuditDetails::login(method))
                     .await?;
                 Ok(Step::Fail(Failure::InvalidCredentials))
             }
         }
+    }
+
+    /// Whether `code` is a TOTP code of `user`'s enrolled credential for a time step newer than
+    /// the last accepted one; accepting it records that step (`UserRepo::advance_totp_step`, a
+    /// conditional update), so a code is never accepted twice. The one TOTP verifier of the
+    /// second-factor step and the authenticator-app sign-in.
+    async fn accept_totp_code(
+        &self,
+        tenant: TenantId,
+        user: UserId,
+        code: &SecretString,
+    ) -> Result<bool, CoreError> {
+        let users = self.storage.users();
+        let Some(totp) = users.totp(tenant, user).await? else {
+            return Ok(false);
+        };
+        let now = self.clock.now();
+        Ok(
+            match totp_step(&self.kek, &totp, code.expose_secret(), now)? {
+                Some(step) => {
+                    users.advance_totp_step(tenant, user, step, now).await?
+                        == CounterOutcome::Advanced
+                }
+                None => false,
+            },
+        )
+    }
+
+    /// Consumes the recovery code `code` of `user` with the single conditional update, the
+    /// `recovery_code_used` notice in the same transaction and the `recovery_code_used` audit.
+    /// `false` for a malformed, wrong or used code (nothing changes). The one consumer of the
+    /// second-factor step and the recovery-code sign-in.
+    async fn consume_recovery_code_of(
+        &self,
+        cx: &FlowContext<'_>,
+        user: &User,
+        code: &SecretString,
+    ) -> Result<bool, CoreError> {
+        let tenant = cx.tenant.id;
+        let Some(hash) = recovery_code_lookup(&self.kek, code.expose_secret()) else {
+            return Ok(false);
+        };
+        let users = self.storage.users();
+        let now = self.clock.now();
+        let remaining = users
+            .recovery_codes_remaining(tenant, user.id)
+            .await?
+            .saturating_sub(1);
+        let notice = recovery_code_used_email(&self.kek, cx, &user.email, remaining, now)?;
+        if !users
+            .consume_recovery_code(tenant, user.id, &hash, now, Some(&notice))
+            .await?
+        {
+            return Ok(false);
+        }
+        self.audit_user(
+            cx,
+            AuditAction::RecoveryCodeUsed,
+            user.id,
+            AuditOutcome::Success,
+            AuditDetails::count("remaining", u64::from(remaining)),
+        )
+        .await?;
+        Ok(true)
     }
 
     /// The second factors `user` can use at the second-factor step.
@@ -3266,57 +3338,31 @@ impl FlowService {
                     .await
             }
             Effect::VerifyTotp { user_id, code } => {
-                let now = self.clock.now();
-                let accepted = match self.second_factor_user(tenant, *user_id).await? {
-                    Some(user) => match users.totp(tenant, user.id).await? {
-                        Some(totp) => match totp_step(&self.kek, &totp, code.expose_secret(), now)?
-                        {
-                            Some(step) => {
-                                users.advance_totp_step(tenant, user.id, step, now).await?
-                                    == CounterOutcome::Advanced
-                            }
-                            None => false,
-                        },
-                        None => false,
-                    }
-                    .then_some(user),
-                    None => None,
-                };
+                let mut accepted = None;
+                if let Some(user) = self.second_factor_user(tenant, *user_id).await?
+                    && self.accept_totp_code(tenant, user.id, code).await?
+                {
+                    accepted = Some(user);
+                }
                 self.second_factor_result(cx, exec, *user_id, accepted, "totp")
                     .await
             }
             Effect::ConsumeRecoveryCode { user_id, code } => {
-                let now = self.clock.now();
                 let mut accepted = None;
                 if let Some(user) = self.second_factor_user(tenant, *user_id).await?
-                    && let Some(hash) = recovery_code_lookup(&self.kek, code.expose_secret())
+                    && self.consume_recovery_code_of(cx, &user, code).await?
                 {
-                    let remaining = users
-                        .recovery_codes_remaining(tenant, user.id)
-                        .await?
-                        .saturating_sub(1);
-                    let notice =
-                        recovery_code_used_email(&self.kek, cx, &user.email, remaining, now)?;
-                    if users
-                        .consume_recovery_code(tenant, user.id, &hash, now, Some(&notice))
-                        .await?
-                    {
-                        self.audit_user(
-                            cx,
-                            AuditAction::RecoveryCodeUsed,
-                            user.id,
-                            AuditOutcome::Success,
-                            AuditDetails::count("remaining", u64::from(remaining)),
-                        )
-                        .await?;
-                        accepted = Some(user);
-                    }
+                    accepted = Some(user);
                 }
                 self.second_factor_result(cx, exec, *user_id, accepted, "recovery_code")
                     .await
             }
-            Effect::SignInWithRecoveryCode { email, code } => {
-                self.sign_in_with_recovery_code(cx, exec, env, email, code)
+            Effect::SignInWithoutPasskey {
+                fallback,
+                email,
+                code,
+            } => {
+                self.sign_in_without_passkey(cx, exec, env, *fallback, email, code)
                     .await
             }
             Effect::ConfirmTotpEnrolment {

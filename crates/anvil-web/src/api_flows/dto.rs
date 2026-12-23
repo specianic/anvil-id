@@ -17,6 +17,7 @@
 
 use std::collections::BTreeMap;
 
+use anvil_core::flow::engine::PasskeyFallback;
 use anvil_core::flow::form::{FieldKind, FormDescription, FormField, FormMessage, MessageLevel};
 use anvil_core::model::{CaptchaProvider, CaptchaSettings, FlowKind};
 use serde::{Deserialize, Serialize};
@@ -233,6 +234,9 @@ pub enum MethodDto {
     /// "Lost your passkey?": submit `method: recovery_code_sign_in` with `identifier` and
     /// `recovery_code` (users who sign in with passkeys only; single factor).
     RecoveryCode,
+    /// "Lost your passkey?": submit `method: authenticator_code_sign_in` with `identifier` and
+    /// `code` from the authenticator app (users without a password; single factor).
+    AuthenticatorCode,
 }
 
 impl From<&LoginMethod> for MethodDto {
@@ -247,7 +251,10 @@ impl From<&LoginMethod> for MethodDto {
                 name: name.clone(),
             },
             LoginMethod::Sso => Self::Sso,
-            LoginMethod::RecoveryCode => Self::RecoveryCode,
+            LoginMethod::PasskeyFallback(PasskeyFallback::RecoveryCode) => Self::RecoveryCode,
+            LoginMethod::PasskeyFallback(PasskeyFallback::AuthenticatorCode) => {
+                Self::AuthenticatorCode
+            }
         }
     }
 }
@@ -435,6 +442,9 @@ pub enum SubmitMethod {
     /// Login, "Lost your passkey?" (a sign-in step or `login-recovery-code`): `identifier`,
     /// `recovery_code`. Single factor; only for users who sign in with passkeys only.
     RecoveryCodeSignIn,
+    /// Login, "Lost your passkey?" (a sign-in step or `login-authenticator-code`): `identifier`,
+    /// `code` from the authenticator app. Single factor; only for users without a password.
+    AuthenticatorCodeSignIn,
     /// Login: send a sign-in email to `email` (or, with `factor_token` only, a new one).
     EmailCodeRequest,
     /// Login, email step: `code`, `factor_token`.

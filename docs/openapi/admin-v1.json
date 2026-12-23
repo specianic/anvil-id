@@ -16060,6 +16060,11 @@
             "description": "Default `true`: users may delete their own account.",
             "default": true
           },
+          "authenticator_sign_in": {
+            "type": "boolean",
+            "description": "Default `true`: users without a password may sign in with their authenticator app.",
+            "default": true
+          },
           "auto_link": {
             "type": "boolean",
             "description": "Default `true`.",
@@ -17515,6 +17520,7 @@
           "magic_link",
           "auto_link",
           "passkey_recovery_codes",
+          "authenticator_sign_in",
           "default_locale",
           "claims",
           "dcr",
@@ -17527,6 +17533,10 @@
           "allow_account_deletion": {
             "type": "boolean",
             "description": "Signed-in users may delete their own account from the account pages."
+          },
+          "authenticator_sign_in": {
+            "type": "boolean",
+            "description": "Users without a password who enrolled an authenticator app may sign in with their email\naddress and a code from the app (single factor, never multi-factor). TOTP stays a second\nfactor for users with a password."
           },
           "auto_link": {
             "type": "boolean",
@@ -17616,6 +17626,13 @@
               "null"
             ],
             "description": "Whether users may delete their own account from the account pages."
+          },
+          "authenticator_sign_in": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Off keeps TOTP a second factor only: users without a password can no longer sign in\nwith their authenticator app alone (their enrolled app is kept)."
           },
           "auto_link": {
             "type": [

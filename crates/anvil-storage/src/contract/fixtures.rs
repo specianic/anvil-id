@@ -691,6 +691,15 @@ pub fn new_totp() -> NewTotp {
     }
 }
 
+/// The last-sign-in-method guard's options with email sign-in `on` and authenticator-app sign-in
+/// off.
+pub fn email(on: bool) -> anvil_core::ports::SignInOptions {
+    anvil_core::ports::SignInOptions {
+        email: on,
+        totp: false,
+    }
+}
+
 /// `n` distinct fake recovery-code hashes.
 pub fn recovery_codes(n: usize) -> Vec<RecoveryCodeHash> {
     (0..n).map(|_| RecoveryCodeHash(unique_hash().0)).collect()

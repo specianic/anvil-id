@@ -63,3 +63,16 @@ security-create_recovery_codes = Wiederherstellungscodes erstellen
 recovery_codes-help_passkey = Falls Sie Ihren Passkey verlieren, können Sie sich mit jedem Code einmal anmelden. Bewahren Sie die Codes sicher auf: Sie werden nur jetzt angezeigt.
 account-signed_in_with_recovery_code = Sie haben sich mit einem Wiederherstellungscode angemeldet. Fügen Sie jetzt einen neuen Passkey hinzu, damit Sie sich wieder ohne Code anmelden können. Jeder Code funktioniert nur einmal.
 account-recovery_codes_created = Wiederherstellungscodes wurden erstellt.
+
+# Anmeldemöglichkeiten (1.6).
+security-ways_heading = So melden Sie sich an
+security-ways_intro = Sie können sich bei diesem Konto so anmelden:
+security-way_password = Mit Ihrem Passwort
+security-way_passkey = Mit einem Passkey
+security-way_authenticator = Mit einem Code aus Ihrer Authenticator-App
+security-way_recovery_codes = Mit einem Wiederherstellungscode, falls Sie Ihren Passkey verlieren
+security-way_email_code = Mit einem Anmeldecode per E-Mail
+security-way_magic_link = Mit einem Anmeldelink per E-Mail
+security-way_linked_account = Mit einem verknüpften Konto
+security-ways_single = Dies ist Ihre einzige Anmeldemöglichkeit. Fügen Sie unten eine weitere hinzu, damit Sie sich auch dann anmelden können, wenn Sie diese verlieren.
+security-totp_intro_sign_in = Eine Authenticator-App auf Ihrem Telefon liefert Ihnen einen Einmalcode. Da Sie kein Passwort haben, meldet Sie ein Code aus der App auch an, wenn Sie Ihren Passkey nicht verwenden können.

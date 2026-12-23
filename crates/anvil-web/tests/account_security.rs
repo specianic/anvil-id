@@ -2297,6 +2297,18 @@ async fn email_sign_in(app: &TestApp, on: bool) {
 async fn the_last_passkey_of_a_passwordless_account_cannot_be_removed() {
     let app = signed_in().await;
     email_sign_in(&app, false).await;
+    // Authenticator-app sign-in off: TOTP is a second factor only (with it on, the app is a way
+    // in, `authenticator_sign_in.rs`).
+    let tenant = default_tenant(&app);
+    set_settings(
+        &app,
+        tenant.id,
+        TenantSettings {
+            authenticator_sign_in: false,
+            ..tenant.settings.clone()
+        },
+    )
+    .await;
     let (carol, cookie) = passwordless_signed_in(&app).await;
     let tenant = default_tenant(&app).id;
     let first = fake_passkey(b"carol-1", "Laptop");
@@ -2308,7 +2320,7 @@ async fn the_last_passkey_of_a_passwordless_account_cannot_be_removed() {
             .await
             .expect("store");
     }
-    // A TOTP credential does not count as a way to sign in.
+    // A TOTP credential does not count as a way to sign in while the switch is off.
     let totp_id = CredentialId::new_v7();
     app.storage()
         .users()

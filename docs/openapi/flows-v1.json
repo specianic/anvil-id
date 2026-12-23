@@ -1219,6 +1219,21 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "\"Lost your passkey?\": submit `method: authenticator_code_sign_in` with `identifier` and\n`code` from the authenticator app (users without a password; single factor).",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "authenticator_code"
+                ]
+              }
+            }
           }
         ],
         "description": "A way to sign in. New kinds may be added (clients must ignore unknown kinds)."
@@ -1357,6 +1372,7 @@
           "totp",
           "recovery_code",
           "recovery_code_sign_in",
+          "authenticator_code_sign_in",
           "email_code_request",
           "email_code",
           "upstream",

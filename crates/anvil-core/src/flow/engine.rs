@@ -33,8 +33,8 @@ use serde::{Deserialize, Serialize};
 
 use super::form::{FieldKind, FormDescription, FormField, FormMessage, MessageLevel};
 pub use super::login::{
-    AfterPrimary, LoginState, LoginStep, SecondFactorMethods, after_primary_auth, enroll_required,
-    second_factor_required, step_up,
+    AfterPrimary, LoginState, LoginStep, PasskeyFallback, SecondFactorMethods, after_primary_auth,
+    enroll_required, second_factor_required, step_up,
 };
 pub use super::recovery::RecoveryState;
 pub use super::registration::RegistrationState;
@@ -64,6 +64,10 @@ pub struct FlowEnv {
     /// Passkey-only users may sign in with a recovery code (tenant `passkey_recovery_codes`,
     /// `crate::policy::recovery_codes`). Which users qualify is the service's decision.
     pub recovery_code_sign_in: bool,
+    /// Users without a password may sign in with a code from their authenticator app (tenant
+    /// `authenticator_sign_in`, `crate::policy::authenticator_sign_in`). Which users qualify is the
+    /// service's decision.
+    pub authenticator_sign_in: bool,
 }
 
 impl Default for FlowEnv {
@@ -74,6 +78,7 @@ impl Default for FlowEnv {
             policy: PasswordPolicy::default(),
             email_code: false,
             recovery_code_sign_in: false,
+            authenticator_sign_in: false,
         }
     }
 }
@@ -176,12 +181,16 @@ pub enum FlowInput {
     RecoveryCode {
         code: String,
     },
-    /// "Lost your passkey? Use a recovery code" (login, a primary step): show the recovery-code
-    /// sign-in form ([`LoginStep::RecoveryCode`]).
-    RecoveryCodeStart,
-    /// Sign in with `identifier` and one of its recovery codes (login, the recovery-code step or
-    /// a primary step): single factor, passkey-only users only (`flow::login`).
-    RecoveryCodeSignIn {
+    /// "Lost your passkey?" (login, a primary step or another passkey-fallback step): show the
+    /// sign-in form of `fallback` ([`PasskeyFallback::step`]).
+    PasskeyFallbackStart {
+        fallback: PasskeyFallback,
+    },
+    /// Sign in with `identifier` and a `code` of `fallback` (an authenticator-app code or a
+    /// recovery code; login, a passkey-fallback step or a primary step): single factor, only for
+    /// the users the fallback's policy names (`flow::login`).
+    PasskeyFallbackSignIn {
+        fallback: PasskeyFallback,
         identifier: String,
         code: String,
     },
@@ -209,8 +218,8 @@ impl FlowInput {
             | Self::PasskeyAssertion { .. }
             | Self::Totp { .. }
             | Self::RecoveryCode { .. }
-            | Self::RecoveryCodeStart
-            | Self::RecoveryCodeSignIn { .. }
+            | Self::PasskeyFallbackStart { .. }
+            | Self::PasskeyFallbackSignIn { .. }
             | Self::EmailCodeRequest { .. }
             | Self::EmailCode { .. }
             | Self::EmailLink { .. } => FlowKind::Login,
@@ -266,9 +275,17 @@ impl std::fmt::Debug for FlowInput {
                 .debug_struct("RecoveryCode")
                 .field("code", &REDACTED)
                 .finish(),
-            Self::RecoveryCodeStart => f.write_str("RecoveryCodeStart"),
-            Self::RecoveryCodeSignIn { identifier, .. } => f
-                .debug_struct("RecoveryCodeSignIn")
+            Self::PasskeyFallbackStart { fallback } => f
+                .debug_struct("PasskeyFallbackStart")
+                .field("fallback", fallback)
+                .finish(),
+            Self::PasskeyFallbackSignIn {
+                fallback,
+                identifier,
+                ..
+            } => f
+                .debug_struct("PasskeyFallbackSignIn")
+                .field("fallback", fallback)
                 .field("identifier", identifier)
                 .field("code", &REDACTED)
                 .finish(),
@@ -309,6 +326,9 @@ pub enum SessionAuth {
     /// A recovery code of a passkey-only user on its own ("Lost your passkey?",
     /// `crate::policy::recovery_codes`): single factor, never multi-factor.
     RecoveryCode,
+    /// A code from the authenticator app of a user without a password on its own
+    /// (`crate::policy::authenticator_sign_in`): single factor, never multi-factor.
+    AuthenticatorCode,
 }
 
 /// `(acr, amr)` of a session: password `[pwd]` + pwd ACR; password plus TOTP or recovery code
@@ -318,7 +338,8 @@ pub enum SessionAuth {
 /// + pwd ACR (single factor, RFC 8176 `otp`), plus a second factor `[otp, mfa]` + MFA ACR.
 ///
 /// A recovery code on its own (lost passkey) is `[otp]` with the pwd ACR: single factor, a
-/// one-time code (RFC 8176 `otp`, the value recovery codes carry as a second factor too).
+/// one-time code (RFC 8176 `otp`, the value recovery codes carry as a second factor too). So is
+/// a code from the authenticator app on its own (a user without a password).
 pub fn session_acr_amr(
     auth: SessionAuth,
     passkey_backup_eligible: bool,
@@ -339,7 +360,7 @@ pub fn session_acr_amr(
         SessionAuth::FederatedSecondFactor => (ACR_MFA, v(&[AMR_FED, AMR_OTP, AMR_MFA])),
         SessionAuth::EmailCode => (ACR_PWD, v(&[AMR_OTP])),
         SessionAuth::EmailCodeSecondFactor => (ACR_MFA, v(&[AMR_OTP, AMR_MFA])),
-        SessionAuth::RecoveryCode => (ACR_PWD, v(&[AMR_OTP])),
+        SessionAuth::RecoveryCode | SessionAuth::AuthenticatorCode => (ACR_PWD, v(&[AMR_OTP])),
     }
 }
 
@@ -417,12 +438,19 @@ pub enum Effect {
     /// Consume a recovery code of `user_id` (atomically, with the notification email).
     /// Establishes the user. Fails with `SecondFactorInvalid`.
     ConsumeRecoveryCode { user_id: UserId, code: SecretString },
-    /// Recovery-code sign-in (`crate::policy::recovery_codes`): look the user up by (normalised)
-    /// email and, only when recovery codes back up their passkey, consume `code` (atomically,
-    /// with the notification email). Establishes the user. Every refusal (unknown, blocked or
-    /// not passkey-only user, no codes, wrong or used code, unverified email under
+    /// Sign-in without the passkey ([`PasskeyFallback`]): look the user up by (normalised) email
+    /// and, only when the fallback's policy names them, accept `code`: a recovery code that backs
+    /// up their passkey (`crate::policy::recovery_codes`, consumed atomically with the
+    /// notification email) or an authenticator-app code of a user without a password
+    /// (`crate::policy::authenticator_sign_in`, its time step accepted at most once, as for
+    /// [`Self::VerifyTotp`]). Establishes the user. Every refusal (unknown, blocked or another
+    /// kind of user, no such factor, wrong or used code, unverified email under
     /// `require_verified_email`) fails with the same `InvalidCredentials`.
-    SignInWithRecoveryCode { email: String, code: SecretString },
+    SignInWithoutPasskey {
+        fallback: PasskeyFallback,
+        email: String,
+        code: SecretString,
+    },
     /// Confirm the enrolment of the sealed `pending` TOTP secret with `code`; the secret is taken
     /// out of the flow state (compare-and-swap, single use) only when the code is right. Creates
     /// the credential and a recovery-code set and establishes the user. Fails with
@@ -516,8 +544,11 @@ impl std::fmt::Debug for Effect {
                 .field("user_id", user_id)
                 .field("code", &REDACTED)
                 .finish(),
-            Self::SignInWithRecoveryCode { email, .. } => f
-                .debug_struct("SignInWithRecoveryCode")
+            Self::SignInWithoutPasskey {
+                fallback, email, ..
+            } => f
+                .debug_struct("SignInWithoutPasskey")
+                .field("fallback", fallback)
                 .field("email", email)
                 .field("code", &REDACTED)
                 .finish(),
@@ -603,10 +634,17 @@ pub fn transition(state: FlowState, input: FlowInput, env: &FlowEnv) -> (FlowSta
         }
         (FlowState::Login(s), FlowInput::Totp { code }) => login::totp(s, code),
         (FlowState::Login(s), FlowInput::RecoveryCode { code }) => login::recovery_code(s, code),
-        (FlowState::Login(s), FlowInput::RecoveryCodeStart) => login::recovery_code_start(s, env),
-        (FlowState::Login(s), FlowInput::RecoveryCodeSignIn { identifier, code }) => {
-            login::recovery_code_sign_in(s, identifier, code, env)
+        (FlowState::Login(s), FlowInput::PasskeyFallbackStart { fallback }) => {
+            login::passkey_fallback_start(s, fallback, env)
         }
+        (
+            FlowState::Login(s),
+            FlowInput::PasskeyFallbackSignIn {
+                fallback,
+                identifier,
+                code,
+            },
+        ) => login::passkey_fallback_sign_in(s, fallback, identifier, code, env),
         (FlowState::Login(s), FlowInput::EmailCodeRequest { email }) => {
             email_code::request(s, email, env)
         }
@@ -1089,6 +1127,11 @@ mod tests {
         // A recovery code on its own (lost passkey) is single factor and never claims mfa.
         assert_eq!(
             session_acr_amr(SessionAuth::RecoveryCode, true),
+            (ACR_PWD, s(&["otp"]))
+        );
+        // So is an authenticator-app code on its own (a user without a password).
+        assert_eq!(
+            session_acr_amr(SessionAuth::AuthenticatorCode, true),
             (ACR_PWD, s(&["otp"]))
         );
     }

@@ -25,6 +25,12 @@
     posting to rename_url. It works without JavaScript. Right after an add, the one info message
     (account.passkey_registered) names the new passkey (passkey-added-name); there is no
     second line.
+    Ways to sign in (1.6): sign_in_ways ({password, passkey, authenticator, recovery_codes,
+    email_code, magic_link, linked_account}: what this user can sign in with now, given the
+    tenant settings) fills the section sign-in-ways (list sign-in-ways-list, one item way-{name}
+    per way); with a single way the callout sign-in-ways-single asks for another.
+    authenticator_sign_in (no password and the tenant's authenticator_sign_in) makes the
+    authenticator app's description say it also signs the user in without the passkey.
     Account deletion (1.5): with account_deletion (the tenant's allow_account_deletion) the last
     section account-delete holds the form account-delete-form (button
     account-delete-form-submit) posting to delete_account_url; the server answers with the
@@ -47,6 +53,24 @@
 {% if not recent_auth %}
 <p class="anvil-message anvil-message-info" id="account-reauth">{{ t("security.reauth_before") }} <a id="link-reauth" href="{{ login_url }}">{{ t("security.reauth_link") }}</a> {{ t("security.reauth_after") }}</p>
 {% endif %}
+
+<section class="anvil-account-section" id="sign-in-ways" aria-labelledby="sign-in-ways-heading">
+<h2 id="sign-in-ways-heading">{{ t("security.ways_heading") }}</h2>
+<p id="sign-in-ways-intro">{{ t("security.ways_intro") }}</p>
+{% set ways = sign_in_ways %}
+<ul class="anvil-ways" id="sign-in-ways-list">
+{% if ways.password %}<li id="way-password">{{ t("security.way_password") }}</li>
+{% endif %}{% if ways.passkey %}<li id="way-passkey">{{ t("security.way_passkey") }}</li>
+{% endif %}{% if ways.authenticator %}<li id="way-authenticator">{{ t("security.way_authenticator") }}</li>
+{% endif %}{% if ways.recovery_codes %}<li id="way-recovery-codes">{{ t("security.way_recovery_codes") }}</li>
+{% endif %}{% if ways.email_code %}<li id="way-email-code">{{ t("security.way_email_code") }}</li>
+{% endif %}{% if ways.magic_link %}<li id="way-magic-link">{{ t("security.way_magic_link") }}</li>
+{% endif %}{% if ways.linked_account %}<li id="way-linked-account">{{ t("security.way_linked_account") }}</li>
+{% endif %}</ul>
+{% if sign_in_ways_count == 1 %}
+<p class="anvil-callout anvil-callout-warning" id="sign-in-ways-single">{{ t("security.ways_single") }}</p>
+{% endif %}
+</section>
 
 <section class="anvil-account-section" id="passkeys" aria-labelledby="passkeys-heading">
 {% call methods.method_row("method-passkeys", "passkeys-heading", 2, t("security.passkeys"), t("security.passkeys_intro"),
@@ -100,9 +124,11 @@
 </section>
 
 <section class="anvil-account-section" id="totp" aria-labelledby="totp-heading">
+{% set totp_intro = t("security.totp_intro_sign_in") if authenticator_sign_in else t("security.totp_intro") %}
 {% if totp %}
 {% set totp_detail %}{{ t("security.totp_set_up_on") }} <time datetime="{{ totp.created_iso }}">{{ totp.created }}</time>{{ t("security.totp_last_used") }} {% if totp.last_used %}<time datetime="{{ totp.last_used_iso }}">{{ totp.last_used }}</time>{% else %}{{ t("security.never_lower") }}{% endif %}{{ t("punct.period") }}{% endset %}
-{% call methods.method_row("method-totp", "totp-heading", 2, t("security.totp_heading"), t("security.totp_intro"),
+{% set totp_intro = t("security.totp_intro_sign_in") if authenticator_sign_in else t("security.totp_intro") %}
+{% call methods.method_row("method-totp", "totp-heading", 2, t("security.totp_heading"), totp_intro,
     "anvil-status-ok", t("security.status_on"), desc_id="totp-intro", status_id="totp-status", status_detail=totp_detail) -%}
 <form id="credential-delete-{{ totp.id }}" method="post" action="{{ totp.delete_url }}">
 {{ csrf() }}
@@ -119,7 +145,7 @@
 </form>
 {%- endcall %}
 {% else %}
-{% call methods.method_row("method-totp", "totp-heading", 2, t("security.totp_heading"), t("security.totp_intro"),
+{% call methods.method_row("method-totp", "totp-heading", 2, t("security.totp_heading"), totp_intro,
     "anvil-status-warn" if warn else "anvil-status-off", t("security.status_not_set_up"), desc_id="totp-intro", status_id="totp-status") -%}
 <form id="totp-begin" method="post" action="{{ totp_url }}">
 {{ csrf() }}

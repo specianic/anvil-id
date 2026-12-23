@@ -36,8 +36,8 @@ use anvil_core::flow::engine::FlowInput;
 use anvil_core::flow::form::{FormDescription, FormMessage};
 use anvil_core::flow::login::FlowBindingKind;
 use anvil_core::flow::login::{
-    IDENTIFY_FORM_ID, IdentifyInput, SSO_CHOICE_FORM_ID, UPSTREAM_LINK_FORM_ID,
-    recovery_code_sign_in_form,
+    IDENTIFY_FORM_ID, IdentifyInput, PasskeyFallback, SSO_CHOICE_FORM_ID, UPSTREAM_LINK_FORM_ID,
+    passkey_fallback_sign_in_form,
 };
 use anvil_core::model::{
     ActorKind, AuditAction, AuditActor, AuditDetails, AuditOutcome, AuthRequestId, BrowserSession,
@@ -212,10 +212,12 @@ pub(crate) enum Throttle<'a> {
         ip: IpAddr,
         captcha: CaptchaAnswer<'a>,
     },
-    /// A recovery-code sign-in ("Lost your passkey?"): the keys and CAPTCHA tier of a password
-    /// for the typed identifier, so one address has one brute-force budget whichever secret is
-    /// guessed. A lock shows the recovery-code form again.
-    RecoveryCode {
+    /// A sign-in without the passkey ("Lost your passkey?": an authenticator-app code or a
+    /// recovery code): the keys and CAPTCHA tier of a password for the typed identifier, so one
+    /// address has one brute-force budget whichever secret is guessed. A lock shows the
+    /// fallback's form again.
+    PasskeyFallback {
+        fallback: PasskeyFallback,
         identifier: &'a str,
         ip: IpAddr,
         captcha: CaptchaAnswer<'a>,
@@ -238,8 +240,9 @@ pub(crate) enum Throttle<'a> {
 enum DenyAnswer {
     /// The tenant's initial sign-in form, bound to the posted flow, with this identifier echoed.
     SignInForm,
-    /// The recovery-code sign-in form, bound to the posted flow, with this identifier echoed.
-    RecoveryCodeForm,
+    /// The passkey fallback's sign-in form, bound to the posted flow, with this identifier
+    /// echoed.
+    FallbackForm,
     /// A plain 429.
     Throttled,
 }
@@ -283,13 +286,13 @@ fn gate(throttle: &Throttle<'_>, tenant: TenantId, captcha_available: bool) -> O
                 DenyAnswer::SignInForm,
             ))
         }
-        Throttle::RecoveryCode { identifier, ip, .. } => {
+        Throttle::PasskeyFallback { identifier, ip, .. } => {
             let (strict, loose) = attempt_keys(tenant, identifier, ip);
             Some(gate(
                 strict,
                 loose,
                 captcha_available,
-                DenyAnswer::RecoveryCodeForm,
+                DenyAnswer::FallbackForm,
             ))
         }
         Throttle::Passkey { ip } => {
@@ -343,10 +346,10 @@ fn count(
         (Throttle::Password { .. }, AuthAttempt::PasswordSucceeded { .. }) => {
             Some(succeeded(pair()))
         }
-        (Throttle::RecoveryCode { .. }, AuthAttempt::RecoveryCodeSignInFailed { .. }) => {
+        (Throttle::PasskeyFallback { .. }, AuthAttempt::PasskeyFallbackFailed { .. }) => {
             Some(failed(pair()))
         }
-        (Throttle::RecoveryCode { .. }, AuthAttempt::RecoveryCodeSignInSucceeded { .. }) => {
+        (Throttle::PasskeyFallback { .. }, AuthAttempt::PasskeyFallbackSucceeded { .. }) => {
             Some(succeeded(pair()))
         }
         (Throttle::Passkey { .. }, AuthAttempt::PasskeyFailed) => Some(failed(single())),
@@ -509,8 +512,8 @@ pub(crate) async fn start_native_login(
         .await
 }
 
-/// The form a gate answer shows for `throttle`: the recovery-code form for a recovery-code
-/// sign-in ([`recovery_code_sign_in_form`]), the tenant's initial sign-in form otherwise
+/// The form a gate answer shows for `throttle`: the fallback's form for a sign-in without the
+/// passkey ([`passkey_fallback_sign_in_form`]), the tenant's initial sign-in form otherwise
 /// ([`posted_login_form`]); bound to `flow` and the submitted CSRF token, `identifier` echoed.
 async fn posted_form(
     state: &AppState,
@@ -520,12 +523,15 @@ async fn posted_form(
     csrf: &str,
     identifier: &str,
 ) -> Result<FormDescription, CoreError> {
-    if !matches!(throttle, Throttle::RecoveryCode { .. }) {
+    let Throttle::PasskeyFallback { fallback, .. } = *throttle else {
         return posted_login_form(state, tenant, flow, csrf, identifier).await;
-    }
+    };
     let echoed = identifier.trim();
-    let form =
-        recovery_code_sign_in_form((!echoed.is_empty()).then(|| echoed.to_owned()), Vec::new());
+    let form = passkey_fallback_sign_in_form(
+        fallback,
+        (!echoed.is_empty()).then(|| echoed.to_owned()),
+        Vec::new(),
+    );
     let cx = Cx::without_rp(tenant);
     let ctx = RequestContext::default();
     Ok(bind_form(form, &cx.flow(tenant, &ctx), flow, csrf))
@@ -581,10 +587,10 @@ pub(crate) async fn submit(
             Decision::Deny { retry_after } => {
                 return match gate.on_deny {
                     DenyAnswer::Throttled => DriveOutcome::Throttled { retry_after },
-                    DenyAnswer::SignInForm | DenyAnswer::RecoveryCodeForm => {
+                    DenyAnswer::SignInForm | DenyAnswer::FallbackForm => {
                         let identifier = match throttle {
                             Throttle::Password { identifier, .. }
-                            | Throttle::RecoveryCode { identifier, .. } => identifier,
+                            | Throttle::PasskeyFallback { identifier, .. } => identifier,
                             _ => "",
                         };
                         match posted_form(
@@ -615,10 +621,11 @@ pub(crate) async fn submit(
                         ip,
                         captcha: answer,
                     }
-                    | Throttle::RecoveryCode {
+                    | Throttle::PasskeyFallback {
                         identifier,
                         ip,
                         captcha: answer,
+                        ..
                     },
                 ) = (captcha, throttle)
                     && gate.captcha
@@ -1004,9 +1011,10 @@ pub(crate) enum LoginMethod {
     Upstream { slug: String, name: String },
     /// "Continue with single sign-on" (the choice step of identifier-first sign-in).
     Sso,
-    /// "Lost your passkey? Use a recovery code" (`passkey_recovery_codes`, offered wherever the
-    /// passkey sign-in is).
-    RecoveryCode,
+    /// "Lost your passkey?": sign in with a code of this fallback (an authenticator-app code
+    /// under `authenticator_sign_in`, a recovery code under `passkey_recovery_codes`), offered
+    /// wherever the passkey sign-in is, and on the other fallback's page.
+    PasskeyFallback(PasskeyFallback),
 }
 
 /// The sign-in methods `form` offers in `tenant`, in display order. Pure: the upstream
@@ -1056,12 +1064,16 @@ pub(super) fn login_methods(
     if id == SSO_CHOICE_FORM_ID {
         methods.push(LoginMethod::Sso);
     }
-    // The way back for a lost passkey, wherever a fresh passkey sign-in is offered.
-    if settings.passkey_recovery_codes
-        && matches!(id, "login" | IDENTIFY_FORM_ID)
-        && methods.contains(&LoginMethod::Passkey)
-    {
-        methods.push(LoginMethod::RecoveryCode);
+    // The ways back for a lost passkey: wherever a fresh passkey sign-in is offered, and on one
+    // fallback's page the others (switching keeps the typed address).
+    let with_passkey =
+        matches!(id, "login" | IDENTIFY_FORM_ID) && methods.contains(&LoginMethod::Passkey);
+    let on_fallback = bound.then(|| PasskeyFallback::from_form_id(id)).flatten();
+    for fallback in PasskeyFallback::ALL {
+        if fallback.on_in(settings) && (with_passkey || on_fallback.is_some_and(|f| f != fallback))
+        {
+            methods.push(LoginMethod::PasskeyFallback(fallback));
+        }
     }
     methods
 }
@@ -1198,6 +1210,7 @@ async fn load_step(
         policy: state.config().password_policy,
         email_code: email_code_enabled(&tenant.tenant),
         recovery_code_sign_in: settings.passkey_recovery_codes,
+        authenticator_sign_in: settings.authenticator_sign_in,
     };
     let form = current_form(&flow_state, Vec::new(), &env);
     let cx = Cx::without_rp(tenant);
@@ -1303,6 +1316,11 @@ mod tests {
     use super::super::upstream::UpstreamButton;
     use super::*;
 
+    /// "Lost your passkey?" with the authenticator app.
+    const LOST_APP: LoginMethod = LoginMethod::PasskeyFallback(PasskeyFallback::AuthenticatorCode);
+    /// "Lost your passkey?" with a recovery code.
+    const LOST_CODE: LoginMethod = LoginMethod::PasskeyFallback(PasskeyFallback::RecoveryCode);
+
     const FLOW: &str = "0190a6d4-0000-7000-8000-000000000001";
 
     fn tenant(issuer: &str, settings: TenantSettings) -> ResolvedTenant {
@@ -1379,41 +1397,72 @@ mod tests {
             vec![
                 LoginMethod::Password,
                 LoginMethod::Passkey,
-                LoginMethod::RecoveryCode
+                LOST_APP,
+                LOST_CODE
             ]
         );
     }
 
     #[test]
-    fn the_recovery_code_sign_in_follows_the_tenant_switch_and_the_passkey() {
-        let off = tenant(
-            ISSUER,
-            TenantSettings {
-                passkey_recovery_codes: false,
-                ..TenantSettings::default()
-            },
-        );
-        assert_eq!(
-            login_methods(&password_form(), &off, &SignInChoices::default()),
-            vec![LoginMethod::Password, LoginMethod::Passkey],
-            "switched off: no recovery-code sign-in"
-        );
+    fn the_passkey_fallbacks_follow_the_tenant_switches_and_the_passkey() {
+        let with = |authenticator_sign_in, passkey_recovery_codes| {
+            tenant(
+                ISSUER,
+                TenantSettings {
+                    authenticator_sign_in,
+                    passkey_recovery_codes,
+                    ..TenantSettings::default()
+                },
+            )
+        };
+        for (app, codes, expected) in [
+            (false, false, vec![]),
+            (true, false, vec![LOST_APP]),
+            (false, true, vec![LOST_CODE]),
+            (true, true, vec![LOST_APP, LOST_CODE]),
+        ] {
+            let mut all = vec![LoginMethod::Password, LoginMethod::Passkey];
+            all.extend(expected);
+            assert_eq!(
+                login_methods(
+                    &password_form(),
+                    &with(app, codes),
+                    &SignInChoices::default()
+                ),
+                all,
+                "authenticator_sign_in = {app}, passkey_recovery_codes = {codes}"
+            );
+        }
         // No passkey sign-in (not a relying party), so no lost passkey either.
         let no_rp = tenant("http://127.0.0.1:8080", TenantSettings::default());
-        assert!(
-            !login_methods(&password_form(), &no_rp, &SignInChoices::default())
-                .contains(&LoginMethod::RecoveryCode)
-        );
+        let methods = login_methods(&password_form(), &no_rp, &SignInChoices::default());
+        assert!(!methods.contains(&LOST_APP) && !methods.contains(&LOST_CODE));
         // Never on a link confirmation (it proves an existing account for the link).
         let t = tenant(ISSUER, TenantSettings::default());
         let link = form(
             UPSTREAM_LINK_FORM_ID,
             vec![field("password", FieldKind::Password)],
         );
-        assert!(
-            !login_methods(&link, &t, &SignInChoices::default())
-                .contains(&LoginMethod::RecoveryCode)
-        );
+        let methods = login_methods(&link, &t, &SignInChoices::default());
+        assert!(!methods.contains(&LOST_APP) && !methods.contains(&LOST_CODE));
+        // On one fallback's (bound) page: the other one only, while it is on.
+        for (fallback, other) in [
+            (PasskeyFallback::AuthenticatorCode, LOST_CODE),
+            (PasskeyFallback::RecoveryCode, LOST_APP),
+        ] {
+            let mut page = form(
+                fallback.form_id(),
+                vec![field("identifier", FieldKind::Email)],
+            );
+            page.action = format!("{ISSUER}/ui/{}?flow={}", fallback.path(), FlowId::new_v7());
+            assert_eq!(
+                login_methods(&page, &with(true, true), &SignInChoices::default()),
+                vec![other.clone()]
+            );
+            assert!(
+                login_methods(&page, &with(false, false), &SignInChoices::default()).is_empty()
+            );
+        }
     }
 
     #[test]
@@ -1440,7 +1489,8 @@ mod tests {
                 LoginMethod::Passkey,
                 LoginMethod::EmailCode,
                 LoginMethod::MagicLink,
-                LoginMethod::RecoveryCode
+                LOST_APP,
+                LOST_CODE
             ]
         );
         let mut unbound = password_form();
@@ -1471,7 +1521,8 @@ mod tests {
                     slug: "google".into(),
                     name: "Google".into()
                 },
-                LoginMethod::RecoveryCode,
+                LOST_APP,
+                LOST_CODE,
             ]
         );
         let link = form(
@@ -1552,7 +1603,8 @@ mod tests {
                     slug: "github".into(),
                     name: "GitHub".into()
                 },
-                LoginMethod::RecoveryCode,
+                LOST_APP,
+                LOST_CODE,
             ],
             "email-first page: no password field, no email code form"
         );

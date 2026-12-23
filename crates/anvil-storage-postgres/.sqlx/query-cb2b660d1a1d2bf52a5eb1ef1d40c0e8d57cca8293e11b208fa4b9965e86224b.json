@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind FROM credential\n          WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND kind IN ('webauthn', 'totp')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "credential",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cb2b660d1a1d2bf52a5eb1ef1d40c0e8d57cca8293e11b208fa4b9965e86224b"
+}

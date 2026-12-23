@@ -11,7 +11,9 @@ use anvil_core::model::{
     NewConnection, NewEmail, NewIdentityLink, NewMembership, NewSelfServiceToken, NewUser, OrgId,
     TenantId, User, UserId,
 };
-use anvil_core::ports::{AddMemberOutcome, ConnectionRepo, DeleteLinkOutcome, StorageError};
+use anvil_core::ports::{
+    AddMemberOutcome, ConnectionRepo, DeleteLinkOutcome, SignInOptions, StorageError,
+};
 
 use sqlx::{SqliteConnection, SqlitePool};
 use time::OffsetDateTime;
@@ -465,7 +467,7 @@ impl ConnectionRepo for SqliteConnections {
         tenant: TenantId,
         user: UserId,
         id: IdentityLinkId,
-        email_sign_in: bool,
+        sign_in: SignInOptions,
     ) -> Result<DeleteLinkOutcome, StorageError> {
         // One writer transaction: SQLite writes are serialised through the single writer, so a
         // concurrent unlink of the user's other link runs entirely before or after this one and
@@ -486,8 +488,8 @@ impl ConnectionRepo for SqliteConnections {
             tx.rollback().await.map_err(map_err)?;
             return Ok(DeleteLinkOutcome::NotFound);
         }
-        // The guard shared with passkey removal (TOTP is never a sign-in method).
-        if !keeps_sign_in_method(&mut tx, tenant, user, None, Some(id), email_sign_in).await? {
+        // The guard shared with credential removal.
+        if !keeps_sign_in_method(&mut tx, tenant, user, None, Some(id), sign_in).await? {
             tx.rollback().await.map_err(map_err)?;
             return Ok(DeleteLinkOutcome::LastSignInMethod);
         }

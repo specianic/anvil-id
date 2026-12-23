@@ -63,3 +63,16 @@ security-create_recovery_codes = Create recovery codes
 recovery_codes-help_passkey = If you lose your passkey, each code lets you sign in once. Store them somewhere safe: they are shown only now.
 account-signed_in_with_recovery_code = You signed in with a recovery code. Add a new passkey now so you can sign in without one. Each code works only once.
 account-recovery_codes_created = Recovery codes created.
+
+# Ways to sign in (1.6).
+security-ways_heading = Ways to sign in
+security-ways_intro = You can sign in to this account with:
+security-way_password = Your password
+security-way_passkey = A passkey
+security-way_authenticator = A code from your authenticator app
+security-way_recovery_codes = A recovery code, if you lose your passkey
+security-way_email_code = A sign-in code sent to your email
+security-way_magic_link = A sign-in link sent to your email
+security-way_linked_account = An account you linked
+security-ways_single = This is your only way to sign in. Add another one below, so you can still get in if you lose it.
+security-totp_intro_sign_in = An authenticator app on your phone gives you a one-time code. As you have no password, a code from the app also signs you in when you cannot use your passkey.

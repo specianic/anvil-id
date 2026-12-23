@@ -21,7 +21,8 @@
       form, which then renders exactly as before.
     - `recovery_code_start` (URL or none): the tenant lets passkey-only users sign in with a
       recovery code; the form `login-recovery-code-start` / button
-      `login-recovery-code-start-submit` ("Lost your passkey? Use a recovery code") posts the CSRF
+      `login-recovery-code-start-submit` ("Lost your passkey? Sign in with a code"; since 1.6 it
+      opens the authenticator-app sign-in first when the tenant offers it) posts the CSRF
       token there and works without JavaScript.
     - `continue_app` (or none): the name of the application a live request signs in to; shown as
       "to continue to {app}" (`continue-to`) under the heading.

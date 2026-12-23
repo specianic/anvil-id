@@ -20,6 +20,8 @@ pub mod return_to;
 pub mod password_import;
 // 1.5: recovery codes for passkey-only users
 pub mod recovery_codes;
+// 1.6: authenticator-app sign-in for users without a password
+pub mod authenticator_sign_in;
 
 /// Length limits in characters (not bytes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

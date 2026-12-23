@@ -70,18 +70,30 @@
 //! Password, email-code and magic-link sign-in for an address whose domain forces SSO are refused
 //! by the service with [`USE_SSO`].
 //!
-//! # Recovery-code sign-in ("Lost your passkey?")
+//! # Sign-in without the passkey ("Lost your passkey?")
 //!
-//! A passkey-only user who lost their passkey signs in with a recovery code on its own
-//! (`crate::policy::recovery_codes`). [`FlowInput::RecoveryCodeStart`](super::engine::FlowInput)
-//! moves a primary step to [`LoginStep::RecoveryCode`] (form [`RECOVERY_CODE_FORM_ID`]: email and
-//! code); `recovery_code_sign_in` plans [`Effect::SignInWithRecoveryCode`] and a single-factor
-//! session ([`SessionAuth::RecoveryCode`], `amr = [otp]`). No second factor follows: the only one
-//! such a user has is the lost passkey, so the MFA policy is not applied here and the session
-//! stays single factor; a client that needs more is answered by the authorization endpoint as for
-//! any single-factor session. Every refusal shows the one message [`RECOVERY_CODE_FAILED`]. Both
-//! inputs are refused (`flow.invalid_input`) when the tenant setting is off, during a step-up and
-//! while an upstream identity waits for link confirmation.
+//! A user who signs in without a password and lost their passkey has up to two ways back, the
+//! [`PasskeyFallback`]s, each a sibling step with its own form and the same shape:
+//!
+//! - [`PasskeyFallback::AuthenticatorCode`] ([`LoginStep::AuthenticatorCode`], form
+//!   [`AUTHENTICATOR_CODE_FORM_ID`]: email and `code`): a code from the authenticator app of a
+//!   user without a password (`crate::policy::authenticator_sign_in`, tenant
+//!   `authenticator_sign_in`).
+//! - [`PasskeyFallback::RecoveryCode`] ([`LoginStep::RecoveryCode`], form
+//!   [`RECOVERY_CODE_FORM_ID`]: email and `recovery_code`): a recovery code that backs up the
+//!   passkey of a passkey-only user (`crate::policy::recovery_codes`, tenant
+//!   `passkey_recovery_codes`).
+//!
+//! [`FlowInput::PasskeyFallbackStart`](super::engine::FlowInput) moves a primary step (or the
+//! other fallback's step: the page offers switching) to the fallback's step;
+//! `passkey_fallback_sign_in` plans [`Effect::SignInWithoutPasskey`] and a single-factor session
+//! ([`PasskeyFallback::session_auth`], `amr = [otp]`). No second factor follows inside this flow:
+//! the MFA policy is not applied here and the session stays single factor; a client that needs
+//! more is answered by the authorization endpoint as for any single-factor session (a step-up
+//! never takes a TOTP code for such a session, `crate::policy::authenticator_sign_in::steps_up`).
+//! Every refusal of a fallback shows its one message ([`PasskeyFallback::failed`]). Both inputs
+//! are refused (`flow.invalid_input`) when the fallback's tenant setting is off, during a step-up
+//! and while an upstream identity waits for link confirmation.
 //!
 //! Inputs that do not belong to the current step re-render the step's form with
 //! `flow.invalid_input` and plan no effects.
@@ -123,6 +135,10 @@ pub const SSO_CHOICE_FORM_ID: &str = "login-sso-choice";
 pub const RECOVERY_CODE_FORM_ID: &str = "login-recovery-code";
 /// Message key of every refused recovery-code sign-in (enumeration safe).
 pub const RECOVERY_CODE_FAILED: &str = "login.recovery_code_invalid";
+/// Id of the authenticator-app sign-in form ([`LoginStep::AuthenticatorCode`]).
+pub const AUTHENTICATOR_CODE_FORM_ID: &str = "login-authenticator-code";
+/// Message key of every refused authenticator-app sign-in (enumeration safe).
+pub const AUTHENTICATOR_CODE_FAILED: &str = "login.authenticator_code_invalid";
 /// Message key of a local sign-in (password, email code, magic link) refused because the email's
 /// domain signs in through its organization's identity provider.
 pub const USE_SSO: &str = "hrd.use_sso";
@@ -244,6 +260,9 @@ pub enum LoginStep {
     /// "Lost your passkey?": the email and a recovery code (single-factor sign-in of a
     /// passkey-only user, see the module docs).
     RecoveryCode,
+    /// "Lost your passkey?": the email and a code from the authenticator app (single-factor
+    /// sign-in of a user without a password, see the module docs).
+    AuthenticatorCode,
 }
 
 impl LoginStep {
@@ -254,6 +273,101 @@ impl LoginStep {
             self,
             Self::Identify | Self::EmailFirst | Self::SsoChoice { .. }
         )
+    }
+
+    /// The passkey fallback this step signs in with, if it is one.
+    pub fn passkey_fallback(self) -> Option<PasskeyFallback> {
+        match self {
+            Self::AuthenticatorCode => Some(PasskeyFallback::AuthenticatorCode),
+            Self::RecoveryCode => Some(PasskeyFallback::RecoveryCode),
+            _ => None,
+        }
+    }
+}
+
+/// A way to sign in without the passkey ("Lost your passkey?", module docs): one shape, two
+/// kinds of code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasskeyFallback {
+    /// A code from the authenticator app (`crate::policy::authenticator_sign_in`).
+    AuthenticatorCode,
+    /// A recovery code (`crate::policy::recovery_codes`).
+    RecoveryCode,
+}
+
+impl PasskeyFallback {
+    /// Every fallback, in the order the page offers them.
+    pub const ALL: [Self; 2] = [Self::AuthenticatorCode, Self::RecoveryCode];
+
+    /// The login step of this fallback.
+    pub fn step(self) -> LoginStep {
+        match self {
+            Self::AuthenticatorCode => LoginStep::AuthenticatorCode,
+            Self::RecoveryCode => LoginStep::RecoveryCode,
+        }
+    }
+
+    /// Id of the fallback's form.
+    pub fn form_id(self) -> &'static str {
+        match self {
+            Self::AuthenticatorCode => AUTHENTICATOR_CODE_FORM_ID,
+            Self::RecoveryCode => RECOVERY_CODE_FORM_ID,
+        }
+    }
+
+    /// The fallback whose form has id `form_id`.
+    pub fn from_form_id(form_id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.form_id() == form_id)
+    }
+
+    /// The form action (and page path under `ui/`).
+    pub fn path(self) -> &'static str {
+        match self {
+            Self::AuthenticatorCode => "login/authenticator-code",
+            Self::RecoveryCode => "login/recovery-code",
+        }
+    }
+
+    /// Name of the form field that carries the code.
+    pub fn code_field(self) -> &'static str {
+        match self {
+            Self::AuthenticatorCode => "code",
+            Self::RecoveryCode => "recovery_code",
+        }
+    }
+
+    /// Message key of every refusal (enumeration safe).
+    pub fn failed(self) -> &'static str {
+        match self {
+            Self::AuthenticatorCode => AUTHENTICATOR_CODE_FAILED,
+            Self::RecoveryCode => RECOVERY_CODE_FAILED,
+        }
+    }
+
+    /// The single-factor session the fallback signs in with (`amr = [otp]`).
+    pub fn session_auth(self) -> SessionAuth {
+        match self {
+            Self::AuthenticatorCode => SessionAuth::AuthenticatorCode,
+            Self::RecoveryCode => SessionAuth::RecoveryCode,
+        }
+    }
+
+    /// Whether the tenant offers this fallback (its setting, carried in `env`).
+    pub fn enabled(self, env: &FlowEnv) -> bool {
+        match self {
+            Self::AuthenticatorCode => env.authenticator_sign_in,
+            Self::RecoveryCode => env.recovery_code_sign_in,
+        }
+    }
+
+    /// Whether the tenant `settings` offer this fallback (`authenticator_sign_in`,
+    /// `passkey_recovery_codes`): the same switch [`Self::enabled`] reads from the flow env.
+    pub fn on_in(self, settings: &crate::model::TenantSettings) -> bool {
+        match self {
+            Self::AuthenticatorCode => settings.authenticator_sign_in,
+            Self::RecoveryCode => settings.passkey_recovery_codes,
+        }
     }
 }
 
@@ -433,63 +547,65 @@ pub(super) fn recovery_code(state: LoginState, code: String) -> (FlowState, Vec<
     }
 }
 
-/// "Lost your passkey? Use a recovery code": from a primary step of a fresh sign-in, move to
-/// [`LoginStep::RecoveryCode`] (the typed identifier is kept) and render its form.
-pub(super) fn recovery_code_start(
+/// "Lost your passkey?": from a primary step of a fresh sign-in (or the other fallback's step),
+/// move to the step of `fallback` (the typed identifier is kept) and render its form.
+pub(super) fn passkey_fallback_start(
     mut state: LoginState,
+    fallback: PasskeyFallback,
     env: &FlowEnv,
 ) -> (FlowState, Vec<Effect>) {
-    if !recovery_code_allowed(&state, env) {
+    if !passkey_fallback_allowed(&state, fallback, env) {
         return invalid_input(state);
     }
-    state.step = LoginStep::RecoveryCode;
+    state.step = fallback.step();
     state.passkey_challenge = None;
-    let f = recovery_code_form(&state, Vec::new());
+    let f = passkey_fallback_form(&state, fallback, Vec::new());
     (FlowState::Login(state), vec![Effect::Render(f)])
 }
 
-/// A recovery-code sign-in: from the recovery-code step (or directly from a primary step, the
+/// A sign-in with a code of `fallback`: from its step (or directly from a primary step, the
 /// headless API's one call). A malformed email or an empty code plans no lookup and shows the
 /// same message as a refused code.
-pub(super) fn recovery_code_sign_in(
+pub(super) fn passkey_fallback_sign_in(
     mut state: LoginState,
+    fallback: PasskeyFallback,
     identifier: String,
     code: String,
     env: &FlowEnv,
 ) -> (FlowState, Vec<Effect>) {
-    if !recovery_code_allowed(&state, env) {
+    if !passkey_fallback_allowed(&state, fallback, env) {
         return invalid_input(state);
     }
-    state.step = LoginStep::RecoveryCode;
+    state.step = fallback.step();
     state.passkey_challenge = None;
     let identifier = identifier.trim().to_owned();
     state.identifier = (!identifier.is_empty()).then(|| identifier.clone());
     match normalize_email(&identifier) {
         Ok(email) if !code.trim().is_empty() => {
             let effects = vec![
-                Effect::SignInWithRecoveryCode {
+                Effect::SignInWithoutPasskey {
+                    fallback,
                     email,
                     code: secret(code),
                 },
-                Effect::CreateSession(SessionAuth::RecoveryCode),
+                Effect::CreateSession(fallback.session_auth()),
             ];
             (FlowState::Login(state), effects)
         }
         _ => {
-            let f = recovery_code_form(&state, vec![error(RECOVERY_CODE_FAILED)]);
+            let f = passkey_fallback_form(&state, fallback, vec![error(fallback.failed())]);
             (FlowState::Login(state), vec![Effect::Render(f)])
         }
     }
 }
 
-/// Whether the recovery-code sign-in may start or run in `state`: the tenant allows it, the
-/// login is a fresh sign-in (no step-up, no pending link confirmation) and in a primary step or
-/// the recovery-code step itself.
-fn recovery_code_allowed(state: &LoginState, env: &FlowEnv) -> bool {
-    env.recovery_code_sign_in
+/// Whether `fallback` may start or run in `state`: the tenant allows it, the login is a fresh
+/// sign-in (no step-up, no pending link confirmation) and in a primary step or a fallback step.
+fn passkey_fallback_allowed(state: &LoginState, fallback: PasskeyFallback, env: &FlowEnv) -> bool {
+    fallback.enabled(env)
         && state.step_up_session.is_none()
         && state.pending_link.is_none()
-        && (state.step.is_primary() || state.step == LoginStep::RecoveryCode)
+        && (state.step.is_primary() || state.step.passkey_fallback().is_some())
 }
 
 /// The password of `user_id` was verified and the user has a second factor: move to the
@@ -738,12 +854,16 @@ pub(super) fn on_failure(state: &LoginState, failure: Failure) -> FormDescriptio
             };
             current_form(state, vec![error(key)])
         }
-        LoginStep::RecoveryCode => {
+        LoginStep::RecoveryCode | LoginStep::AuthenticatorCode => {
+            let fallback = state
+                .step
+                .passkey_fallback()
+                .unwrap_or(PasskeyFallback::RecoveryCode);
             let key = match failure {
                 Failure::Overloaded => "service.overloaded",
-                _ => RECOVERY_CODE_FAILED,
+                _ => fallback.failed(),
             };
-            recovery_code_form(state, vec![error(key)])
+            passkey_fallback_form(state, fallback, vec![error(key)])
         }
     }
 }
@@ -757,7 +877,12 @@ pub(super) fn current_form(state: &LoginState, messages: Vec<FormMessage>) -> Fo
         LoginStep::EmailCode => email_code::form_for(state.email_code.as_deref(), messages),
         LoginStep::EmailFirst => identify_form(state, messages),
         LoginStep::SsoChoice { .. } => sso_choice_form(state, messages),
-        LoginStep::RecoveryCode => recovery_code_form(state, messages),
+        LoginStep::RecoveryCode => {
+            passkey_fallback_form(state, PasskeyFallback::RecoveryCode, messages)
+        }
+        LoginStep::AuthenticatorCode => {
+            passkey_fallback_form(state, PasskeyFallback::AuthenticatorCode, messages)
+        }
     }
 }
 
@@ -966,29 +1091,35 @@ pub(super) fn sso_choice_form(state: &LoginState, messages: Vec<FormMessage>) ->
     )
 }
 
-/// The recovery-code sign-in form for `identifier` (echoed) with `messages`, not bound to a flow:
+/// The sign-in form of `fallback` for `identifier` (echoed) with `messages`, not bound to a flow:
 /// what a renderer shows when the brute-force gate answers before the flow runs.
-pub fn recovery_code_sign_in_form(
+pub fn passkey_fallback_sign_in_form(
+    fallback: PasskeyFallback,
     identifier: Option<String>,
     messages: Vec<FormMessage>,
 ) -> FormDescription {
     let state = LoginState {
         identifier,
-        step: LoginStep::RecoveryCode,
+        step: fallback.step(),
         ..LoginState::default()
     };
-    recovery_code_form(&state, messages)
+    passkey_fallback_form(&state, fallback, messages)
 }
 
-/// The recovery-code sign-in form: the email (`identifier`, echoed) and the `recovery_code`,
-/// posted to `login/recovery-code`.
-pub(super) fn recovery_code_form(
+/// The sign-in form of `fallback`: the email (`identifier`, echoed) and the code
+/// ([`PasskeyFallback::code_field`], never echoed), posted to [`PasskeyFallback::path`].
+pub(super) fn passkey_fallback_form(
     state: &LoginState,
+    fallback: PasskeyFallback,
     messages: Vec<FormMessage>,
 ) -> FormDescription {
+    let (label, autocomplete) = match fallback {
+        PasskeyFallback::AuthenticatorCode => ("field.code", "one-time-code"),
+        PasskeyFallback::RecoveryCode => ("field.recovery_code", "off"),
+    };
     build_form(
-        RECOVERY_CODE_FORM_ID,
-        "login/recovery-code",
+        fallback.form_id(),
+        fallback.path(),
         vec![
             field(
                 "identifier",
@@ -1000,12 +1131,12 @@ pub(super) fn recovery_code_form(
                 Vec::new(),
             ),
             field(
-                "recovery_code",
+                fallback.code_field(),
                 FieldKind::Text,
-                "field.recovery_code",
+                label,
                 None,
                 true,
-                Some("off"),
+                Some(autocomplete),
                 Vec::new(),
             ),
         ],
@@ -2530,99 +2661,172 @@ mod tests {
         assert!(!json.contains("email_first"));
     }
 
-    fn recovery_env(on: bool) -> FlowEnv {
+    /// The env with only `fallback`'s switch `on`.
+    fn fallback_env(fallback: PasskeyFallback, on: bool) -> FlowEnv {
         FlowEnv {
-            recovery_code_sign_in: on,
+            recovery_code_sign_in: on && fallback == PasskeyFallback::RecoveryCode,
+            authenticator_sign_in: on && fallback == PasskeyFallback::AuthenticatorCode,
             ..FlowEnv::default()
         }
     }
 
-    fn start_recovery(state: LoginState, on: bool) -> (FlowState, Vec<Effect>) {
+    fn start_fallback(
+        state: LoginState,
+        fallback: PasskeyFallback,
+        on: bool,
+    ) -> (FlowState, Vec<Effect>) {
         engine_transition(
             FlowState::Login(state),
-            FlowInput::RecoveryCodeStart,
-            &recovery_env(on),
+            FlowInput::PasskeyFallbackStart { fallback },
+            &fallback_env(fallback, on),
         )
     }
 
-    fn recovery_sign_in(
+    fn fallback_sign_in(
         state: LoginState,
+        fallback: PasskeyFallback,
         identifier: &str,
         code: &str,
         on: bool,
     ) -> (FlowState, Vec<Effect>) {
         engine_transition(
             FlowState::Login(state),
-            FlowInput::RecoveryCodeSignIn {
+            FlowInput::PasskeyFallbackSignIn {
+                fallback,
                 identifier: identifier.into(),
                 code: code.into(),
             },
-            &recovery_env(on),
+            &fallback_env(fallback, on),
         )
     }
 
     #[test]
-    fn lost_passkey_start_shows_the_recovery_code_form() {
-        let state = LoginState {
+    fn lost_passkey_start_shows_the_fallback_form() {
+        for (fallback, id, action, code_field) in [
+            (
+                PasskeyFallback::RecoveryCode,
+                RECOVERY_CODE_FORM_ID,
+                "login/recovery-code",
+                "recovery_code",
+            ),
+            (
+                PasskeyFallback::AuthenticatorCode,
+                AUTHENTICATOR_CODE_FORM_ID,
+                "login/authenticator-code",
+                "code",
+            ),
+        ] {
+            let state = LoginState {
+                identifier: Some("alice@example.com".into()),
+                passkey_challenge: Some("challenge".into()),
+                ..LoginState::default()
+            };
+            let (next, effects) = start_fallback(state, fallback, true);
+            let f = rendered(&effects);
+            assert_eq!(f.id, id);
+            assert_eq!(f.action, action);
+            assert_eq!(PasskeyFallback::from_form_id(id), Some(fallback));
+            let names: Vec<&str> = f.fields.iter().map(|x| x.name.as_str()).collect();
+            assert_eq!(names, vec!["identifier", code_field]);
+            assert_eq!(f.fields[0].value.as_deref(), Some("alice@example.com"));
+            assert_eq!(f.fields[1].value, None, "a code is never echoed");
+            let FlowState::Login(s) = next else {
+                panic!("login")
+            };
+            assert_eq!(s.step, fallback.step());
+            assert_eq!(
+                s.passkey_challenge, None,
+                "the pending challenge is dropped"
+            );
+            // From the email page as well.
+            let (first, _) = email_first();
+            let (_, effects) = start_fallback(first, fallback, true);
+            assert_eq!(rendered(&effects).id, id);
+        }
+    }
+
+    #[test]
+    fn lost_passkey_switches_between_the_fallbacks() {
+        let env = FlowEnv {
+            recovery_code_sign_in: true,
+            authenticator_sign_in: true,
+            ..FlowEnv::default()
+        };
+        let on_app = LoginState {
             identifier: Some("alice@example.com".into()),
-            passkey_challenge: Some("challenge".into()),
+            step: LoginStep::AuthenticatorCode,
             ..LoginState::default()
         };
-        let (next, effects) = start_recovery(state, true);
+        let (next, effects) = engine_transition(
+            FlowState::Login(on_app),
+            FlowInput::PasskeyFallbackStart {
+                fallback: PasskeyFallback::RecoveryCode,
+            },
+            &env,
+        );
         let f = rendered(&effects);
         assert_eq!(f.id, RECOVERY_CODE_FORM_ID);
-        assert_eq!(f.action, "login/recovery-code");
-        let names: Vec<&str> = f.fields.iter().map(|x| x.name.as_str()).collect();
-        assert_eq!(names, vec!["identifier", "recovery_code"]);
-        assert_eq!(f.fields[0].value.as_deref(), Some("alice@example.com"));
-        assert_eq!(f.fields[1].value, None, "a code is never echoed");
-        let FlowState::Login(s) = next else {
-            panic!("login")
-        };
-        assert_eq!(s.step, LoginStep::RecoveryCode);
         assert_eq!(
-            s.passkey_challenge, None,
-            "the pending challenge is dropped"
+            f.fields[0].value.as_deref(),
+            Some("alice@example.com"),
+            "the address is kept"
         );
-        // From the email page as well.
-        let (first, _) = email_first();
-        let (_, effects) = start_recovery(first, true);
-        assert_eq!(rendered(&effects).id, RECOVERY_CODE_FORM_ID);
+        let (_, effects) = engine_transition(
+            next,
+            FlowInput::PasskeyFallbackStart {
+                fallback: PasskeyFallback::AuthenticatorCode,
+            },
+            &env,
+        );
+        assert_eq!(rendered(&effects).id, AUTHENTICATOR_CODE_FORM_ID);
     }
 
     #[test]
     fn lost_passkey_is_refused_when_off_during_step_up_and_link_confirmation() {
-        for on in [false, true] {
-            let mut refused = vec![
-                LoginState {
-                    step_up_session: Some(SessionId::new_v7()),
-                    ..LoginState::default()
-                },
-                LoginState {
-                    pending_link: Some(Box::new(pending_link(Some("alice@example.com")))),
-                    ..LoginState::default()
-                },
-                second_factor_state(BOTH).1,
-            ];
-            if !on {
-                refused.push(LoginState::default());
-            }
-            for state in refused {
-                for (_, effects) in [
-                    start_recovery(state.clone(), on),
-                    recovery_sign_in(state.clone(), "alice@example.com", "ABCD-EFGH", on),
-                ] {
-                    let f = rendered(&effects);
-                    assert!(
-                        f.messages.iter().any(|m| m.key == "flow.invalid_input"),
-                        "{state:?}"
-                    );
-                    assert!(
-                        !effects
-                            .iter()
-                            .any(|e| matches!(e, Effect::SignInWithRecoveryCode { .. })),
-                        "nothing is looked up"
-                    );
+        for fallback in PasskeyFallback::ALL {
+            for on in [false, true] {
+                let mut refused = vec![
+                    LoginState {
+                        step_up_session: Some(SessionId::new_v7()),
+                        ..LoginState::default()
+                    },
+                    LoginState {
+                        pending_link: Some(Box::new(pending_link(Some("alice@example.com")))),
+                        ..LoginState::default()
+                    },
+                    second_factor_state(BOTH).1,
+                ];
+                if !on {
+                    refused.push(LoginState::default());
+                    // Standing on a fallback step does not open a fallback that is off.
+                    refused.push(LoginState {
+                        step: LoginStep::AuthenticatorCode,
+                        ..LoginState::default()
+                    });
+                }
+                for state in refused {
+                    for (_, effects) in [
+                        start_fallback(state.clone(), fallback, on),
+                        fallback_sign_in(
+                            state.clone(),
+                            fallback,
+                            "alice@example.com",
+                            "ABCD-EFGH",
+                            on,
+                        ),
+                    ] {
+                        let f = rendered(&effects);
+                        assert!(
+                            f.messages.iter().any(|m| m.key == "flow.invalid_input"),
+                            "{fallback:?} {state:?}"
+                        );
+                        assert!(
+                            !effects
+                                .iter()
+                                .any(|e| matches!(e, Effect::SignInWithoutPasskey { .. })),
+                            "nothing is looked up"
+                        );
+                    }
                 }
             }
         }
@@ -2630,69 +2834,87 @@ mod tests {
 
     #[test]
     fn lost_passkey_sign_in_is_a_single_factor_session() {
-        let recovering = LoginState {
-            step: LoginStep::RecoveryCode,
-            ..LoginState::default()
-        };
-        // From the recovery-code step and directly from the sign-in step (headless).
-        for state in [recovering, LoginState::default()] {
-            let (next, effects) =
-                recovery_sign_in(state, " Alice@Example.com ", "abcd-efgh-ijkl-mnop", true);
-            assert_eq!(effects.len(), 2, "{effects:?}");
-            match &effects[0] {
-                Effect::SignInWithRecoveryCode { email, code } => {
-                    assert_eq!(email, "alice@example.com");
-                    assert_eq!(
-                        secrecy::ExposeSecret::expose_secret(code),
-                        "abcd-efgh-ijkl-mnop"
-                    );
-                }
-                other => panic!("{other:?}"),
-            }
-            assert!(
-                matches!(effects[1], Effect::CreateSession(SessionAuth::RecoveryCode)),
-                "no second factor follows: {effects:?}"
-            );
-            let FlowState::Login(s) = next else {
-                panic!("login")
+        for (fallback, auth) in [
+            (PasskeyFallback::RecoveryCode, SessionAuth::RecoveryCode),
+            (
+                PasskeyFallback::AuthenticatorCode,
+                SessionAuth::AuthenticatorCode,
+            ),
+        ] {
+            let at_step = LoginState {
+                step: fallback.step(),
+                ..LoginState::default()
             };
-            assert_eq!(s.step, LoginStep::RecoveryCode);
-            assert_eq!(s.identifier.as_deref(), Some("Alice@Example.com"));
+            // From the fallback's step and directly from the sign-in step (headless).
+            for state in [at_step, LoginState::default()] {
+                let (next, effects) =
+                    fallback_sign_in(state, fallback, " Alice@Example.com ", "123 456", true);
+                assert_eq!(effects.len(), 2, "{effects:?}");
+                match &effects[0] {
+                    Effect::SignInWithoutPasskey {
+                        fallback: planned,
+                        email,
+                        code,
+                    } => {
+                        assert_eq!(*planned, fallback);
+                        assert_eq!(email, "alice@example.com");
+                        assert_eq!(secrecy::ExposeSecret::expose_secret(code), "123 456");
+                    }
+                    other => panic!("{other:?}"),
+                }
+                assert!(
+                    matches!(effects[1], Effect::CreateSession(a) if a == auth),
+                    "no second factor follows: {effects:?}"
+                );
+                let FlowState::Login(s) = next else {
+                    panic!("login")
+                };
+                assert_eq!(s.step, fallback.step());
+                assert_eq!(s.identifier.as_deref(), Some("Alice@Example.com"));
+            }
         }
     }
 
     #[test]
     fn lost_passkey_sign_in_refusals_share_one_message() {
-        let recovering = LoginState {
-            step: LoginStep::RecoveryCode,
-            ..LoginState::default()
-        };
-        for (identifier, code) in [("not an email", "ABCD"), ("alice@example.com", "  ")] {
-            let (_, effects) = recovery_sign_in(recovering.clone(), identifier, code, true);
-            let f = rendered(&effects);
-            assert_eq!(f.id, RECOVERY_CODE_FORM_ID);
-            assert_eq!(f.messages[0].key, RECOVERY_CODE_FAILED);
+        for fallback in PasskeyFallback::ALL {
+            let at_step = LoginState {
+                step: fallback.step(),
+                ..LoginState::default()
+            };
+            for (identifier, code) in [("not an email", "ABCD"), ("alice@example.com", "  ")] {
+                let (_, effects) =
+                    fallback_sign_in(at_step.clone(), fallback, identifier, code, true);
+                let f = rendered(&effects);
+                assert_eq!(f.id, fallback.form_id());
+                assert_eq!(f.messages[0].key, fallback.failed());
+            }
+            for failure in [
+                Failure::InvalidCredentials,
+                Failure::EmailNotVerified,
+                Failure::SecondFactorInvalid,
+            ] {
+                let f = on_failure(&at_step, failure);
+                assert_eq!(f.id, fallback.form_id());
+                assert_eq!(f.messages[0].key, fallback.failed(), "{failure:?}");
+            }
+            assert_eq!(
+                on_failure(&at_step, Failure::Overloaded).messages[0].key,
+                "service.overloaded"
+            );
+            // Neither a TOTP code nor a recovery code is a second factor from this step.
+            for input in [
+                FlowInput::RecoveryCode { code: "x".into() },
+                FlowInput::Totp { code: "x".into() },
+            ] {
+                let (_, effects) = engine_transition(
+                    FlowState::Login(at_step.clone()),
+                    input,
+                    &fallback_env(fallback, true),
+                );
+                assert_eq!(rendered(&effects).messages[0].key, "flow.invalid_input");
+            }
         }
-        for failure in [
-            Failure::InvalidCredentials,
-            Failure::EmailNotVerified,
-            Failure::SecondFactorInvalid,
-        ] {
-            let f = on_failure(&recovering, failure);
-            assert_eq!(f.id, RECOVERY_CODE_FORM_ID);
-            assert_eq!(f.messages[0].key, RECOVERY_CODE_FAILED, "{failure:?}");
-        }
-        assert_eq!(
-            on_failure(&recovering, Failure::Overloaded).messages[0].key,
-            "service.overloaded"
-        );
-        // A recovery code is never accepted as a second factor from this step.
-        let (_, effects) = engine_transition(
-            FlowState::Login(recovering),
-            FlowInput::RecoveryCode { code: "x".into() },
-            &recovery_env(true),
-        );
-        assert_eq!(rendered(&effects).messages[0].key, "flow.invalid_input");
     }
 
     #[test]

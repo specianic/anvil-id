@@ -59,7 +59,7 @@ async fn login_with_password_completes_and_continue_to_issues_a_code() {
     assert_eq!(field(&v, "password")["kind"], "password");
     assert_eq!(
         method_kinds(&v),
-        vec!["password", "passkey", "recovery_code"]
+        vec!["password", "passkey", "authenticator_code", "recovery_code"]
     );
 
     let resp = flow.submit(&app, &password(EMAIL, PASSWORD)).await;
@@ -142,6 +142,7 @@ async fn login_lists_email_code_and_magic_link_when_enabled() {
             "passkey",
             "email_code",
             "magic_link",
+            "authenticator_code",
             "recovery_code"
         ]
     );
