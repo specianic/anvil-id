@@ -647,10 +647,14 @@ async fn required_enrolment_offers_a_passkey_and_an_authenticator_app() {
         "<script src=\"/assets/webauthn.js\" defer></script>",
         "id=\"mfa-enroll-totp\"",
         "id=\"totp-secret\"",
+        "name=\"code\"",
         "Add a passkey or an authenticator app",
     ] {
         assert!(html.contains(needle), "{needle} in {html}");
     }
+    // A user without an authenticator app is offered one: no passkey-only explanation.
+    assert!(!html.contains("mfa_enroll.passkey_only"), "{html}");
+    assert!(message_keys(&html).is_empty(), "{html}");
     // The authenticator-app form (no JavaScript needed) is the page's first form; the passkey
     // choice follows it.
     assert!(

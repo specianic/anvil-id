@@ -58,7 +58,7 @@ Every answer that is not an error is a `FlowResponse`:
 
 | `step` | Meaning |
 |---|---|
-| `form` | Render `form` and submit it. `form.id` names the step: `login`, `login-identify` (email first), `login-sso-choice`, `second-factor`, `mfa-enroll` (with `form.totp`), `email-code`, `login-authenticator-code`, `login-recovery-code`, `registration`, `recovery`, `recovery-reset`, `verification`. |
+| `form` | Render `form` and submit it. `form.id` names the step: `login`, `login-identify` (email first), `login-sso-choice`, `second-factor`, `mfa-enroll` (with `form.totp` and the field `code` when it offers an authenticator app; see below), `email-code`, `login-authenticator-code`, `login-recovery-code`, `registration`, `recovery`, `recovery-reset`, `verification`. |
 | `message` | The flow finished with `message` (for example "check your email"). |
 | `completed` | Signed in (or stepped up). The session cookie is set on the AnvilID origin. Navigate the top-level window to `result.continue_to`. Show `result.recovery_codes` first if present. |
 | `browser_required` | Navigate the top-level window to `url`, the built-in sign-in page. Social, OIDC, SAML and enterprise single sign-on need top-level redirects and the provider's callback, so the built-in pages finish them. |
@@ -126,6 +126,14 @@ password `acr`) and never satisfies a multi-factor requirement; unlike the recov
 normal sign-in, so continue to `result.continue_to` as after a password. A step-up of such a
 session asks for a passkey, never for an authenticator code. The `login-authenticator-code` and
 `login-recovery-code` forms each list the other method kind when the tenant offers it.
+
+When the MFA policy then requires enrolment and the user has no passkey, the `mfa-enroll` form
+offers a passkey only (since 1.6): no `form.totp`, no `code` field, and the info message
+`mfa_enroll.passkey_only` first. Add the passkey with the enrolment passkey endpoints; a `totp`
+submission is refused with `flow.invalid_input`. When the tenant cannot use passkeys either (its
+issuer host is an IP address), the form has no fields to fill and the error message
+`mfa_enroll.unavailable`: nothing can be added in this flow. A user without an authenticator app
+gets the form as before (`form.totp`, `code`, and the passkey endpoints).
 
 ## Versioning rules
 

@@ -20,8 +20,8 @@ use std::time::Duration;
 use anvil_cache::limiter::RateQuota;
 use anvil_core::model::{
     ACR_PWD, AMR_OTP, AuditAction, AuditQuery, BrowserSession, ClientUpdate, ConsentMode,
-    CredentialId, MfaPolicy, NewBrowserSession, NewPasskey, NewTotp, NewUser, SecretHash,
-    SessionId, StandardClaims, TOTP_SEED_PURPOSE, TenantSettings, UserId, UserStatus,
+    CredentialId, MfaPolicy, NewBrowserSession, NewPasskey, NewTotp, NewUser, PublicUrl,
+    SecretHash, SessionId, StandardClaims, TOTP_SEED_PURPOSE, TenantSettings, UserId, UserStatus,
     credential_aad,
 };
 use anvil_core::ports::Clock as _;
@@ -31,7 +31,7 @@ use anvil_jose::otp::TotpSecret;
 use aws_lc_rs::hmac;
 use axum::body::Body;
 use axum::http::{Method, Request, header};
-use serde_json::json;
+use serde_json::{Value, json};
 use support::{TestApp, TestResponse, csrf_from, json, location};
 use token_support::{CHALLENGE, REDIRECT, Rp, exchange, jwt_claims, web_input};
 use ui_helpers::*;
@@ -61,6 +61,13 @@ async fn update_settings(app: &TestApp, f: impl FnOnce(&mut TenantSettings)) {
 
 /// A user without a password (verified email) and with one stored passkey.
 async fn passwordless(app: &TestApp, email: &str) -> UserId {
+    let user = passwordless_without_passkey(app, email).await;
+    add_passkey(app, user).await;
+    user
+}
+
+/// A user without a password (verified email) and without a passkey.
+async fn passwordless_without_passkey(app: &TestApp, email: &str) -> UserId {
     let tenant = default_tenant(app).id;
     let now = app.clock().now();
     let user = app
@@ -83,7 +90,6 @@ async fn passwordless(app: &TestApp, email: &str) -> UserId {
         )
         .await
         .expect("create user");
-    add_passkey(app, user.id).await;
     user.id
 }
 
@@ -293,6 +299,11 @@ async fn audit_methods(app: &TestApp, action: AuditAction) -> Vec<String> {
 /// Signs `user` in through a session row created in storage (a passkey sign-in needs a real
 /// authenticator). The session cookie goes into the harness jar.
 async fn sign_in_as(app: &TestApp, user: UserId) {
+    sign_in_with(app, user, "urn:anvilid:acr:mfa", &["hwk", "user", "mfa"]).await;
+}
+
+/// Stores a browser session of `user` with `acr` and `amr` and puts its cookie in the jar.
+async fn sign_in_with(app: &TestApp, user: UserId, acr: &str, amr: &[&str]) {
     // The session cookie's name, from an ordinary sign-in that is then dropped.
     let probe = format!("probe-{}@example.com", uuid::Uuid::new_v4().simple());
     register(app, "", &probe, PASSWORD).await;
@@ -310,8 +321,8 @@ async fn sign_in_as(app: &TestApp, user: UserId) {
                 user_id: user,
                 token_hash: SecretHash(secret_hash(&token)),
                 auth_time: now,
-                acr: "urn:anvilid:acr:mfa".into(),
-                amr: vec!["hwk".into(), "user".into(), "mfa".into()],
+                acr: acr.into(),
+                amr: amr.iter().map(|m| (*m).to_owned()).collect(),
                 created_at: now,
                 expires_at: now + time::Duration::hours(8),
                 idle_expires_at: now + time::Duration::hours(1),
@@ -802,7 +813,10 @@ struct Fx {
 }
 
 async fn fixture(policy: MfaPolicy) -> Fx {
-    let app = app().await;
+    fixture_on(app().await, policy).await
+}
+
+async fn fixture_on(app: TestApp, policy: MfaPolicy) -> Fx {
     let t = default_tenant(&app);
     set_settings(
         &app,
@@ -968,6 +982,271 @@ async fn multi_factor_requirements_are_never_met_with_the_app_alone() {
         let session = current_session(&fx.app).await;
         assert!(!session.amr.contains(&"mfa".to_owned()), "{policy:?}");
     }
+}
+
+/// Signs Carol (no password, an authenticator app, no passkey) in with the app under the MFA
+/// policy `required` and follows the authorization request to the step-up; returns the step-up
+/// page's path (`/ui/login?request=`) and the seed of her app.
+async fn app_only_step_up(fx: &Fx) -> (String, Vec<u8>) {
+    let carol = passwordless_without_passkey(&fx.app, CAROL).await;
+    let (_, seed) = enrol_totp(&fx.app, carol).await;
+    let to = fx.app_sign_in(&[], &code_now(&fx.app, &seed)).await;
+    assert_eq!(current_session(&fx.app).await.amr, vec![AMR_OTP.to_owned()]);
+    let resp = fx.app.get(&to).await;
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    assert!(param(&resp, "code").is_none(), "{}", location(&resp));
+    let step_up = to_path(&fx.app, &location(&resp));
+    assert!(step_up.starts_with("/ui/login?request="), "{step_up}");
+    (step_up, seed)
+}
+
+/// The `value` of the hidden input `name` of `html`.
+fn hidden_value(html: &str, name: &str) -> String {
+    let marker = format!("name=\"{name}\" value=\"");
+    let at = html
+        .find(&marker)
+        .unwrap_or_else(|| panic!("{name} in {html}"))
+        + marker.len();
+    html[at..at + html[at..].find('"').expect("quoted")].to_owned()
+}
+
+/// Posts a code from Carol's app (the next time step) to the enrolment step of the page `html`
+/// (flow `flow`) and returns the answer after the redirect.
+async fn post_app_code(fx: &Fx, html: &str, flow: &str, seed: &[u8]) -> TestResponse {
+    next_step(&fx.app);
+    let resp = fx
+        .app
+        .post_form(
+            &format!("/ui/login/second-factor?flow={flow}"),
+            &[
+                ("csrf_token", csrf_from(html).as_str()),
+                ("factor_token", hidden_value(html, "factor_token").as_str()),
+                ("code", code_now(&fx.app, seed).as_str()),
+            ],
+        )
+        .await;
+    assert!(
+        !location(&resp).contains("/authorize/continue"),
+        "{}",
+        location(&resp)
+    );
+    follow_prg(&fx.app, resp).await
+}
+
+/// A headless `totp` submission of `code` to the form of `v`, with its hidden fields
+/// (`factor_token`) submitted back.
+fn headless_code(v: &Value, code: &str) -> Value {
+    let mut values = serde_json::Map::new();
+    for f in v["form"]["fields"].as_array().expect("fields") {
+        if let (Some(name), Some(value)) = (f["name"].as_str(), f["value"].as_str()) {
+            values.insert(name.to_owned(), json!(value));
+        }
+    }
+    values.insert("code".into(), json!(code));
+    json!({"method": "totp", "values": values})
+}
+
+/// No authenticator-app choice on an enrolment page: no section, no secret, no code field.
+fn assert_no_app_choice(html: &str) {
+    for needle in [
+        "id=\"mfa-enroll-totp\"",
+        "id=\"totp-secret\"",
+        "id=\"totp-qr\"",
+        "otpauth://",
+        "name=\"code\"",
+        "id=\"mfa-enroll-submit\"",
+    ] {
+        assert!(!html.contains(needle), "{needle} in {html}");
+    }
+}
+
+#[tokio::test]
+async fn after_the_app_sign_in_enrolment_offers_only_a_passkey() {
+    let fx = fixture(MfaPolicy::Required).await;
+    let (step_up, seed) = app_only_step_up(&fx).await;
+    let page = fx.app.get(&step_up).await;
+    assert_eq!(page.status, 200, "{}", page.text());
+    let html = page.html();
+    // The enrolment page, passkey only, saying why.
+    assert!(html.contains("id=\"mfa-enroll-passkey-form\""), "{html}");
+    assert!(html.contains("id=\"mfa-enroll-msg-1\""), "{html}");
+    assert_eq!(
+        message_keys(&html),
+        vec!["mfa_enroll.passkey_only".to_owned()]
+    );
+    assert!(
+        html.contains("so your authenticator app can&#x27;t also be your second step"),
+        "{html}"
+    );
+    assert!(!html.contains("id=\"mfa-enroll-required\""), "{html}");
+    assert!(!html.contains("or use an authenticator app"), "{html}");
+    assert_no_app_choice(&html);
+    // A code from the app posted anyway is refused (invalid input, not an error page), and the
+    // page stays passkey only.
+    let options = action_of(&fx.app, &html, "mfa-enroll-passkey-form");
+    let flow = &options.split("flow=").nth(1).expect("flow")[..36];
+    let resp = post_app_code(&fx, &html, flow, &seed).await;
+    assert_eq!(resp.status, 400, "{}", resp.text());
+    let html = resp.html();
+    assert_eq!(
+        message_keys(&html),
+        vec![
+            "mfa_enroll.passkey_only".to_owned(),
+            "flow.invalid_input".to_owned()
+        ]
+    );
+    assert_no_app_choice(&html);
+    assert!(html.contains("id=\"mfa-enroll-passkey-form\""), "{html}");
+    let session = current_session(&fx.app).await;
+    assert!(
+        !session.amr.contains(&"mfa".to_owned()),
+        "{:?}",
+        session.amr
+    );
+    // The passkey registration options are still offered for the step's user.
+    let resp = fx
+        .app
+        .post_form(
+            &format!("/ui/login/enroll/passkey/start?flow={flow}"),
+            &[("csrf_token", &csrf_from(&html))],
+        )
+        .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+
+    // The headless twin: the enrolment form has no `code` field and no secret.
+    let t = default_tenant(&fx.app);
+    headless_support::allow_origins(
+        &fx.app,
+        &[headless_support::SPA],
+        TenantSettings {
+            mfa_policy: MfaPolicy::Required,
+            ..t.settings.clone()
+        },
+    )
+    .await;
+    let request = step_up.split("request=").nth(1).expect("request");
+    let (flow, v) = headless_support::start(&fx.app, "login", &json!({ "request": request })).await;
+    assert_eq!(v["step"], "form", "{v}");
+    assert_eq!(v["form"]["id"], "mfa-enroll", "{v}");
+    assert!(v["form"].get("totp").is_none(), "{v}");
+    let fields: Vec<&str> = v["form"]["fields"]
+        .as_array()
+        .expect("fields")
+        .iter()
+        .filter_map(|f| f["name"].as_str())
+        .collect();
+    assert!(!fields.contains(&"code"), "{v}");
+    assert_eq!(
+        headless_support::message_keys(&v),
+        vec!["mfa_enroll.passkey_only".to_owned()]
+    );
+    // A code submitted anyway is refused.
+    next_step(&fx.app);
+    let resp = flow
+        .submit(&fx.app, &headless_code(&v, &code_now(&fx.app, &seed)))
+        .await;
+    assert_eq!(resp.status, 400, "{}", resp.text());
+    let v = headless_support::body(&resp);
+    assert_eq!(
+        headless_support::message_keys(&v),
+        vec![
+            "mfa_enroll.passkey_only".to_owned(),
+            "flow.invalid_input".to_owned()
+        ]
+    );
+    let session = current_session(&fx.app).await;
+    assert!(
+        !session.amr.contains(&"mfa".to_owned()),
+        "{:?}",
+        session.amr
+    );
+}
+
+#[tokio::test]
+async fn without_passkeys_either_the_enrolment_says_nothing_can_be_added() {
+    // An issuer with an IP-literal host cannot be a WebAuthn relying party.
+    let app = TestApp::with(|c| {
+        c.rate_limits.auth = RateQuota::per_minute(6000, 1000);
+        c.public_url = PublicUrl::parse("https://192.0.2.10").expect("public url");
+    })
+    .await;
+    // Such a tenant shows no "Lost your passkey?": the one-time-code session comes from
+    // elsewhere (an email code signs in the same way, `amr = [otp]`).
+    let carol = passwordless_without_passkey(&app, CAROL).await;
+    let (_, seed) = enrol_totp(&app, carol).await;
+    sign_in_with(&app, carol, ACR_PWD, &[AMR_OTP]).await;
+    let fx = fixture_on(app, MfaPolicy::Required).await;
+    let resp = fx.authorize(&[]).await;
+    assert_eq!(resp.status, 303, "{}", resp.text());
+    let step_up = to_path(&fx.app, &location(&resp));
+    assert!(step_up.starts_with("/ui/login?request="), "{step_up}");
+    let page = fx.app.get(&step_up).await;
+    let html = page.html();
+    assert!(html.contains("id=\"mfa-enroll-msg-1\""), "{html}");
+    assert_eq!(
+        message_keys(&html),
+        vec!["mfa_enroll.unavailable".to_owned()]
+    );
+    assert!(
+        html.contains("passkeys can&#x27;t be added on this site"),
+        "{html}"
+    );
+    assert!(!html.contains("id=\"mfa-enroll-passkey"), "{html}");
+    assert!(!html.contains("webauthn.js"), "{html}");
+    assert_no_app_choice(&html);
+    // No form at all, only the way out.
+    assert!(!html.contains("<form"), "{html}");
+    assert!(html.contains("id=\"link-login\""), "{html}");
+
+    // The headless twin: no fields, the same message; neither a code nor a passkey is accepted.
+    let t = default_tenant(&fx.app);
+    headless_support::allow_origins(
+        &fx.app,
+        &[headless_support::SPA],
+        TenantSettings {
+            mfa_policy: MfaPolicy::Required,
+            ..t.settings.clone()
+        },
+    )
+    .await;
+    let request = step_up.split("request=").nth(1).expect("request");
+    let (flow, v) = headless_support::start(&fx.app, "login", &json!({ "request": request })).await;
+    assert_eq!(v["form"]["id"], "mfa-enroll", "{v}");
+    assert!(v["form"].get("totp").is_none(), "{v}");
+    let visible: Vec<&Value> = v["form"]["fields"]
+        .as_array()
+        .expect("fields")
+        .iter()
+        .filter(|f| f["kind"] != "hidden")
+        .collect();
+    assert!(visible.is_empty(), "{v}");
+    assert_eq!(
+        headless_support::message_keys(&v),
+        vec!["mfa_enroll.unavailable".to_owned()]
+    );
+    let resp = flow
+        .submit(&fx.app, &headless_code(&v, &code_now(&fx.app, &seed)))
+        .await;
+    assert_eq!(resp.status, 400, "{}", resp.text());
+    assert_eq!(
+        headless_support::message_keys(&headless_support::body(&resp)),
+        vec![
+            "mfa_enroll.unavailable".to_owned(),
+            "flow.invalid_input".to_owned()
+        ]
+    );
+    let resp =
+        headless_support::Call::post(&format!("{}/enroll/passkey/start", flow.path()), &json!({}))
+            .csrf(&flow.csrf)
+            .send(&fx.app)
+            .await;
+    assert_eq!(resp.status, 400, "{}", resp.text());
+    let session = current_session(&fx.app).await;
+    assert!(
+        !session.amr.contains(&"mfa".to_owned()),
+        "{:?}",
+        session.amr
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

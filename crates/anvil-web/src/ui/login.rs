@@ -65,7 +65,10 @@
 //! when the hint normalises to an email address (the value is auto-escaped like every field).
 //! The enrolment page (`mfa_enroll.html`) offers a choice: a passkey (button hidden until
 //! webauthn.js runs; the registration state lives in the flow and is used once) or the
-//! authenticator-app QR code and key (works without JavaScript). After the confirming code it
+//! authenticator-app QR code and key (works without JavaScript). A user who already has an
+//! authenticator app (a step-up of a session it signed in) is offered the passkey only (the form
+//! has no `code` field, `enroll_app` is false, message `mfa_enroll.passkey_only`), or nothing
+//! when the tenant cannot use passkeys either (`mfa_enroll.unavailable`). After the confirming code it
 //! shows the new recovery codes once, then continues the request; a stored passkey signs in
 //! directly (`amr [hwk|swk, user, mfa]`). A user with a passkey sees a passkey option on the
 //! second-factor page (`passkey_second_factor` template variable); an assertion of one of that
@@ -95,10 +98,10 @@ use anvil_core::flow::engine::FlowInput;
 use anvil_core::flow::form::FieldKind;
 use anvil_core::flow::form::{FormDescription, FormMessage, MessageLevel};
 use anvil_core::flow::login::{
-    AUTHENTICATOR_CODE_FORM_ID, ENROLL_FORM_ID, IDENTIFY_FORM_ID, IdentifyInput,
-    PASSKEY_ENROLMENT_FAILED, PasskeyFallback, RECOVERY_CODE_FORM_ID, SECOND_FACTOR_FORM_ID,
-    SECOND_FACTOR_PASSKEY_FAILED, SECOND_FACTOR_PASSKEY_FIELD, SSO_CHOICE_FORM_ID,
-    UPSTREAM_LINK_FORM_ID,
+    AUTHENTICATOR_CODE_FORM_ID, ENROLL_FORM_ID, ENROLL_UNAVAILABLE, IDENTIFY_FORM_ID,
+    IdentifyInput, PASSKEY_ENROLMENT_FAILED, PasskeyFallback, RECOVERY_CODE_FORM_ID,
+    SECOND_FACTOR_FORM_ID, SECOND_FACTOR_PASSKEY_FAILED, SECOND_FACTOR_PASSKEY_FIELD,
+    SSO_CHOICE_FORM_ID, UPSTREAM_LINK_FORM_ID,
 };
 use anvil_core::model::{
     AuthRequestId, BrowserSession, CaptchaSettings, FlowId, FlowKind, RequestContext, UserId,
@@ -1709,6 +1712,8 @@ pub(super) fn render_tenant_form_with(
     let mut captcha = None;
     let mut factor_token = None;
     let mut qr_svg = None;
+    // The enrolment page offers the authenticator app (QR code, key, `code` field).
+    let mut enroll_app = false;
     let mut otpauth = None;
     let mut secret_groups = None;
     let mut email_code = None;
@@ -1768,7 +1773,9 @@ pub(super) fn render_tenant_form_with(
         (ENROLL_FORM_ID, Some(flow)) => {
             form.action = format!("{base}/login/second-factor?flow={flow}");
             factor_token = extras.factor_token.clone();
-            if tenant_relying_party(tenant).is_ok() {
+            enroll_app = form.fields.iter().any(|f| f.name == "code");
+            let unavailable = form.messages.iter().any(|m| m.key == ENROLL_UNAVAILABLE);
+            if !unavailable && tenant_relying_party(tenant).is_ok() {
                 passkey_enroll = Some(PasskeyView {
                     options_url: format!("{base}/login/enroll/passkey/start?flow={flow}"),
                     action: carry_ui_locales(
@@ -1835,6 +1842,7 @@ pub(super) fn render_tenant_form_with(
         }))),
         factor_token => factor_token,
         enroll => qr_svg.is_some(),
+        enroll_app => enroll_app,
         qr_svg => qr_svg,
         otpauth => otpauth,
         secret_groups => secret_groups,

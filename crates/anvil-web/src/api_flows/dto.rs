@@ -141,7 +141,8 @@ pub struct FormDto {
     /// Ways to sign in this form offers (sign-in forms only; empty otherwise).
     pub methods: Vec<MethodDto>,
     /// `mfa-enroll`: the authenticator-app secret to show once (as text and as a QR code of
-    /// `otpauth_uri`).
+    /// `otpauth_uri`). Absent when the step offers no authenticator app (the user already has
+    /// one: a passkey only, message `mfa_enroll.passkey_only`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub totp: Option<TotpDto>,
     /// The next submission must carry a CAPTCHA response of this provider.

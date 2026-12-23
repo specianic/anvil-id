@@ -723,7 +723,12 @@ Login flow:
   session as to any single-factor session. Because the session's only method may have been a TOTP
   code, a step-up of a `["otp"]` session of a user without a password never offers or accepts TOTP
   or its recovery codes (`service::authorize::step_up_methods`, used by the step-up flow and the
-  authorization decision): one device is never two factors. The last-sign-in-method guard counts
+  authorization decision): one device is never two factors. When that leaves no factor and the
+  policy requires one, the enrolment step offers a passkey only, never a second app
+  (`flow::login::enrolment_choice`, applied by `FlowService::enrolment_offer`, the one place every
+  way into enrolment decides the offer and seals a pending secret): no pending secret, no `code`
+  field, a posted code is refused; without passkeys either the step says nothing can be added
+  (`mfa_enroll.unavailable`). The last-sign-in-method guard counts
   the app as a way in while it signs the user in (`ports::SignInOptions::totp`): the last passkey
   of such a user may be removed, and the app itself is refused when it is the last way in.
 - **Ways to sign in (1.6):** the account security page lists what the user can sign in with now

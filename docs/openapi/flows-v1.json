@@ -1053,7 +1053,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TotpDto",
-                "description": "`mfa-enroll`: the authenticator-app secret to show once (as text and as a QR code of\n`otpauth_uri`)."
+                "description": "`mfa-enroll`: the authenticator-app secret to show once (as text and as a QR code of\n`otpauth_uri`). Absent when the step offers no authenticator app (the user already has\none: a passkey only, message `mfa_enroll.passkey_only`)."
               },
               {
                 "type": "null"

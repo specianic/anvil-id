@@ -23,6 +23,10 @@ All notable changes to AnvilID are recorded here. The format follows
   recovery code it is a normal sign-in that continues to the application; a step-up of such a
   session asks for a passkey, never for an authenticator code. On by default; the tenant setting
   `authenticator_sign_in` (admin API, tenant YAML, console sign-in settings) turns it off.
+  When the MFA policy is `required` and such a user has no passkey, the enrolment step offers
+  only a passkey (no second authenticator app, which could not be added) and says why; a code
+  posted there is refused, and the headless `mfa-enroll` form then has no `code` field and no
+  `totp`. Where passkeys cannot be used either, the step says plainly that nothing can be added.
 - Removing the last passkey is allowed when the authenticator app signs the user in, and
   removing the authenticator app is refused when it is the user's last way to sign in (the
   self-service last-sign-in-method guard; administrators may still remove either).

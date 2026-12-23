@@ -143,8 +143,9 @@
 # verifier with its replay protection, one refusal for every kind of account, the password
 # brute-force budget, CSRF and the flow binding, the tenant switch (routes 404, headless
 # method_not_available), single factor that never satisfies multi-factor requirements and is never
-# stepped up with a TOTP code, and the last-sign-in-method guard counting the app only while it
-# signs the user in.
+# stepped up with a TOTP code (nor enrolled into a second app: the enrolment step then offers a
+# passkey only, or nothing when the tenant cannot use passkeys, and refuses a posted code), and the
+# last-sign-in-method guard counting the app only while it signs the user in.
 #
 # Every finding prints one `SECURITY TEST MISSING:` line.
 set -euo pipefail
@@ -1534,6 +1535,11 @@ authenticator sign-in: refused when off, in a step-up and in a link confirmation
 authenticator sign-in: single factor, never satisfies MFA, no TOTP step-up|$W/authenticator_sign_in.rs|multi_factor_requirements_are_never_met_with_the_app_alone
 authenticator sign-in: single factor, never satisfies MFA, no TOTP step-up|crates/anvil-core/src/policy/authenticator_sign_in.rs|a_one_time_code_session_without_a_password_is_not_stepped_up_with_totp
 authenticator sign-in: headless method refused when off|$W/authenticator_sign_in.rs|the_headless_login_offers_and_runs_the_app_sign_in
+authenticator sign-in: enrolment after it offers a passkey only, a code is refused|$W/authenticator_sign_in.rs|after_the_app_sign_in_enrolment_offers_only_a_passkey
+authenticator sign-in: enrolment after it offers a passkey only, a code is refused|crates/anvil-core/src/flow/login.rs|a_passkey_only_enrolment_has_no_code_field_and_refuses_a_code
+authenticator sign-in: enrolment after it offers a passkey only, a code is refused|crates/anvil-core/src/flow/login.rs|a_user_with_an_authenticator_app_is_never_offered_a_second_one
+authenticator sign-in: enrolment without passkeys offers nothing, refuses code and passkey|$W/authenticator_sign_in.rs|without_passkeys_either_the_enrolment_says_nothing_can_be_added
+authenticator sign-in: enrolment without passkeys offers nothing, refuses code and passkey|crates/anvil-core/src/flow/login.rs|an_enrolment_that_can_offer_nothing_says_so_and_offers_nothing
 last sign-in method: the app counts only while it signs in, and is guarded itself|crates/anvil-storage/src/contract/connections.rs|delete_credential_counts_totp_sign_in
 last sign-in method: the app counts only while it signs in, and is guarded itself|$W/authenticator_sign_in.rs|the_app_is_a_way_in_for_the_last_sign_in_method_guard
 last sign-in method: the app counts only while it signs in, and is guarded itself|$W/authenticator_sign_in.rs|with_the_switch_off_the_app_is_no_way_in

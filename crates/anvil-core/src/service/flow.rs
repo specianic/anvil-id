@@ -162,9 +162,10 @@ use super::upstream::{
 use crate::error::CoreError;
 use crate::flow::email_code::{self, Check, EmailCodeState};
 use crate::flow::engine::{
-    AfterPrimary, Effect, EmailKind, Failure, FlowEnv, FlowInput, FlowState, LoginState, LoginStep,
-    PasskeyFallback, SecondFactorMethods, SessionAuth, after_primary_auth, enroll_required,
-    on_failure, second_factor_required, session_acr_amr, step_up, transition, upgraded_acr_amr,
+    AfterPrimary, Effect, EmailKind, EnrolmentChoice, EnrolmentOffer, Failure, FlowEnv, FlowInput,
+    FlowState, LoginState, LoginStep, PasskeyFallback, SecondFactorMethods, SessionAuth,
+    after_primary_auth, enroll_required, enrolment_choice, on_failure, second_factor_required,
+    session_acr_amr, step_up, transition, upgraded_acr_amr,
 };
 use crate::flow::form::{FormDescription, FormMessage, MessageLevel};
 use crate::flow::login::{
@@ -1674,7 +1675,7 @@ impl FlowService {
         let state = FlowState::Login(state.clone());
         let form = match &state {
             FlowState::Login(s) if passkey_enrolment_user(s).is_some() => {
-                passkey_enrolment_failed()
+                passkey_enrolment_failed(s)
             }
             _ => crate::flow::engine::current_form(
                 &state,
@@ -1993,9 +1994,9 @@ impl FlowService {
                             ));
                         };
                         email_primary(&mut s, exec.method);
-                        let pending =
-                            seal_pending_totp(&self.kek, flow.id, &PendingSecret::generate())?;
-                        let (state, form) = enroll_required(s, user.id, pending);
+                        // The display data comes from the stored state when rendering.
+                        let (offer, _) = self.enrolment_offer(cx, flow.id, &user).await?;
+                        let (state, form) = enroll_required(s, user.id, offer);
                         self.render(cx, &flow, csrf_token, &state, form).await?
                     }
                 },
@@ -2030,6 +2031,35 @@ impl FlowService {
             Some(totp) => Ok(FlowOutcome::Enroll { form, totp }),
             None => Ok(FlowOutcome::Render(form)),
         }
+    }
+
+    /// What the enrolment step of `user` in flow `flow` offers ([`enrolment_choice`]: never a
+    /// second authenticator app to a user who has one, and nothing when the tenant cannot use
+    /// passkeys either), with the display data of the pending authenticator-app secret when the
+    /// app is offered. The one place every way into enrolment (after a primary sign-in, after an
+    /// upstream sign-in, a step-up) decides the offer and generates and seals that secret.
+    async fn enrolment_offer(
+        &self,
+        cx: &FlowContext<'_>,
+        flow: FlowId,
+        user: &User,
+    ) -> Result<(EnrolmentOffer, Option<TotpEnrolment>), CoreError> {
+        let has_totp = self
+            .storage
+            .users()
+            .totp(cx.tenant.id, user.id)
+            .await?
+            .is_some();
+        Ok(match enrolment_choice(has_totp, cx.rp.is_ok()) {
+            EnrolmentChoice::App => {
+                let secret = PendingSecret::generate();
+                let display = enrolment(cx.tenant, user, &secret)?;
+                let pending_totp = seal_pending_totp(&self.kek, flow, &secret)?;
+                (EnrolmentOffer::App { pending_totp }, Some(display))
+            }
+            EnrolmentChoice::PasskeyOnly => (EnrolmentOffer::PasskeyOnly, None),
+            EnrolmentChoice::Unavailable => (EnrolmentOffer::Unavailable, None),
+        })
     }
 
     /// The display data of the pending enrolment of a login in its enrolment step.
@@ -2475,16 +2505,14 @@ impl FlowService {
                     (state, form, None)
                 }
                 MfaRequirement::Enroll => {
-                    let secret = PendingSecret::generate();
-                    let display = enrolment(cx.tenant, &user, &secret)?;
-                    let sealed = seal_pending_totp(&self.kek, flow_id, &secret)?;
+                    let (offer, display) = self.enrolment_offer(cx, flow_id, &user).await?;
                     let (state, form) = step_up(
                         session.id,
                         user.id,
                         SecondFactorMethods::default(),
-                        Some(sealed),
+                        Some(offer),
                     );
-                    (state, form, Some(display))
+                    (state, form, display)
                 }
                 MfaRequirement::None | MfaRequirement::Unmet => return Ok(None),
             };
@@ -2665,13 +2693,11 @@ impl FlowService {
             }
             AfterPrimary::Enroll => {
                 let id = next_id;
-                let secret = PendingSecret::generate();
-                let display = enrolment(cx.tenant, user, &secret)?;
-                let sealed = seal_pending_totp(&self.kek, id, &secret)?;
-                let (next, form) = enroll_required(state, user.id, sealed);
+                let (offer, display) = self.enrolment_offer(cx, id, user).await?;
+                let (next, form) = enroll_required(state, user.id, offer);
                 let mut started = self.continue_login(cx, Some(flow), id, &next, form).await?;
                 started.factor_user = Some(user.id);
-                started.totp = Some(display);
+                started.totp = display;
                 Ok(UpstreamPrimary::Continue(started))
             }
         }

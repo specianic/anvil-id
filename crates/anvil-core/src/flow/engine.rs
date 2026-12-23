@@ -33,8 +33,9 @@ use serde::{Deserialize, Serialize};
 
 use super::form::{FieldKind, FormDescription, FormField, FormMessage, MessageLevel};
 pub use super::login::{
-    AfterPrimary, LoginState, LoginStep, PasskeyFallback, SecondFactorMethods, after_primary_auth,
-    enroll_required, second_factor_required, step_up,
+    AfterPrimary, EnrolmentChoice, EnrolmentOffer, LoginState, LoginStep, PasskeyFallback,
+    SecondFactorMethods, after_primary_auth, enroll_required, enrolment_choice,
+    second_factor_required, step_up,
 };
 pub use super::recovery::RecoveryState;
 pub use super::registration::RegistrationState;

@@ -17,10 +17,16 @@
 //!   [`take_second_factor_passkey`] takes it out before the assertion is verified (single use).
 //!   The assertion must come from one of the step user's own passkeys; success signs in like a
 //!   passkey sign-in, `amr = [hwk|swk, user, mfa]` ([`passkey_enrolment_finish`]).
-//! - [`LoginStep::Enroll`]: the effective policy is `Required` and the user has no second factor.
-//!   The page offers a choice:
+//! - [`LoginStep::Enroll`]: the effective policy is `Required` and the user has no second factor
+//!   that may count. What the page offers follows [`enrolment_choice`] (the one rule every way
+//!   into enrolment follows, [`EnrolmentOffer`]):
 //!   - an authenticator app (the sealed pending secret is in [`LoginState::pending_totp`]); the
 //!     confirming code signs them in with `amr = [pwd, otp, mfa]`. Works without JavaScript.
+//!     Not offered to a user who already has one (a step-up of a session the app signed in,
+//!     `crate::policy::authenticator_sign_in::steps_up`): no pending secret, no `code` field, a
+//!     posted code is refused, and the form explains why ([`ENROLL_PASSKEY_ONLY`]). When the
+//!     tenant cannot use passkeys either, the form has no fields and says so
+//!     ([`ENROLL_UNAVAILABLE`], [`LoginState::enroll_unavailable`]).
 //!   - a passkey: [`passkey_enrolment_user`] allows the registration options (the service stores
 //!     the registration state in [`LoginState::enroll_passkey`] with a compare-and-swap), and
 //!     [`take_passkey_enrolment`] takes that state out before the response is verified (single
@@ -163,6 +169,12 @@ pub struct LoginState {
     /// Taken out with a compare-and-swap when the confirming code is accepted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_totp: Option<String>,
+    /// Enrolment: nothing can be added ([`EnrolmentOffer::Unavailable`]): the user already has
+    /// an authenticator app and the tenant cannot use passkeys. Absent (false) in every flow
+    /// written before it existed; an enrolment step without [`Self::pending_totp`] and without
+    /// this flag offers a passkey only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enroll_unavailable: bool,
     /// Enrolment: the server-side state of a pending passkey registration (webauthn-rs
     /// registration state for the step's user). Not a secret, but single-use: taken out with a
     /// compare-and-swap before the registration response is verified.
@@ -623,19 +635,67 @@ pub fn second_factor_required(
     (FlowState::Login(state), f)
 }
 
-/// The policy requires enrolment for `user_id`: move to the enrolment step with the sealed
-/// pending secret (no session yet) and render its form.
+/// Message key (info) of an enrolment step that offers a passkey only: the user already has an
+/// authenticator app, which cannot also be their second factor.
+pub const ENROLL_PASSKEY_ONLY: &str = "mfa_enroll.passkey_only";
+/// Message key (error) of an enrolment step that can offer nothing: the user already has an
+/// authenticator app and the tenant cannot use passkeys (its issuer cannot be a WebAuthn relying
+/// party).
+pub const ENROLL_UNAVAILABLE: &str = "mfa_enroll.unavailable";
+
+/// Which second factors an enrolment step may offer ([`enrolment_choice`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnrolmentChoice {
+    /// An authenticator app, and a passkey where the tenant can use passkeys.
+    App,
+    /// A passkey only: the user already has an authenticator app.
+    PasskeyOnly,
+    /// Nothing: the user already has an authenticator app and the tenant cannot use passkeys.
+    Unavailable,
+}
+
+/// The one rule for what enrolment offers a user who has (`has_totp`) or has not enrolled an
+/// authenticator app, in a tenant that can (`passkeys`) or cannot use passkeys. A user with an
+/// app reaches enrolment only when the app may not count (it signed the session in), so a second
+/// app is never offered: adding one would fail, and one device must not count twice.
+pub fn enrolment_choice(has_totp: bool, passkeys: bool) -> EnrolmentChoice {
+    match (has_totp, passkeys) {
+        (false, _) => EnrolmentChoice::App,
+        (true, true) => EnrolmentChoice::PasskeyOnly,
+        (true, false) => EnrolmentChoice::Unavailable,
+    }
+}
+
+/// What an enrolment step starts with: an [`EnrolmentChoice`] plus, for the app, the sealed
+/// pending secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EnrolmentOffer {
+    /// The authenticator app with this sealed pending secret (and a passkey where available).
+    App { pending_totp: String },
+    /// A passkey only ([`ENROLL_PASSKEY_ONLY`]).
+    PasskeyOnly,
+    /// Nothing can be added ([`ENROLL_UNAVAILABLE`]).
+    Unavailable,
+}
+
+/// The policy requires enrolment for `user_id`: move to the enrolment step with `offer` (no
+/// session yet) and render its form.
 pub fn enroll_required(
     mut state: LoginState,
     user_id: UserId,
-    pending_totp: String,
+    offer: EnrolmentOffer,
 ) -> (FlowState, FormDescription) {
     state.step = LoginStep::Enroll { user_id };
     state.passkey_challenge = None;
     state.enroll_passkey = None;
     state.second_factor_passkey = None;
-    state.pending_totp = Some(pending_totp);
-    (FlowState::Login(state), enroll_form(Vec::new()))
+    (state.pending_totp, state.enroll_unavailable) = match offer {
+        EnrolmentOffer::App { pending_totp } => (Some(pending_totp), false),
+        EnrolmentOffer::PasskeyOnly => (None, false),
+        EnrolmentOffer::Unavailable => (None, true),
+    };
+    let f = enroll_form(&state, Vec::new());
+    (FlowState::Login(state), f)
 }
 
 /// Message key of a refused passkey enrolment (abandoned, replayed, cross-flow or invalid
@@ -643,10 +703,11 @@ pub fn enroll_required(
 pub const PASSKEY_ENROLMENT_FAILED: &str = "mfa_enroll.passkey_failed";
 
 /// The user passkey registration options may be created for: the user of the enrolment step.
-/// `None` in any other step (passkey enrolment is only offered there).
+/// `None` in any other step (passkey enrolment is only offered there) and in an enrolment step
+/// that offers nothing ([`LoginState::enroll_unavailable`]).
 pub fn passkey_enrolment_user(state: &LoginState) -> Option<UserId> {
     match state.step {
-        LoginStep::Enroll { user_id } => Some(user_id),
+        LoginStep::Enroll { user_id } if !state.enroll_unavailable => Some(user_id),
         _ => None,
     }
 }
@@ -663,9 +724,7 @@ pub fn with_passkey_enrolment(mut state: LoginState, registration_state: String)
 /// enrolment step, or no registration pending (never requested, already used, or the user went
 /// the authenticator-app way): refused with [`passkey_enrolment_failed`]; `state` is unchanged.
 pub fn take_passkey_enrolment(state: &mut LoginState) -> Option<(UserId, String)> {
-    let LoginStep::Enroll { user_id } = state.step else {
-        return None;
-    };
+    let user_id = passkey_enrolment_user(state)?;
     state.enroll_passkey.take().map(|r| (user_id, r))
 }
 
@@ -682,9 +741,10 @@ pub fn passkey_enrolment_finish(state: &LoginState) -> Effect {
     }
 }
 
-/// The enrolment form after a refused passkey enrolment (the authenticator-app choice stays).
-pub fn passkey_enrolment_failed() -> FormDescription {
-    enroll_form(vec![error(PASSKEY_ENROLMENT_FAILED)])
+/// The enrolment form of `state` after a refused passkey enrolment (the authenticator-app
+/// choice stays where it is offered).
+pub fn passkey_enrolment_failed(state: &LoginState) -> FormDescription {
+    enroll_form(state, vec![error(PASSKEY_ENROLMENT_FAILED)])
 }
 
 /// Message key of a refused second-factor passkey (another user's or an unknown passkey, a
@@ -723,20 +783,20 @@ pub fn second_factor_passkey_failed(methods: SecondFactorMethods) -> FormDescrip
     second_factor_form(methods, vec![error(SECOND_FACTOR_PASSKEY_FAILED)])
 }
 
-/// The state of a step-up flow for `session` of `user`: the second-factor step, or (with a
-/// sealed pending secret) the enrolment step.
+/// The state of a step-up flow for `session` of `user`: the second-factor step, or (with an
+/// enrolment offer) the enrolment step.
 pub fn step_up(
     session: SessionId,
     user: UserId,
     methods: SecondFactorMethods,
-    pending_totp: Option<String>,
+    enrolment: Option<EnrolmentOffer>,
 ) -> (FlowState, FormDescription) {
     let state = LoginState {
         step_up_session: Some(session),
         ..LoginState::default()
     };
-    match pending_totp {
-        Some(p) => enroll_required(state, user, p),
+    match enrolment {
+        Some(offer) => enroll_required(state, user, offer),
         None => second_factor_required(state, user, methods),
     }
 }
@@ -837,7 +897,7 @@ pub(super) fn on_failure(state: &LoginState, failure: Failure) -> FormDescriptio
                 Failure::Overloaded => "service.overloaded",
                 _ => "mfa_enroll.code_invalid",
             };
-            enroll_form(vec![error(key)])
+            enroll_form(state, vec![error(key)])
         }
         LoginStep::EmailCode => {
             let key = match failure {
@@ -873,7 +933,7 @@ pub(super) fn current_form(state: &LoginState, messages: Vec<FormMessage>) -> Fo
     match state.step {
         LoginStep::Identify => form(state, messages),
         LoginStep::SecondFactor { methods, .. } => second_factor_form(methods, messages),
-        LoginStep::Enroll { .. } => enroll_form(messages),
+        LoginStep::Enroll { .. } => enroll_form(state, messages),
         LoginStep::EmailCode => email_code::form_for(state.email_code.as_deref(), messages),
         LoginStep::EmailFirst => identify_form(state, messages),
         LoginStep::SsoChoice { .. } => sso_choice_form(state, messages),
@@ -1144,22 +1204,35 @@ pub(super) fn passkey_fallback_form(
     )
 }
 
-/// The enrolment form: the `code` of the newly added authenticator app.
-pub(super) fn enroll_form(messages: Vec<FormMessage>) -> FormDescription {
-    build_form(
-        ENROLL_FORM_ID,
-        "login",
-        vec![field(
-            "code",
-            FieldKind::Text,
-            "field.code",
-            None,
-            true,
-            Some("one-time-code"),
-            Vec::new(),
-        )],
-        messages,
-    )
+/// The enrolment form of `state`: the `code` of the newly added authenticator app while one is
+/// pending ([`LoginState::pending_totp`], as in every enrolment written before the passkey-only
+/// offer existed). Without one it has no fields: a passkey only ([`ENROLL_PASSKEY_ONLY`], info)
+/// or nothing at all ([`ENROLL_UNAVAILABLE`], error), ahead of `messages`.
+pub(super) fn enroll_form(state: &LoginState, messages: Vec<FormMessage>) -> FormDescription {
+    if state.pending_totp.is_some() {
+        return build_form(
+            ENROLL_FORM_ID,
+            "login",
+            vec![field(
+                "code",
+                FieldKind::Text,
+                "field.code",
+                None,
+                true,
+                Some("one-time-code"),
+                Vec::new(),
+            )],
+            messages,
+        );
+    }
+    let why = if state.enroll_unavailable {
+        error(ENROLL_UNAVAILABLE)
+    } else {
+        FormMessage::new(MessageLevel::Info, ENROLL_PASSKEY_ONLY)
+    };
+    let mut all = vec![why];
+    all.extend(messages);
+    build_form(ENROLL_FORM_ID, "login", Vec::new(), all)
 }
 
 /// Message key of a link confirmation whose revealed candidate has no way to confirm on the page.
@@ -1865,7 +1938,7 @@ mod tests {
                 ..LoginState::default()
             },
             user,
-            "sealed".into(),
+            app_offer("sealed"),
         );
         assert_eq!(f.id, ENROLL_FORM_ID);
         assert_form_invariants(&f, &[]);
@@ -1944,7 +2017,7 @@ mod tests {
             session,
             user,
             SecondFactorMethods::default(),
-            Some("p".into()),
+            Some(app_offer("p")),
         );
         assert_eq!(f.id, ENROLL_FORM_ID);
         let (_, effects) = engine_transition(
@@ -1960,12 +2033,161 @@ mod tests {
         assert_eq!(serde_json::from_str::<FlowState>(&json).unwrap(), state);
     }
 
+    fn app_offer(sealed: &str) -> EnrolmentOffer {
+        EnrolmentOffer::App {
+            pending_totp: sealed.into(),
+        }
+    }
+
     fn enrol_state(user: UserId) -> LoginState {
-        let (state, _) = enroll_required(LoginState::default(), user, "sealed".into());
+        let (state, _) = enroll_required(LoginState::default(), user, app_offer("sealed"));
         let FlowState::Login(s) = state else {
             panic!("login state")
         };
         s
+    }
+
+    fn enrol_state_with(user: UserId, offer: EnrolmentOffer) -> (LoginState, FormDescription) {
+        let (state, f) = enroll_required(LoginState::default(), user, offer);
+        let FlowState::Login(s) = state else {
+            panic!("login state")
+        };
+        (s, f)
+    }
+
+    #[test]
+    fn a_user_with_an_authenticator_app_is_never_offered_a_second_one() {
+        use EnrolmentChoice::{App, PasskeyOnly, Unavailable};
+        // Without an app: the app (and a passkey where the tenant can use passkeys), as before.
+        assert_eq!(enrolment_choice(false, true), App);
+        assert_eq!(enrolment_choice(false, false), App);
+        // With one: a passkey only, or nothing at all.
+        assert_eq!(enrolment_choice(true, true), PasskeyOnly);
+        assert_eq!(enrolment_choice(true, false), Unavailable);
+    }
+
+    #[test]
+    fn a_passkey_only_enrolment_has_no_code_field_and_refuses_a_code() {
+        let user = UserId::new_v7();
+        let (s, f) = enrol_state_with(user, EnrolmentOffer::PasskeyOnly);
+        assert_eq!(f.id, ENROLL_FORM_ID);
+        assert!(f.fields.is_empty(), "{f:?}");
+        assert_eq!(f.messages.len(), 1);
+        assert_eq!(f.messages[0].key, ENROLL_PASSKEY_ONLY);
+        assert_eq!(f.messages[0].level, MessageLevel::Info);
+        assert_form_invariants(&f, &[]);
+        assert_eq!(s.pending_totp, None);
+        assert!(!s.enroll_unavailable);
+        // The passkey is offered.
+        assert_eq!(passkey_enrolment_user(&s), Some(user));
+        let mut pending = with_passkey_enrolment(s.clone(), "reg".into());
+        assert_eq!(
+            take_passkey_enrolment(&mut pending),
+            Some((user, "reg".into()))
+        );
+        // A code posted anyway is refused (invalid input, no effect but the form again), and
+        // the form stays passkey only.
+        let state = FlowState::Login(s.clone());
+        let (_, effects) = engine_transition(
+            state.clone(),
+            FlowInput::Totp {
+                code: "123456".into(),
+            },
+            &env(),
+        );
+        let f = rendered(&effects);
+        assert!(f.fields.is_empty(), "{f:?}");
+        assert_eq!(all_keys(f), vec![ENROLL_PASSKEY_ONLY, "flow.invalid_input"]);
+        // A refused passkey and a failure keep the passkey-only form.
+        let f = passkey_enrolment_failed(&s);
+        assert!(f.fields.is_empty());
+        assert_eq!(
+            all_keys(&f),
+            vec![ENROLL_PASSKEY_ONLY, PASSKEY_ENROLMENT_FAILED]
+        );
+        let (_, f) = engine_on_failure(state.clone(), &[], Failure::SecondFactorInvalid, &env());
+        assert!(f.fields.is_empty());
+        // The state round-trips and writes neither enrolment field.
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(!json.contains("pending_totp"), "{json}");
+        assert!(!json.contains("enroll_unavailable"), "{json}");
+        assert_eq!(serde_json::from_str::<FlowState>(&json).unwrap(), state);
+    }
+
+    #[test]
+    fn an_enrolment_that_can_offer_nothing_says_so_and_offers_nothing() {
+        let user = UserId::new_v7();
+        let (s, f) = enrol_state_with(user, EnrolmentOffer::Unavailable);
+        assert_eq!(f.id, ENROLL_FORM_ID);
+        assert!(f.fields.is_empty(), "{f:?}");
+        assert_eq!(all_keys(&f), vec![ENROLL_UNAVAILABLE]);
+        assert_eq!(f.messages[0].level, MessageLevel::Error);
+        assert!(s.enroll_unavailable);
+        // Neither a passkey nor a code.
+        assert_eq!(passkey_enrolment_user(&s), None);
+        let mut stray = LoginState {
+            enroll_passkey: Some("reg".into()),
+            ..s.clone()
+        };
+        assert_eq!(take_passkey_enrolment(&mut stray), None);
+        let state = FlowState::Login(s.clone());
+        let (_, effects) = engine_transition(
+            state.clone(),
+            FlowInput::Totp {
+                code: "123456".into(),
+            },
+            &env(),
+        );
+        assert_eq!(
+            all_keys(rendered(&effects)),
+            vec![ENROLL_UNAVAILABLE, "flow.invalid_input"]
+        );
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(json.contains("\"enroll_unavailable\":true"), "{json}");
+        assert_eq!(serde_json::from_str::<FlowState>(&json).unwrap(), state);
+        // A step-up with nothing to offer, the same.
+        let (state, f) = step_up(
+            SessionId::new_v7(),
+            user,
+            SecondFactorMethods::default(),
+            Some(EnrolmentOffer::Unavailable),
+        );
+        assert_eq!(all_keys(&f), vec![ENROLL_UNAVAILABLE]);
+        assert!(matches!(state, FlowState::Login(s) if s.enroll_unavailable));
+    }
+
+    #[test]
+    fn enrolment_json_written_before_the_passkey_only_offer_still_offers_the_app() {
+        let user = UserId::new_v7();
+        let old = format!(
+            r#"{{"kind":"login","identifier":null,"step":{{"name":"enroll","user_id":"{}"}},"pending_totp":"sealed"}}"#,
+            user.0
+        );
+        let state: FlowState = serde_json::from_str(&old).expect("old json");
+        let FlowState::Login(s) = &state else {
+            panic!("login state")
+        };
+        assert_eq!(s.step, LoginStep::Enroll { user_id: user });
+        assert!(!s.enroll_unavailable);
+        assert_eq!(s, &enrol_state(user));
+        // The same form as always: the code field, no explanation.
+        let f = current_form(s, Vec::new());
+        assert_eq!(f.fields.len(), 1);
+        assert_eq!(f.fields[0].name, "code");
+        assert!(f.messages.is_empty());
+        assert_eq!(passkey_enrolment_user(s), Some(user));
+        // And the code confirms the pending secret.
+        let (_, effects) = engine_transition(
+            state,
+            FlowInput::Totp {
+                code: "123456".into(),
+            },
+            &env(),
+        );
+        assert!(matches!(
+            &effects[0],
+            Effect::ConfirmTotpEnrolment { pending, .. } if pending == "sealed"
+        ));
     }
 
     #[test]
@@ -2012,7 +2234,7 @@ mod tests {
     fn a_fresh_enrolment_drops_an_earlier_passkey_challenge() {
         let user = UserId::new_v7();
         let pending = with_passkey_enrolment(enrol_state(user), "reg".into());
-        let (state, _) = enroll_required(pending, user, "sealed-2".into());
+        let (state, _) = enroll_required(pending, user, app_offer("sealed-2"));
         let FlowState::Login(s) = state else {
             panic!("login state")
         };
@@ -2031,7 +2253,7 @@ mod tests {
             session,
             user,
             SecondFactorMethods::default(),
-            Some("p".into()),
+            Some(app_offer("p")),
         );
         let FlowState::Login(s) = state else {
             panic!("login state")
@@ -2043,7 +2265,7 @@ mod tests {
                 auth: SessionAuth::Passkey
             } if x == session
         ));
-        let f = passkey_enrolment_failed();
+        let f = passkey_enrolment_failed(&s);
         assert_eq!(f.id, ENROLL_FORM_ID);
         assert_eq!(all_keys(&f), vec![PASSKEY_ENROLMENT_FAILED]);
         assert_form_invariants(&f, &[]);

@@ -19,6 +19,12 @@
     code (auto-escaped), offered as a link for authenticator apps on the same device.
     The authenticator-app section comes first (its form is the page's first form), the passkey
     section after it.
+    `enroll_app` is false for a user who already has an authenticator app (form without the
+    `code` field): no authenticator-app section, and the form messages (the info
+    `mfa_enroll.passkey_only` first, then any refusal) are shown at the top
+    (mfa-enroll-msg-N) instead of mfa-enroll-required; the passkey section's texts drop the
+    "or use an authenticator app" hints. With `mfa_enroll.unavailable` (no passkeys either)
+    there is no `passkey_enroll` and the page is that message and the start-over link.
     Selectors: mfa-enroll-required; section mfa-enroll-totp with totp-qr, totp-secret, form
     mfa-enroll with input code, button mfa-enroll-submit, messages mfa-enroll-msg-N; section
     mfa-enroll-passkey with form mfa-enroll-passkey-form, input mfa-enroll-passkey-label, button
@@ -27,8 +33,9 @@
     mfa-enroll-passkey-nojs; link link-otpauth; link link-login. -#}
 {% block heading %}{{ t("title.mfa_enroll") }}{% endblock %}
 {% block content %}
-{% set passkey_failed = "mfa_enroll.passkey_failed" in form.messages|map(attribute="key")|list %}
+{% set passkey_failed = enroll_app and "mfa_enroll.passkey_failed" in form.messages|map(attribute="key")|list %}
 {% set has_error = not passkey_failed and "error" in form.messages|map(attribute="level")|list %}
+{% if enroll_app %}
 <p id="mfa-enroll-required">{{ t("mfa_enroll.required") }}</p>
 <section id="mfa-enroll-totp" aria-labelledby="mfa-enroll-totp-heading">
 <h2 id="mfa-enroll-totp-heading">{{ t("mfa_enroll.totp_heading") }}</h2>
@@ -54,11 +61,18 @@
 <button type="submit" id="{{ form.id }}-submit">{{ t("mfa_enroll.submit") }}</button>
 </form>
 </section>
+{% else %}
+<div class="anvil-form-messages{% if has_error %} anvil-form-error{% endif %}">
+{% for m in form.messages %}
+<p class="anvil-message anvil-message-{{ m.level }}" id="{{ form.id }}-msg-{{ loop.index }}" data-message-key="{{ m.key }}"{% if m.level == "error" %} role="alert"{% endif %}>{% if m.key == "mfa_enroll.passkey_failed" %}{{ t("mfa_enroll.passkey_only_failed") }}{% else %}{{ m.text }}{% endif %}</p>
+{% endfor %}
+</div>
+{% endif %}
 {% if passkey_enroll %}
 <section id="mfa-enroll-passkey" aria-labelledby="mfa-enroll-passkey-heading">
 <h2 id="mfa-enroll-passkey-heading">{{ t("mfa_enroll.passkey_heading") }}</h2>
 <p id="mfa-enroll-passkey-help">{{ t("mfa_enroll.passkey_help") }}</p>
-<form id="mfa-enroll-passkey-form" method="post" action="{{ passkey_enroll.action }}" data-webauthn="register" data-options-url="{{ passkey_enroll.options_url }}" data-webauthn-msg-cancelled="{{ t("mfa_enroll.webauthn.cancelled") }}" data-webauthn-msg-failed="{{ t("mfa_enroll.webauthn.failed") }}" novalidate>
+<form id="mfa-enroll-passkey-form" method="post" action="{{ passkey_enroll.action }}" data-webauthn="register" data-options-url="{{ passkey_enroll.options_url }}" data-webauthn-msg-cancelled="{% if enroll_app %}{{ t("mfa_enroll.webauthn.cancelled") }}{% else %}{{ t("mfa_enroll.webauthn.only_cancelled") }}{% endif %}" data-webauthn-msg-failed="{% if enroll_app %}{{ t("mfa_enroll.webauthn.failed") }}{% else %}{{ t("mfa_enroll.passkey_only_failed") }}{% endif %}" novalidate>
 <input type="hidden" name="csrf_token" value="{{ form.csrf_token }}">
 {% if factor_token %}<input type="hidden" name="factor_token" value="{{ factor_token }}">{% endif %}
 <input type="hidden" name="response" value="">
@@ -74,7 +88,7 @@
 {% endif %}
 <button type="button" id="mfa-enroll-passkey-submit" data-webauthn-trigger hidden>{{ t("mfa_enroll.passkey_button") }}</button>
 <p id="mfa-enroll-passkey-status" class="anvil-muted" data-webauthn-status aria-live="polite"></p>
-<noscript><p class="anvil-muted" id="mfa-enroll-passkey-nojs">{{ t("mfa_enroll.passkey_nojs") }}</p></noscript>
+<noscript><p class="anvil-muted" id="mfa-enroll-passkey-nojs">{% if enroll_app %}{{ t("mfa_enroll.passkey_nojs") }}{% else %}{{ t("mfa_enroll.passkey_only_nojs") }}{% endif %}</p></noscript>
 </form>
 </section>
 <script src="{{ page.asset_base }}/webauthn.js" defer></script>
