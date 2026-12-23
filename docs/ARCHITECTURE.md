@@ -561,7 +561,8 @@ both backends, expired token families). Deleting a client also deletes its clien
   `["otp","mfa"]`) with `acr` `urn:anvilid:acr:mfa`. A step-up never adds the primary method
   (a stepped-up `["fed"]` session never claims `pwd`).
 - **`amr`/`acr` added in 1.5:** a recovery code on its own ("Lost your passkey?", below) `["otp"]`
-  with `acr` `urn:anvilid:acr:pwd`: single factor, never `mfa`.
+  with `acr` `urn:anvilid:acr:pwd`: single factor, never `mfa`. Since 1.6 the same for a code
+  from the authenticator app on its own (a user without a password).
 
 ### 8.3 Logout (0.3)
 
@@ -702,6 +703,33 @@ Login flow:
   security page to add a new passkey. Removing the last passkey without TOTP deletes the codes in
   the same transaction. Turning the setting off refuses creating and using them (stored codes are
   kept).
+- **Authenticator-app sign-in for users without a password (1.6,
+  `policy::authenticator_sign_in`):** in a tenant with `authenticator_sign_in` on (the default), a
+  user without a password who enrolled TOTP signs in with the email address and a code from the
+  app alone; for a user with a password TOTP stays a second factor and a code never stands in
+  for the password. "Lost your passkey?" (the button of the sign-in and email-first pages) opens
+  the first fallback the tenant offers, the app first, then the recovery code; each fallback's
+  page offers the other. Both are one shape in the engine (`flow::login::PasskeyFallback`, sibling
+  steps `AuthenticatorCode` and `RecoveryCode`, inputs `PasskeyFallbackStart` and
+  `PasskeyFallbackSignIn`, effect `SignInWithoutPasskey`) and one implementation in the service
+  (`FlowService::sign_in_without_passkey`: SSO-domain refusal, lookup, the fallback's policy,
+  one refusal for every kind of account, the password limiter keys of the address) and on the web
+  (`ui::passkey_fallback`, one set of handlers per route pair; headless methods
+  `authenticator_code_sign_in` and `recovery_code_sign_in`). The code is checked by the
+  second-factor verifier (`FlowService::accept_totp_code`: the last accepted time step is stored
+  and a code of that step or an earlier one is refused). The session is single factor
+  (`["otp"]`, pwd `acr`) and, unlike the recovery code (an emergency that lands on the security
+  page), a normal sign-in: the authorization request resumes and the MFA policy applies to the
+  session as to any single-factor session. Because the session's only method may have been a TOTP
+  code, a step-up of a `["otp"]` session of a user without a password never offers or accepts TOTP
+  or its recovery codes (`service::authorize::step_up_methods`, used by the step-up flow and the
+  authorization decision): one device is never two factors. The last-sign-in-method guard counts
+  the app as a way in while it signs the user in (`ports::SignInOptions::totp`): the last passkey
+  of such a user may be removed, and the app itself is refused when it is the last way in.
+- **Ways to sign in (1.6):** the account security page lists what the user can sign in with now
+  (`service::account::SignInWays`: password, passkeys, the authenticator app when it signs in on
+  its own, passkey recovery codes left, email code and magic link to a verified address when the
+  tenant offers them, linked accounts), and asks for another way when there is only one.
 - An existing single-factor session is re-checked only when the request asks for an `acr` or the
   effective policy is `required`. `acr_values=urn:anvilid:acr:mfa` (or an essential `acr` claim)
   steps the session up in place: same session id and cookie, `amr` gains `otp` and `mfa`,

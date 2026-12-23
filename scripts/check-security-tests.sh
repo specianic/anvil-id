@@ -138,6 +138,14 @@
 # redirects, size, timeout), private keys refused, unknown-kid refresh and failures throttled,
 # stale sets served only within a bounded grace, and every fetch failure is `invalid_client`.
 #
+# Release 1.6 adds the authenticator-app sign-in for users without a password ("Lost your
+# passkey?"): only for users without a password (never in place of one), the second-factor TOTP
+# verifier with its replay protection, one refusal for every kind of account, the password
+# brute-force budget, CSRF and the flow binding, the tenant switch (routes 404, headless
+# method_not_available), single factor that never satisfies multi-factor requirements and is never
+# stepped up with a TOTP code, and the last-sign-in-method guard counting the app only while it
+# signs the user in.
+#
 # Every finding prints one `SECURITY TEST MISSING:` line.
 set -euo pipefail
 
@@ -1513,6 +1521,22 @@ account deletion: refused and hidden when the tenant turns it off|$W/account_del
 account deletion: the system tenant's last administrator is refused|$W/account_deletion.rs|the_system_tenants_last_administrator_cannot_delete_their_account
 account deletion: user, session and refresh tokens gone, cookie cleared|$W/account_deletion.rs|deleting_the_account_works_without_javascript_and_ends_everything
 back-channel: every revocation path wakes the worker|$W/backchannel_wake.rs|account_deletion_wakes_the_worker
+authenticator sign-in: a code is accepted once (replay, older step)|$W/authenticator_sign_in.rs|a_passwordless_user_signs_in_with_the_app_and_a_code_works_once
+authenticator sign-in: a code is accepted once (replay, older step)|$W/authenticator_sign_in.rs|a_code_of_an_older_time_step_is_refused_after_a_newer_one
+authenticator sign-in: never in place of a password|$W/authenticator_sign_in.rs|a_code_never_stands_in_for_a_password
+authenticator sign-in: never in place of a password|crates/anvil-core/src/policy/authenticator_sign_in.rs|only_passwordless_users_with_totp_in_an_allowing_tenant
+authenticator sign-in: no enumeration across refusal kinds|$W/authenticator_sign_in.rs|refusals_do_not_reveal_accounts_or_their_methods
+authenticator sign-in: one brute-force budget with passwords|$W/authenticator_sign_in.rs|wrong_codes_share_the_brute_force_budget_of_passwords
+authenticator sign-in: one brute-force budget with passwords|$W/authenticator_sign_in.rs|password_failures_count_against_the_app_sign_in
+authenticator sign-in: csrf, flow cookie, same-origin|$W/authenticator_sign_in.rs|the_app_sign_in_routes_need_the_flow_binding
+authenticator sign-in: refused and hidden when the tenant turns it off|$W/authenticator_sign_in.rs|the_tenant_switch_turns_the_app_sign_in_off_everywhere
+authenticator sign-in: refused when off, in a step-up and in a link confirmation|crates/anvil-core/src/flow/login.rs|lost_passkey_is_refused_when_off_during_step_up_and_link_confirmation
+authenticator sign-in: single factor, never satisfies MFA, no TOTP step-up|$W/authenticator_sign_in.rs|multi_factor_requirements_are_never_met_with_the_app_alone
+authenticator sign-in: single factor, never satisfies MFA, no TOTP step-up|crates/anvil-core/src/policy/authenticator_sign_in.rs|a_one_time_code_session_without_a_password_is_not_stepped_up_with_totp
+authenticator sign-in: headless method refused when off|$W/authenticator_sign_in.rs|the_headless_login_offers_and_runs_the_app_sign_in
+last sign-in method: the app counts only while it signs in, and is guarded itself|crates/anvil-storage/src/contract/connections.rs|delete_credential_counts_totp_sign_in
+last sign-in method: the app counts only while it signs in, and is guarded itself|$W/authenticator_sign_in.rs|the_app_is_a_way_in_for_the_last_sign_in_method_guard
+last sign-in method: the app counts only while it signs in, and is guarded itself|$W/authenticator_sign_in.rs|with_the_switch_off_the_app_is_no_way_in
 EOF
 )
 

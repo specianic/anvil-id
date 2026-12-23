@@ -205,8 +205,8 @@ for (const vp of [
       const passkey = (await page.locator('#login-passkey-submit').isVisible())
         ? ['login-passkey-submit']
         : [];
-      // "Lost your passkey? Use a recovery code" (1.5) follows the passkey button while the
-      // tenant allows passkey-only recovery codes (on by default).
+      // "Lost your passkey? Sign in with a code" (1.5, both fallbacks since 1.6) follows the passkey
+      // button while the tenant allows the authenticator app or recovery codes (on by default).
       const recovery = (await page.locator('#login-recovery-code-start-submit').isVisible())
         ? ['login-recovery-code-start-submit']
         : [];

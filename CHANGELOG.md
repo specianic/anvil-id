@@ -8,6 +8,29 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Authenticator-app sign-in for people without a password: someone who signs in with a passkey
+  and set up an authenticator app (such as Google Authenticator) can sign in with their email
+  address and a code from the app when they lose the passkey. The sign-in page's "Lost your
+  passkey? Sign in with a code" opens the authenticator-app form first and offers the recovery
+  code from there (and back); without JavaScript too, and in the headless flow API (method
+  `authenticator_code_sign_in`, method kind `authenticator_code`). A code is accepted once (the
+  second factor's replay protection), attempts share the brute-force limits of a password for the
+  address, and refusals do not reveal whether an account exists or what it uses. For anyone with
+  a password the app stays a second factor and never replaces the password. The session is
+  single factor (`amr` `otp`) and never satisfies a multi-factor requirement, but unlike the
+  recovery code it is a normal sign-in that continues to the application; a step-up of such a
+  session asks for a passkey, never for an authenticator code. On by default; the tenant setting
+  `authenticator_sign_in` (admin API, tenant YAML, console sign-in settings) turns it off.
+- Removing the last passkey is allowed when the authenticator app signs the user in, and
+  removing the authenticator app is refused when it is the user's last way to sign in (the
+  self-service last-sign-in-method guard; administrators may still remove either).
+- The account Security page lists the ways the user can sign in now (password, passkeys, the
+  authenticator app, recovery codes, email code or link when the tenant offers them, linked
+  accounts) and asks for another one when only one is left; the authenticator app's description
+  says when it also signs the user in.
+
 ## [1.5.0] - 2026-12-21
 
 Self-service account deletion, recovery codes for people who sign in with a passkey only, and key
