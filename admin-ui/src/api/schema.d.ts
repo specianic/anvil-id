@@ -2709,6 +2709,11 @@ export interface components {
              */
             allow_account_deletion: boolean;
             /**
+             * @description Default `true`: users without a password may sign in with their authenticator app.
+             * @default true
+             */
+            authenticator_sign_in: boolean;
+            /**
              * @description Default `true`.
              * @default true
              */
@@ -3334,6 +3339,12 @@ export interface components {
             /** @description Signed-in users may delete their own account from the account pages. */
             allow_account_deletion: boolean;
             /**
+             * @description Users without a password who enrolled an authenticator app may sign in with their email
+             *     address and a code from the app (single factor, never multi-factor). TOTP stays a second
+             *     factor for users with a password.
+             */
+            authenticator_sign_in: boolean;
+            /**
              * @description Link an upstream identity automatically when it asserts a trusted, verified email equal
              *     to an existing account's verified email.
              */
@@ -3377,6 +3388,11 @@ export interface components {
         TenantSettingsPatch: {
             /** @description Whether users may delete their own account from the account pages. */
             allow_account_deletion?: boolean | null;
+            /**
+             * @description Off keeps TOTP a second factor only: users without a password can no longer sign in
+             *     with their authenticator app alone (their enrolled app is kept).
+             */
+            authenticator_sign_in?: boolean | null;
             auto_link?: boolean | null;
             captcha?: components["schemas"]["CaptchaInput"] | null;
             cimd?: components["schemas"]["CimdSettingsPatch"] | null;

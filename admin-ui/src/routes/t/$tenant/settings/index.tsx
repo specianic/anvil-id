@@ -132,6 +132,7 @@ interface Values {
   magic_link: boolean;
   auto_link: boolean;
   passkey_recovery_codes: boolean;
+  authenticator_sign_in: boolean;
   upstream_registration: UpstreamChoice;
   default_locale: string;
   captcha: CaptchaValues;
@@ -164,6 +165,7 @@ function valuesFromTenant(t: TenantView): Values {
     magic_link: s.magic_link,
     auto_link: s.auto_link,
     passkey_recovery_codes: s.passkey_recovery_codes,
+    authenticator_sign_in: s.authenticator_sign_in,
     upstream_registration:
       s.upstream_registration === true ? "allow" : s.upstream_registration === false ? "deny" : "follow",
     default_locale: s.default_locale,
@@ -203,6 +205,8 @@ function patchBody(saved: Values, values: Values): TenantSettingsPatch {
   if (values.auto_link !== saved.auto_link) patch.auto_link = values.auto_link;
   if (values.passkey_recovery_codes !== saved.passkey_recovery_codes)
     patch.passkey_recovery_codes = values.passkey_recovery_codes;
+  if (values.authenticator_sign_in !== saved.authenticator_sign_in)
+    patch.authenticator_sign_in = values.authenticator_sign_in;
   if (values.upstream_registration !== saved.upstream_registration)
     patch.upstream_registration = upstreamValue(values.upstream_registration);
   if (values.default_locale !== saved.default_locale) patch.default_locale = values.default_locale;
@@ -283,6 +287,7 @@ const PLACED = [
   "magic_link",
   "auto_link",
   "passkey_recovery_codes",
+  "authenticator_sign_in",
   "upstream_registration",
   "default_locale",
   "claims",
@@ -584,6 +589,15 @@ function SettingsForm({ tenant }: { tenant: TenantView }) {
             hint="People without a password can create recovery codes on their account page and sign in with one when they lose their passkey. A recovery code alone counts as a single factor, never as two-step verification. Turning this off keeps codes already created but refuses them until it is turned on again."
             errors={errors.passkey_recovery_codes}
             data-testid="passkey-recovery-codes"
+          />
+          <CheckboxField
+            label="Authenticator app sign-in for people without a password"
+            name="authenticator_sign_in"
+            checked={values.authenticator_sign_in}
+            onChange={(e) => set("authenticator_sign_in", e.target.checked)}
+            hint="People without a password who set up an authenticator app can sign in with their email address and a code from the app, for example when they lose their passkey. Such a sign-in counts as a single factor, never as two-step verification. For people with a password the app stays a second factor only."
+            errors={errors.authenticator_sign_in}
+            data-testid="authenticator-sign-in"
           />
         </Section>
 
