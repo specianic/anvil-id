@@ -20,6 +20,8 @@ subtle.workspace = true
 thiserror.workspace = true
 time.workspace = true
 totp-rs.workspace = true
+# The `token.sign` span of `SigningKey::sign_jwt` (no subscriber of its own).
+tracing.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]

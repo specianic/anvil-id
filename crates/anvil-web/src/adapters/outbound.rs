@@ -19,6 +19,12 @@
 //! - **Bounded.** Connect timeout 5 s, total timeout 10 s (per request overridable), response
 //!   bodies read through [`read_capped`].
 //! - **Quiet errors.** [`OutboundError`] never echoes the URL, a resolved address or a body.
+//! - **Traced.** Every request runs in an `http.client` span with the method, the destination
+//!   host (never the path or query) and the response status, and carries a W3C `traceparent`
+//!   header for that span, injected through the global OpenTelemetry propagator. Only
+//!   `traceparent` is ever sent: no `tracestate`, no baggage (webhook and back-channel receivers
+//!   are third parties). Only a sampled (exported) span is propagated: without trace export no
+//!   header is added, even when an OpenTelemetry layer runs with an always-off sampler.
 //!
 //! Development-mode defaults (see [`crate::config::AppConfig::new`]) follow the trusted-proxies
 //! precedent: a public URL on a loopback host allows loopback destinations (`127.0.0.0/8`,
@@ -29,7 +35,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ipnet::{IpNet, Ipv4Net, Ipv6Net};
-use reqwest::header::{CONTENT_TYPE, HeaderName, HeaderValue};
+use opentelemetry::propagation::Injector;
+use opentelemetry::trace::TraceContextExt as _;
+use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
+use tracing::Instrument as _;
+use tracing::field::Empty;
+use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 
 use crate::errors::WebError;
 
@@ -430,8 +441,38 @@ impl OutboundRequest {
 
     /// Sends the request and returns the response whatever its status (redirects are never
     /// followed). For callers that read error bodies (OAuth token endpoints).
+    ///
+    /// The one place every outbound request is sent: it runs in the `http.client` span and
+    /// carries that span's `traceparent` (module docs).
     pub async fn send_any_status(self) -> Result<reqwest::Response, OutboundError> {
-        self.inner.send().await.map_err(map_error)
+        let (client, request) = self.inner.build_split();
+        let mut request = request.map_err(map_error)?;
+        let span = tracing::info_span!(
+            "http.client",
+            otel.kind = "client",
+            http.request.method = %request.method(),
+            server.address = request.url().host_str().unwrap_or_default(),
+            http.response.status_code = Empty,
+            error.type = Empty,
+        );
+        inject_traceparent(&span, request.headers_mut());
+        let sent = client
+            .execute(request)
+            .instrument(span.clone())
+            .await
+            .map_err(map_error);
+        match &sent {
+            Ok(resp) => {
+                span.record(
+                    "http.response.status_code",
+                    i64::from(resp.status().as_u16()),
+                );
+            }
+            Err(e) => {
+                span.record("error.type", e.kind());
+            }
+        }
+        sent
     }
 
     /// Sends the request; any non-2xx status (including a 3xx redirect) is
@@ -472,6 +513,52 @@ pub async fn read_capped(
         body.extend_from_slice(&chunk);
     }
     Ok(body)
+}
+
+impl OutboundError {
+    /// A short stable name of the error, for the `error.type` span attribute.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Blocked => "blocked",
+            Self::Network => "network",
+            Self::Timeout => "timeout",
+            Self::Status(_) => "status",
+            Self::TooLarge => "too_large",
+            Self::InvalidUrl => "invalid_url",
+        }
+    }
+}
+
+/// The trace-context header sent on outbound requests.
+pub const TRACEPARENT: &str = "traceparent";
+
+/// Writes `traceparent` and nothing else: whatever else a configured propagator emits
+/// (`tracestate`, baggage) is dropped, because receivers are third parties.
+struct TraceparentOnly<'a>(&'a mut HeaderMap);
+
+impl Injector for TraceparentOnly<'_> {
+    fn set(&mut self, key: &str, value: String) {
+        if key.eq_ignore_ascii_case(TRACEPARENT)
+            && let Ok(value) = HeaderValue::from_str(&value)
+        {
+            self.0.insert(TRACEPARENT, value);
+        }
+    }
+}
+
+/// Injects the W3C trace context of `span` with the global propagator, only when the span is
+/// **sampled** (its trace is being exported). Without export nothing is sent: the span context
+/// is then invalid (no OpenTelemetry layer) or valid but unsampled (a layer installed only to put
+/// trace ids in logs, with an always-off sampler), and the global propagator may be the no-op
+/// one. A receiver never learns a trace id that leads nowhere.
+fn inject_traceparent(span: &tracing::Span, headers: &mut HeaderMap) {
+    let cx = span.context();
+    if !cx.span().span_context().is_sampled() {
+        return;
+    }
+    opentelemetry::global::get_text_map_propagator(|propagator| {
+        propagator.inject_context(&cx, &mut TraceparentOnly(headers));
+    });
 }
 
 fn map_error(err: reqwest::Error) -> OutboundError {
@@ -653,6 +740,37 @@ mod tests {
             "http only to allow-listed destinations"
         );
         assert_eq!(check(&dev, "https://8.8.8.8/x"), Ok(()));
+    }
+
+    #[test]
+    fn outbound_trace_context_injects_traceparent_only() {
+        let mut headers = HeaderMap::new();
+        let mut injector = TraceparentOnly(&mut headers);
+        injector.set(
+            "traceparent",
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01".to_owned(),
+        );
+        injector.set("tracestate", "vendor=secret-ish".to_owned());
+        injector.set("baggage", "user.email=alice@example.com".to_owned());
+        injector.set("x-custom", "value".to_owned());
+        assert_eq!(headers.len(), 1, "{headers:?}");
+        assert_eq!(
+            headers[TRACEPARENT],
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+        );
+        // A value that is not a valid header value is dropped, not sent garbled.
+        let mut headers = HeaderMap::new();
+        TraceparentOnly(&mut headers).set("traceparent", "bad\nvalue".to_owned());
+        assert!(headers.is_empty());
+    }
+
+    #[test]
+    fn outbound_trace_context_is_a_no_op_without_export() {
+        // No OpenTelemetry subscriber and the default (no-op) global propagator.
+        let mut headers = HeaderMap::new();
+        let span = tracing::info_span!("http.client");
+        inject_traceparent(&span, &mut headers);
+        assert!(headers.is_empty(), "{headers:?}");
     }
 
     #[test]

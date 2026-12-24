@@ -201,6 +201,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "totp-rs",
+ "tracing",
  "zeroize",
 ]
 
@@ -235,6 +236,7 @@ dependencies = [
  "testcontainers-modules",
  "time",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -307,6 +309,7 @@ dependencies = [
  "metrics",
  "minijinja",
  "moka",
+ "opentelemetry",
  "opentelemetry_sdk",
  "proptest",
  "qrcodegen",
@@ -326,6 +329,8 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
  "unic-langid",
  "uppsala",
  "url",

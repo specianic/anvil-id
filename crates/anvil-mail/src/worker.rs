@@ -17,6 +17,8 @@
 //!   ([`DevMailbox`](crate::mailbox::DevMailbox)). The SMTP transport ignores them.
 //! - Logs and `last_error` contain the outbox id, template name and error kind only, never the
 //!   message body, the payload or links (they carry single-use tokens).
+//! - Traces: a batch that claimed rows runs in a root `job.run` span (`job = outbox`); each row
+//!   is an `email.send` child with the template kind only, never the address.
 //!
 //! # Per-tenant templates and transports
 //!
@@ -38,6 +40,7 @@ use anvil_core::ports::{Clock, MailSettingsRepo, OutboxRepo, Storage, StorageErr
 use anvil_core::service::mail_settings::smtp_connection;
 use anvil_jose::Kek;
 use time::OffsetDateTime;
+use tracing::Instrument as _;
 
 use crate::MailError;
 use crate::render::EmailRenderer;
@@ -244,21 +247,34 @@ impl OutboxWorker {
             .claim_due(self.clock.now(), BATCH_SIZE, CLAIM_LEASE)
             .await?;
         let claimed = rows.len();
+        if claimed == 0 {
+            return Ok((0, 0));
+        }
+        // One root span per batch that has work (an idle poll exports nothing); the same
+        // `job.run` shape as the binary's leased jobs and the delivery workers.
+        let span = tracing::info_span!(parent: None, "job.run", job = "outbox", claimed);
         let mut sent = 0;
-        for row in rows {
-            match self.deliver(&row).await {
-                Ok(()) => {
-                    sent += 1;
-                    if let Err(e) = repo.mark_sent(row.id, self.clock.now()).await {
-                        tracing::error!(outbox_id = %row.id.0, error = %e, "could not mark email sent");
+        async {
+            for row in rows {
+                match self.deliver(&row).await {
+                    Ok(()) => {
+                        sent += 1;
+                        if let Err(e) = repo.mark_sent(row.id, self.clock.now()).await {
+                            tracing::error!(outbox_id = %row.id.0, error = %e, "could not mark email sent");
+                        }
                     }
+                    Err(err) => self.record_failure(repo, &row, &err).await,
                 }
-                Err(err) => self.record_failure(repo, &row, &err).await,
             }
         }
+        .instrument(span)
+        .await;
         Ok((claimed, sent))
     }
 
+    /// Renders and sends one row inside an `email.send` span carrying the template kind only
+    /// (never the recipient, subject or payload).
+    #[tracing::instrument(name = "email.send", skip_all, fields(email.template = %row.template))]
     async fn deliver(&self, row: &OutboxEmail) -> Result<(), DeliveryError> {
         let (transport, from) = self.resolve_transport(row.tenant_id).await?;
         // The open error is deliberately dropped: it is generic and the stored value is never

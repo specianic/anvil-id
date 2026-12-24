@@ -595,6 +595,9 @@ pub fn init_tracing(format: LogFormat, otel: Option<OtelConfig>) -> anyhow::Resu
                         .map_err(build_error)
                 })
                 .transpose()?;
+            // Outbound requests carry `traceparent` (anvil_web::adapters::outbound) only from
+            // sampled spans; without export the global propagator stays the no-op one.
+            opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
             (tracer_provider(spans, &otel.service_name), logger, meter)
         }
         None => (local_tracer_provider(), None, None),

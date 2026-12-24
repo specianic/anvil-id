@@ -18,6 +18,8 @@
 //! 4. A legacy match always returns `needs_rehash = true` (core then stores an Argon2id hash);
 //!    Argon2 keeps its parameter-based `needs_rehash`.
 //!
+//! Every `hash` and `verify` runs in a `password.hash` / `password.verify` span without fields.
+//!
 //! A profile passed for a non-Firebase hash is ignored (core resolves profiles only for
 //! `$anvil-firebase-scrypt$` strings). Known accounts may differ in timing by scheme (research
 //! Pitfall 5, accepted: the account exists either way); unknown accounts always use the dummy.
@@ -198,12 +200,16 @@ fn refuse(scheme: &'static str, reason: &'static str) -> PasswordCheck {
     INVALID
 }
 
+/// Spans `password.hash` / `password.verify` (no fields: never the password, the stored hash or
+/// the scheme, which would tell a known account from an unknown one).
 #[async_trait::async_trait]
 impl PasswordHasher for PasswordDispatcher {
+    #[tracing::instrument(name = "password.hash", skip_all)]
     async fn hash(&self, password: &str) -> Result<String, CoreError> {
         self.argon2.hash(password).await
     }
 
+    #[tracing::instrument(name = "password.verify", skip_all)]
     async fn verify(
         &self,
         stored: Option<&str>,

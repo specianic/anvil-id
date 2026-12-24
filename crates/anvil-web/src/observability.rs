@@ -261,6 +261,22 @@ impl std::fmt::Debug for TraceContextHook {
     }
 }
 
+/// The root span of one background job run: `job.run` with the job's stable name (a code
+/// constant) and an empty `claimed` field the job may record. `parent: None`: a run is never a
+/// child of whatever span happened to be current when it was scheduled. The binary's leased
+/// periodic jobs and the webhook and back-channel delivery workers open it; the outbox worker
+/// (`anvil_mail`, which does not depend on this crate) opens the same shape itself.
+pub fn job_span(job: &'static str) -> tracing::Span {
+    tracing::info_span!(
+        parent: None,
+        "job.run",
+        otel.kind = "internal",
+        job,
+        claimed = Empty,
+        outcome = Empty,
+    )
+}
+
 /// The request span/log/metrics layer (`axum::middleware::from_fn_with_state`, around the
 /// whole router).
 pub(crate) async fn observe(State(state): State<AppState>, req: Request, next: Next) -> Response {

@@ -22,6 +22,11 @@
 //! form login reached through `/authorize?login_hint=…`, consent, code exchange, refresh,
 //! userinfo, dynamic client registration, and a CIMD fetch through `/authorize`. Every request
 //! carries `X-Forwarded-For: 203.0.113.77` from a trusted proxy (127.0.0.1).
+//!
+//! It also checks the trace shape: child spans (`db.*`, `password.*`, `token.sign`,
+//! `http.client`, the `job.run` of the webhook delivery) are exported; the webhook receiver gets
+//! a `traceparent` naming an exported span; the CIMD fetch continues the trusted proxy's trace;
+//! and no outbound request carries `tracestate` or baggage.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -56,6 +61,29 @@ const STATE: &str = "sentinelstate4b1c";
 const CIMD_STATE: &str = "sentinelcimdstate9e2f";
 const NONCE: &str = "sentinelnonce6d0a";
 const CODE_VERIFIER: &str = "sentinel-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz";
+
+/// Trace id of the trusted proxy's `traceparent` on the CIMD authorize request.
+const PROXY_TRACE_ID: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+/// `tracestate` of that request: continued in our spans, never forwarded to third parties.
+const PROXY_TRACESTATE: &str = "sentinelvendor=tracestate7c1d";
+
+fn hex_bytes(hex: &str) -> Vec<u8> {
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex"))
+        .collect()
+}
+
+/// Outbound requests carry `traceparent` only: no `tracestate`, no baggage.
+fn assert_no_extra_trace_headers(req: &wiremock::Request) {
+    for name in ["tracestate", "baggage"] {
+        assert!(
+            !req.headers.contains_key(name),
+            "{name} sent to a third party: {:?}",
+            req.headers.get(name)
+        );
+    }
+}
 
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
@@ -694,9 +722,17 @@ async fn telemetry_carries_no_personal_data_secrets_or_client_ips() {
     }
 
     b.cookies.clear();
-    let start = b
-        .get(&authorize_path(&cimd_id, rp, CIMD_STATE, "openid"))
-        .await;
+    // The trusted proxy continues a trace of its own (with a `tracestate`): the CIMD fetch made
+    // while serving this request carries that trace's `traceparent`, and nothing else.
+    let req = b
+        .http
+        .get(b.url(&authorize_path(&cimd_id, rp, CIMD_STATE, "openid")))
+        .header(
+            "traceparent",
+            format!("00-{PROXY_TRACE_ID}-b7ad6b7169203331-01"),
+        )
+        .header("tracestate", PROXY_TRACESTATE);
+    let start = b.send(req).await;
     let (page, _) = follow(&mut b, start, rp).await;
     assert_eq!(page.status, 200, "CIMD authorize: {}", page.body);
     assert!(
@@ -706,13 +742,25 @@ async fn telemetry_carries_no_personal_data_secrets_or_client_ips() {
     );
     let fetched = docs.received_requests().await.expect("recording on");
     assert!(!fetched.is_empty(), "the CIMD document was fetched");
+    for req in &fetched {
+        let traceparent = req
+            .headers
+            .get("traceparent")
+            .and_then(|v| v.to_str().ok())
+            .expect("the CIMD fetch carries a traceparent");
+        assert!(
+            traceparent.starts_with(&format!("00-{PROXY_TRACE_ID}-")),
+            "the CIMD fetch continues the proxy's trace: {traceparent}"
+        );
+        assert_no_extra_trace_headers(req);
+    }
 
     // --- The webhook delivery reaches the sink.
     let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
+    let delivery = loop {
         let got = sink.received_requests().await.expect("recording on");
-        if !got.is_empty() {
-            break;
+        if let Some(first) = got.into_iter().next() {
+            break first;
         }
         assert!(
             Instant::now() < deadline,
@@ -720,7 +768,14 @@ async fn telemetry_carries_no_personal_data_secrets_or_client_ips() {
             read(&err_log)
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
-    }
+    };
+    let webhook_traceparent = delivery
+        .headers
+        .get("traceparent")
+        .and_then(|v| v.to_str().ok())
+        .expect("the webhook delivery carries a traceparent")
+        .to_owned();
+    assert_no_extra_trace_headers(&delivery);
 
     // --- Metrics, then shutdown (flushes the span batch).
     let metrics = b.get("/metrics").await;
@@ -750,6 +805,36 @@ async fn telemetry_carries_no_personal_data_secrets_or_client_ips() {
     let has = |hay: &[u8], needle: &str| hay.windows(needle.len()).any(|w| w == needle.as_bytes());
     assert!(has(&traces, "http.request"), "no request spans exported");
     assert!(has(&traces, "/token"), "no /token span exported");
+    // Child spans of the requests and of the delivery job run.
+    for name in [
+        "db.user.get_by_email",
+        "db.grant.consume_code",
+        "db.system",
+        "password.verify",
+        "password.hash",
+        "token.sign",
+        "http.client",
+        "job.run",
+        "webhook_delivery",
+    ] {
+        assert!(has(&traces, name), "no {name} span (attribute) exported");
+    }
+    // The webhook receiver's traceparent names a trace and a span that were exported (OTLP
+    // carries trace and span ids as raw bytes).
+    let parts: Vec<&str> = webhook_traceparent.split('-').collect();
+    assert_eq!(parts.len(), 4, "{webhook_traceparent}");
+    for (what, hex) in [("trace id", parts[1]), ("span id", parts[2])] {
+        let bytes = hex_bytes(hex);
+        assert!(
+            traces.windows(bytes.len()).any(|w| w == bytes),
+            "the webhook traceparent {what} {hex} is not an exported span's"
+        );
+    }
+    let proxy_trace = hex_bytes(PROXY_TRACE_ID);
+    assert!(
+        traces.windows(16).any(|w| w == proxy_trace.as_slice()),
+        "the trusted proxy's trace was continued"
+    );
     assert!(
         stderr.contains("anvil_web::access"),
         "no access log lines: {stderr}"

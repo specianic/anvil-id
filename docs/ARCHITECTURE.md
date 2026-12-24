@@ -1484,6 +1484,17 @@ its schedule with a small random delay.
   - The tracing-opentelemetry layer is always installed; without an endpoint its provider samples
     nothing but still assigns ids, so JSON log lines inside a span carry `trace_id` and `span_id`.
     Log records carry the ids of the current span.
+  - **Child spans (after 1.5.0).** One place per concern, all `info` level and recording no
+    arguments: storage calls through one decorator at the port boundary
+    (`anvil_storage::traced::TracedStorage`, wrapped around the backend by `open_storage`; spans
+    `db.<entity>.<operation>` with `db.system` and `db.operation`, only when a span is current),
+    `password.hash` / `password.verify` on the password dispatcher, `token.sign` on the one JWS
+    signer (`anvil_jose::keys::SigningKey::sign_jwt`), `http.client` in the guarded outbound
+    client's single send path, `email.send` in the outbox worker, and a root `job.run` per
+    leased job run or per worker batch that claimed work (`anvil_web::observability::job_span`).
+    The guarded client injects a W3C `traceparent` (and only that: no `tracestate`, no baggage)
+    through the global propagator, which the binary sets only when traces are exported. Span
+    tree and attributes: [OPERATIONS.md](OPERATIONS.md#span-tree).
 - **Audit log:** separate from operational logs, stored in the database and optionally mirrored to
   stdout as `audit` events.
 
