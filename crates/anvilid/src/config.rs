@@ -20,7 +20,8 @@
 //! Phase 5 keys (0.4): `redis_url` (secret; shared rate-limit backend, see
 //! `limiter::build_limiter`), `rate_limit_redis_failure` (`closed` | `local`), `metrics_listen` (separate
 //! Prometheus listener), `metrics_on_main_port`, `otel_endpoint` / `otel_service_name` (OTLP/HTTP
-//! traces; incoming `traceparent` headers are honoured only from `trusted_proxies`),
+//! traces, logs and metrics; the last two switched by `otel_logs` / `otel_metrics`, with the push
+//! period `otel_metrics_interval`; incoming `traceparent` headers are honoured only from `trusted_proxies`),
 //! `shutdown_drain` (readiness turns 503 on SIGTERM, then the node waits this long before it stops
 //! accepting) and `database_max_connections` (Postgres pool size; SQLite ignores it).
 //!
@@ -77,8 +78,12 @@ pub const MAX_AUDIT_RETENTION_DAYS: u32 = 36_500;
 pub const DEFAULT_DATABASE_MAX_CONNECTIONS: u32 = 10;
 /// Largest accepted Postgres pool size.
 pub const MAX_DATABASE_MAX_CONNECTIONS: u32 = 1000;
-/// Default `service.name` of exported traces.
+/// Default `service.name` of exported traces, logs and metrics.
 pub const DEFAULT_OTEL_SERVICE_NAME: &str = "anvilid";
+/// Default period of the OTLP metric push, in seconds.
+pub const DEFAULT_OTEL_METRICS_INTERVAL_SECS: u64 = 60;
+/// Longest accepted OTLP metric push period (1 hour), in seconds.
+pub const MAX_OTEL_METRICS_INTERVAL_SECS: u64 = 3600;
 /// Longest accepted shutdown drain delay.
 pub const MAX_SHUTDOWN_DRAIN: Duration = Duration::from_secs(3600);
 
@@ -119,6 +124,9 @@ pub const KEYS: &[&str] = &[
     "metrics_on_main_port",
     "otel_endpoint",
     "otel_service_name",
+    "otel_logs",
+    "otel_metrics",
+    "otel_metrics_interval",
     "shutdown_drain",
     "database_max_connections",
     "saml_experimental",
@@ -308,10 +316,26 @@ pub struct CliOverrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub otel_endpoint: Option<String>,
 
-    /// `service.name` of exported traces [default: anvilid].
+    /// `service.name` of exported traces, logs and metrics [default: anvilid].
     #[arg(long, value_name = "NAME")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub otel_service_name: Option<String>,
+
+    /// With otel_endpoint set: export logs (operational and audit) over OTLP too
+    /// [default: true].
+    #[arg(long, value_name = "BOOL")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub otel_logs: Option<bool>,
+
+    /// With otel_endpoint set: push metrics over OTLP too [default: true].
+    #[arg(long, value_name = "BOOL")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub otel_metrics: Option<bool>,
+
+    /// Seconds between OTLP metric pushes, 1 to 3600 [default: 60].
+    #[arg(long, value_name = "SECONDS")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub otel_metrics_interval: Option<u64>,
 
     /// On SIGTERM, how long readiness reports 503 before the server stops accepting: `10s`,
     /// `500ms`, `1m` or plain seconds [default: 0s].
@@ -488,6 +512,9 @@ pub struct RawConfig {
     pub metrics_on_main_port: bool,
     pub otel_endpoint: Option<String>,
     pub otel_service_name: String,
+    pub otel_logs: bool,
+    pub otel_metrics: bool,
+    pub otel_metrics_interval: u64,
     pub shutdown_drain: DurationValue,
     pub database_max_connections: u32,
     pub saml_experimental: bool,
@@ -546,6 +573,9 @@ impl Default for RawConfig {
             metrics_on_main_port: false,
             otel_endpoint: None,
             otel_service_name: DEFAULT_OTEL_SERVICE_NAME.to_owned(),
+            otel_logs: true,
+            otel_metrics: true,
+            otel_metrics_interval: DEFAULT_OTEL_METRICS_INTERVAL_SECS,
             shutdown_drain: DurationValue::Secs(0),
             database_max_connections: DEFAULT_DATABASE_MAX_CONNECTIONS,
             saml_experimental: false,
@@ -922,8 +952,14 @@ pub struct Config {
     pub metrics_on_main_port: bool,
     /// OTLP/HTTP traces endpoint base URL; `None` installs no OpenTelemetry layer.
     pub otel_endpoint: Option<CredentialUrl>,
-    /// `service.name` of exported traces.
+    /// `service.name` of exported traces, logs and metrics.
     pub otel_service_name: String,
+    /// Logs (operational and audit) exported over OTLP too (only with `otel_endpoint`).
+    pub otel_logs: bool,
+    /// Metrics pushed over OTLP too (only with `otel_endpoint`).
+    pub otel_metrics: bool,
+    /// Period of the OTLP metric push.
+    pub otel_metrics_interval: Duration,
     /// Readiness-503 period between SIGTERM and the graceful shutdown.
     pub shutdown_drain: Duration,
     /// Postgres pool size (SQLite ignores it).
@@ -1221,6 +1257,12 @@ impl Config {
                 "must be 1 to 255 printable characters",
             ));
         }
+        if !(1..=MAX_OTEL_METRICS_INTERVAL_SECS).contains(&raw.otel_metrics_interval) {
+            return Err(field_error(
+                "otel_metrics_interval",
+                format!("must be between 1 and {MAX_OTEL_METRICS_INTERVAL_SECS} seconds"),
+            ));
+        }
         let shutdown_drain = raw
             .shutdown_drain
             .parse()
@@ -1288,6 +1330,9 @@ impl Config {
             metrics_on_main_port: raw.metrics_on_main_port,
             otel_endpoint,
             otel_service_name,
+            otel_logs: raw.otel_logs,
+            otel_metrics: raw.otel_metrics,
+            otel_metrics_interval: Duration::from_secs(raw.otel_metrics_interval),
             shutdown_drain,
             database_max_connections: raw.database_max_connections,
             saml_experimental: raw.saml_experimental,
@@ -1502,6 +1547,9 @@ pub fn show(layers: &Layers, raw: &RawConfig) -> String {
                 _ => "<unset>".to_owned(),
             },
             "otel_service_name" => raw.otel_service_name.clone(),
+            "otel_logs" => raw.otel_logs.to_string(),
+            "otel_metrics" => raw.otel_metrics.to_string(),
+            "otel_metrics_interval" => raw.otel_metrics_interval.to_string(),
             "shutdown_drain" => raw.shutdown_drain.display(),
             "database_max_connections" => raw.database_max_connections.to_string(),
             "saml_experimental" => raw.saml_experimental.to_string(),
@@ -2216,5 +2264,68 @@ mod tests {
         let env = [("dev_mailbox", s("true"))];
         let cfg = resolve(&layers(&CliOverrides::default(), &env, None)).expect("cfg");
         assert!(cfg.installation_mail());
+    }
+
+    #[test]
+    fn otel_signal_switches_and_metrics_interval() {
+        use crate::telemetry::OtelConfig;
+
+        // Without an endpoint nothing is exported, whatever the switches say.
+        let cfg = resolve(&layers(&CliOverrides::default(), &[], None)).expect("cfg");
+        assert!(cfg.otel_logs && cfg.otel_metrics);
+        assert_eq!(cfg.otel_metrics_interval, Duration::from_secs(60));
+        assert!(OtelConfig::from_config(&cfg).is_none());
+
+        // With an endpoint every signal is on by default, each on its own path.
+        let endpoint = [("otel_endpoint", s("http://collector.example.test:4318/"))];
+        let cfg = resolve(&layers(&CliOverrides::default(), &endpoint, None)).expect("cfg");
+        let otel = OtelConfig::from_config(&cfg).expect("otel");
+        assert_eq!(
+            otel.traces_url,
+            "http://collector.example.test:4318/v1/traces"
+        );
+        assert_eq!(
+            otel.logs_url.as_deref(),
+            Some("http://collector.example.test:4318/v1/logs")
+        );
+        let metrics = otel.metrics.expect("metrics on");
+        assert_eq!(metrics.url, "http://collector.example.test:4318/v1/metrics");
+        assert_eq!(metrics.interval, Duration::from_secs(60));
+
+        // Each switch turns its signal off and keeps traces.
+        let env = [
+            endpoint[0].clone(),
+            ("otel_logs", s("false")),
+            ("otel_metrics_interval", s("15")),
+        ];
+        let cfg = resolve(&layers(&CliOverrides::default(), &env, None)).expect("cfg");
+        let otel = OtelConfig::from_config(&cfg).expect("otel");
+        assert!(otel.logs_url.is_none());
+        assert_eq!(
+            otel.metrics.map(|m| m.interval),
+            Some(Duration::from_secs(15))
+        );
+        let cli = CliOverrides {
+            otel_metrics: Some(false),
+            ..CliOverrides::default()
+        };
+        let cfg = resolve(&layers(&cli, &endpoint, None)).expect("cfg");
+        let otel = OtelConfig::from_config(&cfg).expect("otel");
+        assert!(otel.metrics.is_none());
+        assert!(otel.logs_url.is_some());
+        assert!(otel.traces_url.ends_with("/v1/traces"));
+
+        for (key, value) in [
+            ("otel_metrics_interval", "0"),
+            ("otel_metrics_interval", "3601"),
+            ("otel_metrics_interval", "soon"),
+            ("otel_logs", "maybe"),
+            ("otel_metrics", "maybe"),
+        ] {
+            let err = resolve(&layers(&CliOverrides::default(), &[(key, s(value))], None))
+                .expect_err(value)
+                .to_string();
+            assert!(err.contains(key), "{err}");
+        }
     }
 }

@@ -7,11 +7,15 @@
 //! - the operational log on stderr (JSON, our crates at `debug`),
 //! - the spans exported over OTLP/HTTP to a local collector (raw protobuf bytes; strings are
 //!   length-prefixed UTF-8, so a sentinel would appear verbatim),
+//! - the log records exported over OTLP/HTTP, decoded: operational records and audit records
+//!   (scope `anvilid.audit`) separately,
+//! - the metrics pushed over OTLP/HTTP (raw bytes, and decoded for their shape),
 //! - the Prometheus text from `/metrics` (on the main port).
 //!
-//! The audit stream on stdout keeps the client IP by design (ARCHITECTURE: audit records carry
-//! the request context); it is checked for every other sentinel and must contain the IP, which
-//! proves the trusted-proxy header reached the server and the IP checks are not vacuous.
+//! The audit stream on stdout and its OTLP copy keep the client IP by design (ARCHITECTURE:
+//! audit records carry the request context); they are checked for every other sentinel and must
+//! contain the IP, which proves the trusted-proxy header reached the server and the IP checks
+//! are not vacuous.
 //!
 //! Flows: setup (admin email and password), admin API token, webhook endpoint create (secret
 //! returned once) and a delivery to a loopback sink, user create, a failed and a successful
@@ -27,6 +31,13 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use anvil_jose::encoding::{b64url, sha256};
+use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
+use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
+use opentelemetry_proto::tonic::common::v1::AnyValue;
+use opentelemetry_proto::tonic::common::v1::any_value::Value as AnyValueKind;
+use opentelemetry_proto::tonic::logs::v1::LogRecord;
+use opentelemetry_proto::tonic::metrics::v1::metric::Data as MetricKind;
+use prost::Message as _;
 use reqwest::header::{HeaderMap, HeaderValue};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -390,11 +401,13 @@ async fn wait_ready(b: &mut Browser, log: &Path) {
 async fn telemetry_carries_no_personal_data_secrets_or_client_ips() {
     // Local collaborators: OTLP collector, webhook sink, CIMD document server.
     let collector = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/v1/traces"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&collector)
-        .await;
+    for signal in ["/v1/traces", "/v1/logs", "/v1/metrics"] {
+        Mock::given(method("POST"))
+            .and(path(signal))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&collector)
+            .await;
+    }
     let sink = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/hook"))
@@ -451,6 +464,8 @@ async fn telemetry_carries_no_personal_data_secrets_or_client_ips() {
         .env("ANVILID_TRUSTED_PROXIES", "127.0.0.1/32")
         .env("ANVILID_METRICS_ON_MAIN_PORT", "true")
         .env("ANVILID_OTEL_ENDPOINT", collector.uri())
+        // Periodic pushes during the run as well as the final one at shutdown.
+        .env("ANVILID_OTEL_METRICS_INTERVAL", "1")
         // Functional flow, not a limiter test (several auth requests from one IP).
         .env("ANVILID_RATE_LIMIT_ENABLED", "false")
         .stdin(Stdio::null())
@@ -716,14 +731,20 @@ async fn telemetry_carries_no_personal_data_secrets_or_client_ips() {
     let stdout = read(&out_log);
     assert!(status.success(), "exit {status}: {stderr}");
 
-    let traces: Vec<u8> = collector
-        .received_requests()
-        .await
-        .expect("recording on")
-        .iter()
-        .filter(|r| r.url.path() == "/v1/traces")
-        .flat_map(|r| r.body.clone())
-        .collect();
+    let requests = collector.received_requests().await.expect("recording on");
+    let bodies = |signal: &str| -> Vec<Vec<u8>> {
+        requests
+            .iter()
+            .filter(|r| r.url.path() == signal)
+            .map(|r| r.body.clone())
+            .collect()
+    };
+    let traces: Vec<u8> = bodies("/v1/traces").concat();
+    let (audit_logs, operational_logs): (Vec<_>, Vec<_>) = exported_logs(&bodies("/v1/logs"))
+        .into_iter()
+        .partition(|(scope, _)| scope == "anvilid.audit");
+    let pushes = bodies("/v1/metrics");
+    let pushed: Vec<u8> = pushes.concat();
 
     // Non-vacuity: each channel carries what it should.
     let has = |hay: &[u8], needle: &str| hay.windows(needle.len()).any(|w| w == needle.as_bytes());
@@ -742,6 +763,13 @@ async fn telemetry_carries_no_personal_data_secrets_or_client_ips() {
         stdout.contains(CLIENT_IP),
         "audit records the client IP from the trusted proxy header: {stdout}"
     );
+    assert!(
+        pushes.len() >= 2,
+        "periodic and final metric pushes expected, got {}",
+        pushes.len()
+    );
+    check_exported_logs(&operational_logs, &audit_logs, &stdout);
+    check_pushed_metrics(&pushes, &metrics);
 
     let mut personal: Vec<(String, String)> = vec![
         ("user email".into(), USER_EMAIL.into()),
@@ -775,6 +803,24 @@ async fn telemetry_carries_no_personal_data_secrets_or_client_ips() {
         if stdout.contains(value.as_str()) {
             leaks.push(format!("{what} in the audit stream"));
         }
+        if operational_logs.iter().any(|(_, r)| encoded_has(r, value)) {
+            leaks.push(format!("{what} in an exported log record"));
+        }
+        if audit_logs.iter().any(|(_, r)| encoded_has(r, value)) {
+            leaks.push(format!("{what} in an exported audit record"));
+        }
+        if has(&pushed, value) {
+            leaks.push(format!("{what} in pushed metrics"));
+        }
+    }
+    if operational_logs
+        .iter()
+        .any(|(_, r)| encoded_has(r, CLIENT_IP))
+    {
+        leaks.push("client IP in an exported log record".into());
+    }
+    if has(&pushed, CLIENT_IP) {
+        leaks.push("client IP in pushed metrics".into());
     }
     if stderr.contains(CLIENT_IP) {
         leaks.push("client IP in the log".into());
@@ -789,4 +835,153 @@ async fn telemetry_carries_no_personal_data_secrets_or_client_ips() {
         leaks.is_empty(),
         "telemetry leaks: {leaks:#?}\n--- stderr ---\n{stderr}\n--- stdout ---\n{stdout}"
     );
+}
+
+/// Every exported log record with its scope name (the tracing target for operational records).
+fn exported_logs(bodies: &[Vec<u8>]) -> Vec<(String, LogRecord)> {
+    bodies
+        .iter()
+        .map(|b| ExportLogsServiceRequest::decode(b.as_slice()).expect("OTLP logs protobuf"))
+        .flat_map(|req| req.resource_logs)
+        .inspect(|rl| {
+            let resource = format!("{:?}", rl.resource);
+            assert!(resource.contains("service.name"), "{resource}");
+        })
+        .flat_map(|rl| rl.scope_logs)
+        .flat_map(|sl| {
+            let scope = sl.scope.map(|s| s.name).unwrap_or_default();
+            sl.log_records.into_iter().map(move |r| (scope.clone(), r))
+        })
+        .collect()
+}
+
+fn string_value(v: Option<&AnyValue>) -> Option<&str> {
+    match v.and_then(|v| v.value.as_ref()) {
+        Some(AnyValueKind::StringValue(s)) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// Whether the protobuf encoding of `record` holds `needle` (strings are length-prefixed UTF-8).
+fn encoded_has(record: &LogRecord, needle: &str) -> bool {
+    let bytes = record.encode_to_vec();
+    bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+}
+
+fn valid_ids(r: &LogRecord) -> bool {
+    r.trace_id.len() == 16
+        && r.span_id.len() == 8
+        && r.trace_id.iter().any(|b| *b != 0)
+        && r.span_id.iter().any(|b| *b != 0)
+}
+
+/// Access lines and audit events are exported with trace ids; audit records carry the domain
+/// marker and exactly the audit JSON of stdout; the exporter stack never logs into its export.
+fn check_exported_logs(
+    operational: &[(String, LogRecord)],
+    audit: &[(String, LogRecord)],
+    stdout: &str,
+) {
+    let access: Vec<_> = operational
+        .iter()
+        .filter(|(scope, _)| scope == "anvil_web::access")
+        .collect();
+    assert!(!access.is_empty(), "no access log records exported");
+    for (_, r) in &access {
+        assert!(valid_ids(r), "access record without trace ids: {r:?}");
+        assert_eq!(r.severity_text, "INFO");
+    }
+    for (scope, r) in operational {
+        assert!(
+            r.attributes.iter().all(|kv| kv.key != "event.domain"),
+            "operational record marked as audit: {r:?}"
+        );
+        let krate = scope.split("::").next().unwrap_or_default();
+        assert!(
+            !krate.starts_with("opentelemetry")
+                && !["reqwest", "hyper", "hyper_util", "h2", "rustls"].contains(&krate),
+            "exporter-internal record exported: {scope}"
+        );
+    }
+
+    let audit_lines: Vec<&str> = stdout.lines().filter(|l| l.starts_with('{')).collect();
+    assert!(!audit.is_empty(), "no audit records exported");
+    assert_eq!(
+        audit.len(),
+        audit_lines.len(),
+        "every audit event on stdout is exported once"
+    );
+    for (_, r) in audit {
+        let domain = r.attributes.iter().find(|kv| kv.key == "event.domain");
+        assert_eq!(
+            string_value(domain.and_then(|kv| kv.value.as_ref())),
+            Some("audit"),
+            "{r:?}"
+        );
+        let body = string_value(r.body.as_ref()).expect("audit JSON body");
+        assert!(
+            audit_lines.contains(&body),
+            "audit body differs from stdout: {body}"
+        );
+        let event: Value = serde_json::from_str(body).expect("audit body is JSON");
+        for field in [
+            "password",
+            "secret",
+            "client_secret",
+            "token",
+            "code",
+            "code_verifier",
+        ] {
+            assert!(
+                event.get(field).is_none(),
+                "secret field {field} in audit record: {body}"
+            );
+        }
+    }
+    assert!(
+        audit.iter().any(|(_, r)| valid_ids(r)),
+        "request-time audit records carry trace ids"
+    );
+    assert!(
+        audit.iter().any(|(_, r)| encoded_has(r, CLIENT_IP)),
+        "audit records keep the client IP, like stdout"
+    );
+}
+
+/// The pushed metrics are the Prometheus metrics, under the same names, with the latency
+/// buckets.
+fn check_pushed_metrics(pushes: &[Vec<u8>], prometheus: &str) {
+    let metrics: Vec<_> = pushes
+        .iter()
+        .map(|b| ExportMetricsServiceRequest::decode(b.as_slice()).expect("OTLP metrics protobuf"))
+        .flat_map(|req| req.resource_metrics)
+        .flat_map(|rm| rm.scope_metrics)
+        .flat_map(|sm| sm.metrics)
+        .collect();
+    for name in ["anvil_http_requests_total", "anvil_tokens_issued_total"] {
+        assert!(metrics.iter().any(|m| m.name == name), "{name} not pushed");
+    }
+    let mut histograms = 0;
+    for m in &metrics {
+        assert!(
+            prometheus.contains(m.name.as_str()),
+            "{} not in /metrics",
+            m.name
+        );
+        if let Some(MetricKind::Histogram(h)) = &m.data
+            && m.name == "anvil_http_request_duration_seconds"
+        {
+            for p in &h.data_points {
+                histograms += 1;
+                assert_eq!(
+                    p.explicit_bounds,
+                    [
+                        0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0
+                    ],
+                    "latency buckets"
+                );
+            }
+        }
+    }
+    assert!(histograms > 0, "no latency histogram pushed");
 }

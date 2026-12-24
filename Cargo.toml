@@ -125,11 +125,18 @@ redis = { version = "1.8.3", default-features = false, features = ["tokio-comp",
 metrics = "0.24.6"
 # No default features: we serve /metrics ourselves (no hyper listener, no push gateway).
 metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
-opentelemetry = { version = "0.33.1", default-features = false, features = ["trace"] }
-opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["trace"] }
+opentelemetry = { version = "0.33.1", default-features = false, features = ["trace", "logs", "metrics"] }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["trace", "logs", "metrics"] }
 # OTLP over HTTP/protobuf on reqwest's blocking client (reqwest gains `blocking` above); no tonic/gRPC.
-opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "logs", "metrics"] }
 tracing-opentelemetry = { version = "0.34.0", default-features = false }
+# tracing events -> OpenTelemetry log records (the OTLP logs signal).
+opentelemetry-appender-tracing = { version = "0.33.1", default-features = false }
+# `Fanout` (Prometheus and OTLP behind the one `metrics` facade) and the key-indexed handle registry.
+metrics-util = { version = "0.20.4", default-features = false, features = ["registry"] }
+# Dev-only: decode the OTLP/HTTP protobuf bodies a test collector receives.
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "trace", "logs", "metrics"] }
+prost = { version = "0.14.1", default-features = false, features = ["std"] }
 # YAML for the declarative tenant config (CLI and startup seeding).
 serde-saphyr = "2.2.0"
 # Attribute JSON Schemas: offline only (no remote $ref resolution).
