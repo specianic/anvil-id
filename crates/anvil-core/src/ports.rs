@@ -120,6 +120,21 @@ pub trait Storage: Send + Sync + 'static {
     /// expire, so code and refresh-token reuse detection keeps working. Returns the number of
     /// rows deleted.
     async fn purge_expired(&self, now: OffsetDateTime) -> Result<u64, StorageError>;
+
+    /// A snapshot of the backend's connection pool(s), summed over every pool it holds (for the
+    /// pool gauges). Never touches the database.
+    fn pool_stats(&self) -> PoolStats;
+}
+
+/// Connection-pool occupancy of a storage backend ([`Storage::pool_stats`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PoolStats {
+    /// Open connections that are idle in the pool.
+    pub idle: u32,
+    /// Open connections currently checked out.
+    pub in_use: u32,
+    /// The most connections the pool(s) may open.
+    pub max_connections: u32,
 }
 
 /// Tenant persistence.

@@ -332,6 +332,36 @@ pub enum SessionAuth {
     AuthenticatorCode,
 }
 
+impl SessionAuth {
+    /// Every variant.
+    pub const ALL: &'static [Self] = &[
+        Self::Password,
+        Self::SecondFactor,
+        Self::Passkey,
+        Self::Federated,
+        Self::FederatedSecondFactor,
+        Self::EmailCode,
+        Self::EmailCodeSecondFactor,
+        Self::RecoveryCode,
+        Self::AuthenticatorCode,
+    ];
+
+    /// Stable name (the web layer's `anvil_sessions_created_total{kind}` label).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Password => "password",
+            Self::SecondFactor => "second_factor",
+            Self::Passkey => "passkey",
+            Self::Federated => "federated",
+            Self::FederatedSecondFactor => "federated_second_factor",
+            Self::EmailCode => "email_code",
+            Self::EmailCodeSecondFactor => "email_code_second_factor",
+            Self::RecoveryCode => "recovery_code",
+            Self::AuthenticatorCode => "authenticator_code",
+        }
+    }
+}
+
 /// `(acr, amr)` of a session: password `[pwd]` + pwd ACR; password plus TOTP or recovery code
 /// `[pwd, otp, mfa]` + MFA ACR; passkey `[hwk|swk, user, mfa]` + MFA ACR, `swk` when the
 /// passkey is backup eligible (synced), `hwk` otherwise; upstream provider `[fed]` + pwd ACR

@@ -1466,7 +1466,12 @@ its schedule with a small random delay.
     method label), `anvil_tokens_issued_total{grant}`, `anvil_refresh_reuse_total`,
     `anvil_jobs_runs_total{job,outcome}`, `anvil_webhook_deliveries_total{outcome}`,
     `anvil_ratelimit_backend_errors_total{operation,reason}`. No database pool metric. Labels are
-    bounded classes only.
+    bounded classes only. After 1.5.0, `anvil_auth_attempts_total` also has `method` (the audit
+    log's sign-in method names, `anvil_core::model::AuthMethod`), and `anvil_build_info{version}`,
+    `anvil_emails_sent_total{kind,outcome}`, `anvil_db_pool_connections{state}`,
+    `anvil_db_pool_max_connections` (sampled through `Storage::pool_stats`),
+    `anvil_sessions_created_total{kind}` and `anvil_upstream_requests_total{operation,outcome}`
+    exist (docs/OPERATIONS.md).
   - Traces: OpenTelemetry is compiled in (no `otel` feature) and enabled by `otel_endpoint`
     (OTLP/HTTP protobuf, batch exporter, flushed at shutdown). Spans cover requests; storage calls
     are not separate spans in 0.4. An incoming `traceparent` is honoured only from

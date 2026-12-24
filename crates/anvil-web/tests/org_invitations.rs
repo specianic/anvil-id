@@ -299,6 +299,7 @@ async fn org_invitation_email_renders() {
         clock: Arc::new(At(now + Duration::seconds(30))),
         from: "AnvilID <noreply@example.test>".to_owned(),
         kek: app.kek_arc(),
+        on_delivery: None,
     };
     assert_eq!(worker.run_once().await.unwrap(), 1);
     let sent = capture.0.lock().unwrap().clone();

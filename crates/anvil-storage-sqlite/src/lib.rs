@@ -50,8 +50,8 @@ use std::time::Duration;
 use anvil_core::ports::{
     AttributeRepo, AuditRepo, BrandingRepo, ClientRepo, ConnectionRepo, FlowRepo, GrantRepo,
     JobRepo, KeyRepo, LogoutRepo, MailSettingsRepo, OrgRepo, OutboxRepo, PasswordProfileRepo,
-    RegistrationRepo, RoleRepo, SessionRepo, SetupRepo, Storage, StorageError, TenantRepo,
-    UserRepo, WebhookRepo,
+    PoolStats, RegistrationRepo, RoleRepo, SessionRepo, SetupRepo, Storage, StorageError,
+    TenantRepo, UserRepo, WebhookRepo,
 };
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
@@ -91,6 +91,8 @@ const PURGE_BATCH: i64 = 1000;
 #[derive(Debug, Clone)]
 pub struct SqliteStorage {
     writer: SqlitePool,
+    /// `sqlite::memory:`: the writer is also the reader (one pool, counted once).
+    single_pool: bool,
     tenants: SqliteTenants,
     users: SqliteUsers,
     clients: SqliteClients,
@@ -128,7 +130,8 @@ impl SqliteStorage {
             .busy_timeout(Duration::from_secs(5))
             .foreign_keys(true);
 
-        let (writer, reader) = if is_memory_url(url) {
+        let single_pool = is_memory_url(url);
+        let (writer, reader) = if single_pool {
             // A shared-cache in-memory DB disappears with its last connection and reports
             // SQLITE_LOCKED (not covered by busy_timeout) across connections: use exactly one
             // connection that never closes, as both writer and reader.
@@ -243,6 +246,7 @@ impl SqliteStorage {
                 writer: writer.clone(),
             },
             writer,
+            single_pool,
         })
     }
 
@@ -320,6 +324,25 @@ impl Storage for SqliteStorage {
     }
     fn password_profiles(&self) -> &dyn PasswordProfileRepo {
         &self.password_profiles
+    }
+
+    /// The writer plus the read-only reader pool (one pool for `sqlite::memory:`).
+    fn pool_stats(&self) -> PoolStats {
+        let pools: &[&SqlitePool] = if self.single_pool {
+            &[&self.writer]
+        } else {
+            &[&self.writer, &self.setup.reader]
+        };
+        pools.iter().fold(PoolStats::default(), |acc, pool| {
+            let idle = u32::try_from(pool.num_idle()).unwrap_or(u32::MAX);
+            PoolStats {
+                idle: acc.idle.saturating_add(idle),
+                in_use: acc.in_use.saturating_add(pool.size().saturating_sub(idle)),
+                max_connections: acc
+                    .max_connections
+                    .saturating_add(pool.options().get_max_connections()),
+            }
+        })
     }
 
     async fn purge_expired(&self, now: time::OffsetDateTime) -> Result<u64, StorageError> {

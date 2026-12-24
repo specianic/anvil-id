@@ -365,6 +365,8 @@ async fn serve(cfg: &Config, extras: ServeExtras) -> anyhow::Result<()> {
     // (OTLP); the Prometheus handle only in the first case, so /metrics stays 404 otherwise.
     let metrics =
         telemetry.install_metrics(cfg.metrics_listen.is_some() || cfg.metrics_on_main_port)?;
+    // A no-op without a recorder.
+    anvil_web::observability::record_build_info(env!("CARGO_PKG_VERSION"));
     let started = startup::start(
         cfg,
         startup::Observability {
@@ -401,6 +403,12 @@ async fn serve(cfg: &Config, extras: ServeExtras) -> anyhow::Result<()> {
         &stop_rx,
     )?;
     jobs::spawn_workers(&mut jobs, started.workers, &stop_rx);
+    // Pool gauges for whichever sink is installed (Prometheus and/or OTLP). Without a recorder
+    // each sample is an in-memory read and a no-op gauge set.
+    jobs.spawn(anvil_web::observability::sample_db_pool(
+        Arc::clone(&started.storage),
+        stop_rx.clone(),
+    ));
     let mut metrics_server = None;
     if let Some(handle) = &metrics {
         jobs.spawn(telemetry::upkeep(handle.clone(), stop_rx.clone()));

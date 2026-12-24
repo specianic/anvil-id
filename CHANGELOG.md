@@ -57,9 +57,23 @@ All notable changes to AnvilID are recorded here. The format follows
   URLs) carry a W3C `traceparent` when trace export is on. Only `traceparent` is sent, never
   `tracestate` or baggage; webhook receivers see a `traceparent` and nothing else. Without
   `otel_endpoint` no trace header is sent.
+- Metrics: `anvil_build_info{version}` (constant 1); `anvil_emails_sent_total{kind,outcome}`
+  (outbox delivery attempts by template kind, `sent` or `failed`);
+  `anvil_db_pool_connections{state}` (`idle`, `in_use`) and `anvil_db_pool_max_connections`,
+  sampled every 5 seconds; `anvil_sessions_created_total{kind}` (sign-in sessions by how the user
+  authenticated, such as `password`, `second_factor`, `passkey`, `federated`, `email_code`);
+  `anvil_upstream_requests_total{operation,outcome}` (calls to upstream identity providers:
+  discovery, JWKS, token exchange and API calls). All labels are closed sets; see
+  [docs/OPERATIONS.md](docs/OPERATIONS.md#metrics).
 
 ### Changed
 
+- Metrics: `anvil_auth_attempts_total` has a `method` label (`password`, `passkey`, `totp`,
+  `recovery_code`, `authenticator_code`, `email_code`), named like the `method` of the
+  `login_succeeded` and `login_failed` audit events. Second-factor checks are the `totp` and
+  `recovery_code` attempts. Queries that sum over `outcome` keep working. Requests for a sign-in
+  email and email verification resends are no longer counted as failed attempts (they are still
+  rate limited).
 - With `otel_endpoint` already set, logs and metrics now flow to the collector as well; set
   `otel_logs = false` and `otel_metrics = false` to keep traces only.
 - Prometheus: every histogram whose name ends in `_seconds` uses the latency buckets (before:

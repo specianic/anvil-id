@@ -34,8 +34,8 @@ mod webhooks;
 use anvil_core::ports::{
     AttributeRepo, AuditRepo, BrandingRepo, ClientRepo, ConnectionRepo, FlowRepo, GrantRepo,
     JobRepo, KeyRepo, LogoutRepo, MailSettingsRepo, OrgRepo, OutboxRepo, PasswordProfileRepo,
-    RegistrationRepo, RoleRepo, SessionRepo, SetupRepo, Storage, StorageError, TenantRepo,
-    UserRepo, WebhookRepo,
+    PoolStats, RegistrationRepo, RoleRepo, SessionRepo, SetupRepo, Storage, StorageError,
+    TenantRepo, UserRepo, WebhookRepo,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -198,6 +198,15 @@ impl Storage for PostgresStorage {
     }
     fn password_profiles(&self) -> &dyn PasswordProfileRepo {
         &self.password_profiles
+    }
+
+    fn pool_stats(&self) -> PoolStats {
+        let idle = u32::try_from(self.pool.num_idle()).unwrap_or(u32::MAX);
+        PoolStats {
+            idle,
+            in_use: self.pool.size().saturating_sub(idle),
+            max_connections: self.pool.options().get_max_connections(),
+        }
     }
 
     async fn purge_expired(&self, now: time::OffsetDateTime) -> Result<u64, StorageError> {

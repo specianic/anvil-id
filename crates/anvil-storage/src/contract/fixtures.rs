@@ -11,16 +11,16 @@ use std::time::Duration as StdDuration;
 
 use anvil_core::model::{
     AccessTokenRecord, ActorKind, Address, ApplicationType, AuditAction, AuditActor, AuditDetails,
-    AuditEvent, AuditEventId, AuditOutcome, AuthRequestId, AuthorizationCode, AuthorizationParams,
-    ClaimsRequest, Client, ClientAuthMethod, ClientId, ClientType, ConsentId, ConsentMode,
-    CredentialId, EmailKind, EmailTemplate, FlowId, FlowKind, GrantType, KeyState, NewAccessToken,
-    NewAuditEvent, NewAuthorizationCode, NewAuthorizationRequest, NewBrowserSession, NewClient,
-    NewConsent, NewEmail, NewFlow, NewPasskey, NewPasswordCredential, NewRefreshToken,
-    NewSelfServiceToken, NewSetupToken, NewSigningKey, NewTenant, NewTokenFamily, NewTotp, NewUser,
-    OutboxId, PasskeyCredential, RecoveryCodeHash, RecoveryNotice, RefreshToken, RegistrationMode,
-    RequestContext, RequestedClaim, SecretHash, SelfServiceKind, SessionId, SigningKeyId,
-    SmtpSettings, SmtpTls, StandardClaims, TenantId, TenantSettings, TokenFamily, TokenFamilyId,
-    TokenFormat, User, UserId, UserStatus, truncate_to_ms,
+    AuditEvent, AuditEventId, AuditOutcome, AuthMethod, AuthRequestId, AuthorizationCode,
+    AuthorizationParams, ClaimsRequest, Client, ClientAuthMethod, ClientId, ClientType, ConsentId,
+    ConsentMode, CredentialId, EmailKind, EmailTemplate, FlowId, FlowKind, GrantType, KeyState,
+    NewAccessToken, NewAuditEvent, NewAuthorizationCode, NewAuthorizationRequest,
+    NewBrowserSession, NewClient, NewConsent, NewEmail, NewFlow, NewPasskey, NewPasswordCredential,
+    NewRefreshToken, NewSelfServiceToken, NewSetupToken, NewSigningKey, NewTenant, NewTokenFamily,
+    NewTotp, NewUser, OutboxId, PasskeyCredential, RecoveryCodeHash, RecoveryNotice, RefreshToken,
+    RegistrationMode, RequestContext, RequestedClaim, SecretHash, SelfServiceKind, SessionId,
+    SigningKeyId, SmtpSettings, SmtpTls, StandardClaims, TenantId, TenantSettings, TokenFamily,
+    TokenFamilyId, TokenFormat, User, UserId, UserStatus, truncate_to_ms,
 };
 use anvil_core::model::{
     AttributeDefinition, ClaimRule, ClientSource, InitialAccessToken, InitialAccessTokenId,
@@ -796,7 +796,7 @@ pub fn new_audit_event(
             Some("Mozilla/5.0 (contract)"),
             Some(format!("trace-{}", short())),
         ),
-        details: AuditDetails::login("password").with(AuditDetails::reason("contract")),
+        details: AuditDetails::login(AuthMethod::Password).with(AuditDetails::reason("contract")),
         webhook: None,
     }
 }

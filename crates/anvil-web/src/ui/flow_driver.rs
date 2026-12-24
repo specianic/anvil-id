@@ -357,7 +357,7 @@ fn count(
             Some(succeeded(single()))
         }
         // Counted for the user the flow reports (the flow state, not the token, is the truth).
-        (Throttle::SecondFactor { .. }, AuthAttempt::SecondFactorFailed { user }) => {
+        (Throttle::SecondFactor { .. }, AuthAttempt::SecondFactorFailed { user, .. }) => {
             let key = LimitKey::User {
                 tenant,
                 user: *user,
@@ -372,7 +372,7 @@ fn count(
                 }),
             })
         }
-        (Throttle::SecondFactor { .. }, AuthAttempt::SecondFactorSucceeded { user }) => {
+        (Throttle::SecondFactor { .. }, AuthAttempt::SecondFactorSucceeded { user, .. }) => {
             Some(succeeded(vec![LimitKey::User {
                 tenant,
                 user: *user,
@@ -669,7 +669,16 @@ pub(crate) async fn submit(
             captcha: false,
         };
     };
-    record_attempt(state, tenant_id, ctx, &counted.keys, counted.success).await;
+    let method = attempt.as_ref().and_then(AuthAttempt::method);
+    record_attempt(
+        state,
+        tenant_id,
+        ctx,
+        &counted.keys,
+        method,
+        counted.success,
+    )
+    .await;
     let (decision, captcha_available) = match &counted.regate {
         Some(g) => (
             Some(guard_attempt(state, &g.strict, &g.loose, g.captcha).await),
@@ -1729,8 +1738,16 @@ mod tests {
             user: UserId::new_v7(),
         };
         let g = gate(&throttle, t, false).expect("gated");
-        let c =
-            count(&throttle, t, &g, &AuthAttempt::SecondFactorFailed { user }).expect("counted");
+        let c = count(
+            &throttle,
+            t,
+            &g,
+            &AuthAttempt::SecondFactorFailed {
+                user,
+                method: anvil_core::model::AuthMethod::Totp,
+            },
+        )
+        .expect("counted");
         assert_eq!(
             c.keys,
             vec![LimitKey::User { tenant: t, user }],

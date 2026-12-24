@@ -63,7 +63,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Router};
 use axum_extra::extract::cookie::CookieJar;
-use secrecy::ExposeSecret as _;
 
 use super::flow_driver::{self, CaptchaAnswer, DriveOutcome, FlowBinding, Throttle};
 use super::login::{
@@ -285,7 +284,7 @@ async fn submit(
             let cookies = state.cookies();
             let jar = CookieJar::new()
                 .add(cookies.clear_flow(&tenant.tenant))
-                .add(cookies.session_cookie(&tenant.tenant, cookie.token.expose_secret()));
+                .add(cookies.new_session_cookie(&tenant.tenant, &cookie));
             let location = security_notice_url(&tenant, &loc, &nav);
             (StatusCode::SEE_OTHER, jar, [(header::LOCATION, location)]).into_response()
         }

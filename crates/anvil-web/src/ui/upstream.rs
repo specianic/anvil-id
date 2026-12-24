@@ -425,7 +425,7 @@ pub(super) async fn outcome_page(
         } => {
             let jar = jar
                 .add(cookies.clear_flow(&tenant.tenant))
-                .add(cookies.session_cookie(&tenant.tenant, cookie.token.expose_secret()));
+                .add(cookies.new_session_cookie(&tenant.tenant, &cookie));
             signed_in_response(state, tenant, loc, continue_to, Some(&cookie.session), jar).await
         }
         UpstreamOutcome::Continue { started, request } => {

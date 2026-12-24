@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use anvil_cache::limiter::{Decision, LimitKey, RouteClass};
 use anvil_core::model::{
-    AuditAction, AuditActor, AuditDetails, AuditOutcome, RequestContext, TenantId,
+    AuditAction, AuditActor, AuditDetails, AuditOutcome, AuthMethod, RequestContext, TenantId,
 };
 use anvil_core::service::audit::AuditService;
 use axum::extract::{Request, State};
@@ -294,18 +294,26 @@ fn key_kind(key: &LimitKey) -> &'static str {
 /// event (actor `system`, details: key kind and lock seconds, never the identifier) is recorded in
 /// `tenant` with the request context. An audit append failure is logged and does not fail the
 /// request.
+///
+/// `method` is the sign-in method of an authentication attempt, counted in
+/// `anvil_auth_attempts_total`; `None` for a limited action that authenticates nothing (an email
+/// send), which only counts against the keys.
 pub async fn record_attempt(
     state: &AppState,
     tenant: TenantId,
     ctx: &RequestContext,
     keys: &[LimitKey],
+    method: Option<AuthMethod>,
     success: bool,
 ) {
-    metrics::counter!(
-        AUTH_ATTEMPTS_TOTAL,
-        "outcome" => if success { "success" } else { "failure" },
-    )
-    .increment(1);
+    if let Some(method) = method {
+        metrics::counter!(
+            AUTH_ATTEMPTS_TOTAL,
+            "method" => method.as_str(),
+            "outcome" => if success { "success" } else { "failure" },
+        )
+        .increment(1);
+    }
     let limiter = state.limiter();
     for key in keys {
         if success {

@@ -121,7 +121,7 @@ use super::engine::{
 };
 use super::form::{FieldKind, FormDescription, FormMessage, MessageLevel};
 use super::upstream::{PendingLink, PendingUpstream};
-use crate::model::{ConnectionId, MfaPolicy, SessionId, UserId, normalize_email};
+use crate::model::{AuthMethod, ConnectionId, MfaPolicy, SessionId, UserId, normalize_email};
 use crate::policy::mfa::{AcrRequest, MfaRequirement, mfa_requirement};
 
 /// Id of the second-factor form.
@@ -311,6 +311,14 @@ pub enum PasskeyFallback {
 impl PasskeyFallback {
     /// Every fallback, in the order the page offers them.
     pub const ALL: [Self; 2] = [Self::AuthenticatorCode, Self::RecoveryCode];
+
+    /// The sign-in method of this fallback in the audit log and metrics.
+    pub fn method(self) -> AuthMethod {
+        match self {
+            Self::AuthenticatorCode => AuthMethod::AuthenticatorCode,
+            Self::RecoveryCode => AuthMethod::RecoveryCode,
+        }
+    }
 
     /// The login step of this fallback.
     pub fn step(self) -> LoginStep {

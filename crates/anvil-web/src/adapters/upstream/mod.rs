@@ -27,6 +27,7 @@ use secrecy::SecretString;
 
 use crate::adapters::jwks;
 use crate::adapters::outbound::OutboundClient;
+use crate::observability::{UpstreamOperation, record_upstream};
 
 /// The upstream adapter handle held by [`crate::state::AppState`]. Cheap to clone; clones share
 /// the discovery and JWKS caches.
@@ -63,18 +64,22 @@ impl UpstreamHttp {
 #[async_trait::async_trait]
 impl UpstreamClient for UpstreamHttp {
     async fn metadata(&self, issuer: &str) -> Result<ProviderMetadata, UpstreamError> {
-        self.discovery.get(&self.outbound, issuer).await
+        let result = self.discovery.get(&self.outbound, issuer).await;
+        record_upstream(UpstreamOperation::Discovery, result)
     }
 
     async fn jwks(&self, jwks_uri: &str, force_refresh: bool) -> Result<Jwks, UpstreamError> {
-        self.jwks
+        let result = self
+            .jwks
             .get(&self.outbound, jwks_uri, force_refresh)
             .await
-            .map(|set| (*set).clone())
+            .map(|set| (*set).clone());
+        record_upstream(UpstreamOperation::Jwks, result)
     }
 
     async fn exchange_code(&self, exchange: &CodeExchange) -> Result<TokenSet, UpstreamError> {
-        token::exchange_code(&self.outbound, exchange).await
+        let result = token::exchange_code(&self.outbound, exchange).await;
+        record_upstream(UpstreamOperation::Token, result)
     }
 
     async fn get_json(
@@ -83,7 +88,8 @@ impl UpstreamClient for UpstreamHttp {
         bearer: &SecretString,
         profile: ApiProfile,
     ) -> Result<serde_json::Value, UpstreamError> {
-        api::get_json(&self.outbound, url, bearer, profile).await
+        let result = api::get_json(&self.outbound, url, bearer, profile).await;
+        record_upstream(UpstreamOperation::Api, result)
     }
 }
 

@@ -441,7 +441,45 @@ async fn live_request(app: &TestApp) -> String {
 }
 
 /// Label names and values the metrics may carry (bounded by construction).
-const LABEL_NAMES: &[&str] = &["route_class", "status_class", "outcome", "job", "grant"];
+const LABEL_NAMES: &[&str] = &[
+    "route_class",
+    "status_class",
+    "outcome",
+    "job",
+    "grant",
+    "method",
+    "kind",
+    "state",
+    "operation",
+];
+
+/// The harness clock's current time, frozen (the outbox worker only reads it).
+struct Frozen(time::OffsetDateTime);
+
+impl Clock for Frozen {
+    fn now(&self) -> time::OffsetDateTime {
+        self.0
+    }
+}
+
+/// One batch of the production outbox worker, wired to the email metric like the binary, with
+/// the development mailbox as transport. Returns how many emails were sent.
+async fn deliver_outbox(app: &TestApp) -> usize {
+    use anvil_mail::{DevMailbox, EmailRenderer, MailTransport, OutboxWorker, StorageOutbox};
+    let clock = Arc::new(Frozen(app.clock().now()));
+    let mailbox = DevMailbox::new(50, Arc::clone(&clock) as Arc<dyn Clock>);
+    let worker = OutboxWorker {
+        source: Arc::new(StorageOutbox(app.storage_arc())),
+        transport: Some(Arc::new(mailbox.clone()) as Arc<dyn MailTransport>),
+        transports: Arc::new(mailbox),
+        renderer: EmailRenderer::embedded(),
+        clock,
+        from: "AnvilID <noreply@example.test>".to_owned(),
+        kek: app.kek_arc(),
+        on_delivery: Some(anvil_web::observability::record_email),
+    };
+    worker.run_once().await.expect("outbox batch")
+}
 
 #[tokio::test]
 async fn metrics_labels_are_bounded_and_free_of_identifiers() {
@@ -449,6 +487,11 @@ async fn metrics_labels_are_bounded_and_free_of_identifiers() {
     let app = TestApp::new().await;
     let acme = token_support::acme(&app).await;
     ui_helpers::register(&app, "", EMAIL, PASSWORD).await;
+    // The registration's verification email, through the production worker and its hook.
+    let sent = deliver_outbox(&app).await;
+    assert!(sent >= 1, "registration queues a verification email");
+    // The pool gauges, sampled from the test storage.
+    anvil_web::observability::record_pool_stats(app.storage().pool_stats());
     let request = live_request(&app).await;
 
     // A login page, a failed and a successful login.
@@ -505,11 +548,27 @@ async fn metrics_labels_are_bounded_and_free_of_identifiers() {
         "{rendered}"
     );
     assert!(
-        capture.value("anvil_auth_attempts_total{outcome=\"failure\"}") >= 1,
+        capture.value("anvil_auth_attempts_total{method=\"password\",outcome=\"failure\"}") >= 1,
         "{rendered}"
     );
     assert!(
-        capture.value("anvil_auth_attempts_total{outcome=\"success\"}") >= 1,
+        capture.value("anvil_auth_attempts_total{method=\"password\",outcome=\"success\"}") >= 1,
+        "{rendered}"
+    );
+    assert!(
+        capture.value("anvil_sessions_created_total{kind=\"password\"}") >= 1,
+        "{rendered}"
+    );
+    assert!(
+        capture.value("anvil_emails_sent_total{kind=\"verification\",outcome=\"sent\"}") >= 1,
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("anvil_db_pool_max_connections{}"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("anvil_db_pool_connections{state=\"idle\"}"),
         "{rendered}"
     );
     assert!(

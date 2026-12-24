@@ -351,6 +351,50 @@ str_enum!(AuditAction {
     OrgInvitationDeclined => "org_invitation_declined",
 });
 
+/// How a sign-in (or a sign-in step) authenticated: the `method` of `login_succeeded`,
+/// `login_failed`, `second_factor_failed` and `step_up_completed` audit events
+/// ([`AuditDetails::login`]). The one list of sign-in methods: the web layer's
+/// `anvil_auth_attempts_total{method}` label uses the same names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AuthMethod {
+    Password,
+    /// A passkey assertion (primary sign-in, or a passkey second factor that succeeded).
+    Passkey,
+    /// A refused passkey registration at the enrolment step.
+    PasskeyEnrolment,
+    /// A refused passkey assertion at the second-factor step.
+    PasskeySecondFactor,
+    /// An authenticator-app (TOTP) code.
+    Totp,
+    /// A recovery code (second factor, or the single-factor "Lost your passkey?" sign-in).
+    RecoveryCode,
+    /// An authenticator-app code as the only factor of a passwordless user ("Use your
+    /// authenticator app", a passkey fallback).
+    AuthenticatorCode,
+    /// An emailed one-time code.
+    EmailCode,
+    /// An emailed sign-in link.
+    MagicLink,
+    /// An upstream identity provider (OIDC, OAuth2 or SAML connection).
+    Upstream,
+    /// The sign-in right after registering through an organization invitation.
+    InvitationRegistration,
+}
+
+str_enum!(AuthMethod {
+    Password => "password",
+    Passkey => "passkey",
+    PasskeyEnrolment => "passkey_enrolment",
+    PasskeySecondFactor => "passkey_second_factor",
+    Totp => "totp",
+    RecoveryCode => "recovery_code",
+    AuthenticatorCode => "authenticator_code",
+    EmailCode => "email_code",
+    MagicLink => "magic_link",
+    Upstream => "upstream",
+    InvitationRegistration => "invitation_registration",
+});
+
 /// Structured event details. Only typed constructors build it, and none of them accepts a
 /// secret, token, code or password; values are identifiers, enum names and counts.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -362,9 +406,9 @@ impl AuditDetails {
         Self::default()
     }
 
-    /// Sign-in method (`password`, `passkey`, `totp`, `recovery_code`, ...).
-    pub fn login(method: &'static str) -> Self {
-        Self::one("method", Value::from(method))
+    /// Sign-in method ([`AuthMethod`]).
+    pub fn login(method: AuthMethod) -> Self {
+        Self::one("method", Value::from(method.as_str()))
     }
 
     /// A signing key by kid and algorithm.
@@ -690,7 +734,13 @@ mod tests {
         assert_eq!(d.as_map()["alg"], "RS256");
         assert_eq!(d.as_map()["reason"], "scheduled");
         assert!(AuditDetails::empty().is_empty());
-        assert_eq!(AuditDetails::login("passkey").as_map()["method"], "passkey");
+        assert_eq!(
+            AuditDetails::login(AuthMethod::Passkey).as_map()["method"],
+            "passkey"
+        );
+        for m in AuthMethod::ALL {
+            assert_eq!(AuthMethod::parse(m.as_str()), Some(*m));
+        }
         assert_eq!(AuditDetails::count("sessions", 3).as_map()["sessions"], 3);
         let l = AuditDetails::link("google", "auto");
         assert_eq!(l.as_map()["connection"], "google");

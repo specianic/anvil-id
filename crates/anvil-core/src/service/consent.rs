@@ -1029,6 +1029,9 @@ mod tests {
         async fn purge_expired(&self, _: OffsetDateTime) -> Result<u64, StorageError> {
             unsupported()
         }
+        fn pool_stats(&self) -> crate::ports::PoolStats {
+            crate::ports::PoolStats::default()
+        }
     }
 
     struct FixedClock;

@@ -32,6 +32,7 @@ use super::audit::AuditService;
 use super::flow::{BindingError, check_binding};
 use super::tenant::admin_page;
 use crate::error::CoreError;
+use crate::flow::engine::SessionAuth;
 use crate::flow::settings::SettingsState;
 use crate::model::{
     AuditAction, AuditActor, AuditDetails, AuditOutcome, BrowserSession, FlowKind,
@@ -116,6 +117,8 @@ pub fn next_idle_expiry(now: OffsetDateTime, expires_at: OffsetDateTime) -> Offs
 pub struct NewSessionCookie {
     pub token: SecretString,
     pub session: BrowserSession,
+    /// How the user signed in (the kind the web layer counts the new session under).
+    pub auth: SessionAuth,
 }
 
 impl std::fmt::Debug for NewSessionCookie {
@@ -137,11 +140,17 @@ pub struct SessionService {
 impl SessionService {
     /// Creates a session for `user`. If `replaces` is given, that session is revoked first. The
     /// client IP and user agent of `ctx` are stored with the session (shown on the sessions
-    /// page).
+    /// page). `auth` is how the user signed in; it travels on the returned cookie only (the
+    /// session stores the `acr` and `amr` derived from it).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the sign-in kind travels with the session it creates"
+    )]
     pub async fn create(
         &self,
         tenant: TenantId,
         user: UserId,
+        auth: SessionAuth,
         acr: &str,
         amr: &[String],
         replaces: Option<SessionId>,
@@ -187,6 +196,7 @@ impl SessionService {
         Ok(NewSessionCookie {
             token: SecretString::from(token),
             session,
+            auth,
         })
     }
 
@@ -552,6 +562,7 @@ mod tests {
                 ip: None,
                 user_agent: None,
             },
+            auth: SessionAuth::Password,
         };
         assert!(!format!("{c:?}").contains("cookie-secret"));
     }
@@ -1204,6 +1215,9 @@ mod service_tests {
         }
         async fn purge_expired(&self, _now: OffsetDateTime) -> Result<u64, StorageError> {
             Err(StorageError::Unsupported("fake: purge"))
+        }
+        fn pool_stats(&self) -> crate::ports::PoolStats {
+            crate::ports::PoolStats::default()
         }
     }
 

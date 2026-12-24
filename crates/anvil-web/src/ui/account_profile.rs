@@ -969,7 +969,15 @@ async fn verify_submit(
     let message = match result {
         Ok(VerificationResend::Sent) => {
             // Every send counts: the limiter allows a few, then backs off.
-            record_attempt(&state, tenant.tenant.id, &ctx, &[strict, loose], false).await;
+            record_attempt(
+                &state,
+                tenant.tenant.id,
+                &ctx,
+                &[strict, loose],
+                None,
+                false,
+            )
+            .await;
             "account.verification_sent"
         }
         Ok(VerificationResend::AlreadyVerified) => "account.verification_already",
@@ -1097,7 +1105,15 @@ async fn resend_submit(
         .await;
     if result.is_ok() {
         let (strict, loose) = keys;
-        record_attempt(&state, tenant.tenant.id, &ctx, &[strict, loose], false).await;
+        record_attempt(
+            &state,
+            tenant.tenant.id,
+            &ctx,
+            &[strict, loose],
+            None,
+            false,
+        )
+        .await;
     }
     pending_answer(
         &state,

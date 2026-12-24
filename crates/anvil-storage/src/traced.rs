@@ -182,6 +182,11 @@ impl Storage for TracedStorage {
         let span = db_span!(self.system, "db.storage.purge_expired", "purge_expired");
         self.inner.purge_expired(now).instrument(span).await
     }
+
+    /// No span: an in-memory read of the inner backend's pools, no database call.
+    fn pool_stats(&self) -> PoolStats {
+        self.inner.pool_stats()
+    }
 }
 
 traced_repo! {

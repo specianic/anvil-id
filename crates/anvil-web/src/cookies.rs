@@ -19,7 +19,9 @@
 //! No cookie ever has a `Domain` attribute.
 
 use anvil_core::model::Tenant;
+use anvil_core::service::session::NewSessionCookie;
 use axum_extra::extract::cookie::{Cookie, SameSite};
+use secrecy::ExposeSecret as _;
 use time::Duration;
 
 /// Builds and names the session and flow cookies.
@@ -79,8 +81,15 @@ impl CookiePolicy {
     /// Browser session cookie (SameSite=Lax so the authorize redirect from a relying party
     /// carries it). A session cookie in the browser sense: no `Max-Age`; the server enforces
     /// idle and absolute expiry.
-    pub fn session_cookie(&self, t: &Tenant, value: &str) -> Cookie<'static> {
+    fn session_cookie(&self, t: &Tenant, value: &str) -> Cookie<'static> {
         self.build(self.session_name(t), value.to_owned(), SameSite::Lax)
+    }
+
+    /// The cookie of a session a sign-in just created: the one way a session cookie is issued,
+    /// so it also counts the session (`anvil_sessions_created_total{kind}`).
+    pub fn new_session_cookie(&self, t: &Tenant, created: &NewSessionCookie) -> Cookie<'static> {
+        crate::observability::record_session_created(created.auth);
+        self.session_cookie(t, created.token.expose_secret())
     }
 
     /// Self-service flow cookie (SameSite=Strict).

@@ -178,7 +178,15 @@ async fn sign_in<'a>(
 ) -> (SessionId, Browser<'a>) {
     let ctx = RequestContext::new(Some(ip.parse().expect("ip")), Some(ua), None);
     let created = sessions(app)
-        .create(tenant(app).id, user, "", &["pwd".into()], None, &ctx)
+        .create(
+            tenant(app).id,
+            user,
+            anvil_core::flow::engine::SessionAuth::Password,
+            "",
+            &["pwd".into()],
+            None,
+            &ctx,
+        )
         .await
         .expect("session created");
     let browser = Browser::new(

@@ -488,6 +488,7 @@ pub fn spawn(
         clock: Arc::clone(clock),
         from: cfg.smtp_from.clone(),
         kek: Arc::clone(kek),
+        on_delivery: Some(anvil_web::observability::record_email),
     };
     spawn_workers(&mut jobs, vec![Box::new(worker)], shutdown);
     Ok(jobs)

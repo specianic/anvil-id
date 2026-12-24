@@ -405,7 +405,7 @@ async fn totp_code_signs_in_once_and_a_replay_is_rejected() {
     assert_eq!(s.acr, ACR_MFA);
     assert!(matches!(
         r.attempt,
-        Some(AuthAttempt::SecondFactorSucceeded { user }) if user == fx.user
+        Some(AuthAttempt::SecondFactorSucceeded { user, .. }) if user == fx.user
     ));
 
     // The same code (same time step) again: rejected, the step stays.
@@ -416,7 +416,7 @@ async fn totp_code_signs_in_once_and_a_replay_is_rejected() {
     assert_eq!(error_keys(&r), vec!["login.second_factor_invalid"]);
     assert!(matches!(
         r.attempt,
-        Some(AuthAttempt::SecondFactorFailed { user }) if user == fx.user
+        Some(AuthAttempt::SecondFactorFailed { user, .. }) if user == fx.user
     ));
     // A wrong code as well.
     let r = fx

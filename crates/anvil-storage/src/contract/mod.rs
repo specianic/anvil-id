@@ -175,6 +175,8 @@ macro_rules! storage_contract_tests {
             // purge
             purge_expired_removes_only_expired_rows,
             purge_expired_removes_expired_token_families,
+            // pool stats
+            pool_stats_are_consistent,
             // ---- Phase 3 (plan 03-02); backends implement them in 03-05 / 03-06 ----
             // clients and sessions: new columns
             client_phase3_fields_round_trip,

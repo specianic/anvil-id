@@ -565,6 +565,7 @@ async fn sign_in(app: &TestApp, user: &str, ua: &str) -> (SessionId, String) {
         .create(
             tenant.id,
             UserId(user.parse().unwrap()),
+            anvil_core::flow::engine::SessionAuth::Password,
             "",
             &["pwd".into()],
             None,

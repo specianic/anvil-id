@@ -165,7 +165,14 @@ pub struct OutboxWorker {
     pub from: String,
     /// Opens the sealed outbox payloads.
     pub kek: Arc<Kek>,
+    /// Told the outcome of every delivery attempt (the binary passes the web layer's email
+    /// metric, `anvil_web::observability::record_email`).
+    pub on_delivery: Option<DeliveryHook>,
 }
+
+/// Called once per delivery attempt with the row's template kind (`None` for a template name
+/// that is no [`EmailKind`]) and whether the message was handed to the transport.
+pub type DeliveryHook = fn(Option<EmailKind>, bool);
 
 /// Why one delivery failed. The message of each variant is what `last_error` records.
 enum DeliveryError {
@@ -256,7 +263,11 @@ impl OutboxWorker {
         let mut sent = 0;
         async {
             for row in rows {
-                match self.deliver(&row).await {
+                let delivered = self.deliver(&row).await;
+                if let Some(hook) = self.on_delivery {
+                    hook(EmailKind::parse(&row.template), delivered.is_ok());
+                }
+                match delivered {
                     Ok(()) => {
                         sent += 1;
                         if let Err(e) = repo.mark_sent(row.id, self.clock.now()).await {

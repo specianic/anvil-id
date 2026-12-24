@@ -322,17 +322,48 @@ over OTLP ([OpenTelemetry](#opentelemetry)); without either, the metric calls ar
 | `anvil_http_requests_total` | counter | `route_class`, `status_class` |
 | `anvil_http_request_duration_seconds` | histogram (1 ms to 5 s buckets) | `route_class` |
 | `anvil_ratelimit_rejections_total` | counter | `route_class` |
-| `anvil_auth_attempts_total` | counter | `outcome` (`success`, `failure`) |
+| `anvil_auth_attempts_total` | counter | `method`, `outcome` (`success`, `failure`) |
 | `anvil_tokens_issued_total` | counter | `grant` |
 | `anvil_refresh_reuse_total` | counter | none |
 | `anvil_jobs_runs_total` | counter | `job`, `outcome` (`ran`, `lease_held`, `lease_error`) |
 | `anvil_webhook_deliveries_total` | counter | `outcome` (`delivered`, `retry`, `failed`, `disabled`) |
 | `anvil_ratelimit_backend_errors_total` | counter | `operation`, `reason` |
+| `anvil_build_info` | gauge (always 1) | `version` |
+| `anvil_emails_sent_total` | counter | `kind`, `outcome` (`sent`, `failed`) |
+| `anvil_db_pool_connections` | gauge (sampled every 5 s) | `state` (`idle`, `in_use`) |
+| `anvil_db_pool_max_connections` | gauge (sampled every 5 s) | none |
+| `anvil_sessions_created_total` | counter | `kind` |
+| `anvil_upstream_requests_total` | counter | `operation`, `outcome` |
 
 `route_class` is one of `auth`, `token`, `admin`, `default`, `health`, `metrics`, `console`,
-`assets`; `status_class` is `1xx` to `5xx` (or `other`). Labels are bounded on purpose: no
-tenant slugs, client ids, paths with ids, email addresses or IP addresses appear in metrics. The
-names and their owners are defined in one place, `anvil_web::observability`.
+`assets`; `status_class` is `1xx` to `5xx` (or `other`). The other labels:
+
+- `anvil_auth_attempts_total` `method`: `password`, `passkey`, `totp`, `recovery_code` (second
+  factor or the "Lost your passkey?" sign-in), `authenticator_code` (an authenticator-app code as
+  the only factor of a user without a password), `email_code`. The names are those of the `method`
+  in `login_succeeded` and `login_failed` audit events. Attempts are the rate-limited ones;
+  sign-ins through an upstream provider, a magic link or an invitation are not attempts, but
+  they appear in `anvil_sessions_created_total`. Second-factor checks are the `totp` and
+  `recovery_code` attempts; there is no separate MFA metric.
+- `anvil_emails_sent_total` `kind`: the template, `verification`, `recovery`, `invitation`,
+  `password_changed`, `recovery_code_used`, `login_code`, `email_change`, `email_changed`,
+  `org_invitation` (or `other`). A `failed` attempt is retried with backoff, so one email can
+  fail several times before it is sent.
+- `anvil_sessions_created_total` `kind`: how the user signed in, `password`, `second_factor`
+  (password and an authenticator-app or recovery code), `passkey`, `federated` (an upstream
+  OIDC, OAuth2 or SAML provider), `federated_second_factor`, `email_code` (code or magic link),
+  `email_code_second_factor`, `recovery_code`, `authenticator_code` (both on their own, without
+  a password or passkey).
+- `anvil_db_pool_*`: summed over the backend's pools (SQLite files have one writer and a
+  read-only reader pool). `in_use` near `anvil_db_pool_max_connections` for a long time means
+  requests wait for a connection: raise `database_max_connections` (Postgres) or add nodes.
+- `anvil_upstream_requests_total` `operation`: `discovery`, `jwks`, `token`, `api`; `outcome`:
+  `ok`, `blocked` (SSRF guard), `network`, `timeout`, `status` (unexpected HTTP status),
+  `too_large`, `invalid_response`. Discovery and JWKS calls can be answered from the cache.
+
+Labels are bounded on purpose: no tenant slugs, client ids, user ids, paths with ids, email
+addresses or IP addresses appear in metrics. The names and their owners are defined in one place,
+`anvil_web::observability`.
 
 ## OpenTelemetry
 

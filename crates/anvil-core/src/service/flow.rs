@@ -178,9 +178,9 @@ use crate::flow::login::{
 use crate::flow::settings::normalize_label;
 use crate::flow::upstream::{PendingLink, upstream_aad};
 use crate::model::{
-    ActorKind, AuditAction, AuditActor, AuditDetails, AuditOutcome, AuthRequestId, BrowserSession,
-    Connection, ConnectionKind, CounterOutcome, CredentialId, CredentialKind, Flow, FlowId,
-    FlowKind, HashProfileMaterial, NewEmail, NewFlow, NewPasskey, NewPasswordCredential,
+    ActorKind, AuditAction, AuditActor, AuditDetails, AuditOutcome, AuthMethod, AuthRequestId,
+    BrowserSession, Connection, ConnectionKind, CounterOutcome, CredentialId, CredentialKind, Flow,
+    FlowId, FlowKind, HashProfileMaterial, NewEmail, NewFlow, NewPasskey, NewPasswordCredential,
     NewSelfServiceToken, NewUser, OrgId, OutboxId, PasskeyCredential, RecoveryCodeHash,
     RecoveryNotice, RequestContext, SecretHash, SelfServiceKind, SessionId, StandardClaims,
     TOTP_SEED_PURPOSE, Tenant, TenantId, TotpCredential, User, UserId, UserStatus, credential_aad,
@@ -295,12 +295,14 @@ pub enum AuthAttempt {
         ident_hash: [u8; 32],
         user: UserId,
     },
-    /// Wrong, replayed or malformed TOTP or recovery code.
+    /// Wrong, replayed or malformed TOTP or recovery code (`method`: which of the two).
     SecondFactorFailed {
         user: UserId,
+        method: AuthMethod,
     },
     SecondFactorSucceeded {
         user: UserId,
+        method: AuthMethod,
     },
     /// Any rejected passkey assertion.
     PasskeyFailed,
@@ -326,6 +328,7 @@ pub enum AuthAttempt {
     /// Keyed like a password attempt.
     PasskeyFallbackFailed {
         ident_hash: [u8; 32],
+        fallback: PasskeyFallback,
     },
     /// A code of `fallback` signed `user` in (single factor).
     PasskeyFallbackSucceeded {
@@ -333,6 +336,28 @@ pub enum AuthAttempt {
         user: UserId,
         fallback: PasskeyFallback,
     },
+}
+
+impl AuthAttempt {
+    /// The sign-in method this attempt authenticated with, as the audit log names it. `None`
+    /// for [`Self::EmailCodeSent`]: requesting an email is rate limited but authenticates
+    /// nothing.
+    pub fn method(&self) -> Option<AuthMethod> {
+        match self {
+            Self::PasswordFailed { .. } | Self::PasswordSucceeded { .. } => {
+                Some(AuthMethod::Password)
+            }
+            Self::SecondFactorFailed { method, .. }
+            | Self::SecondFactorSucceeded { method, .. } => Some(*method),
+            Self::PasskeyFailed | Self::PasskeySucceeded { .. } => Some(AuthMethod::Passkey),
+            Self::EmailCodeSent { .. } => None,
+            Self::EmailCodeFailed { .. } | Self::EmailCodeSucceeded { .. } => {
+                Some(AuthMethod::EmailCode)
+            }
+            Self::PasskeyFallbackFailed { fallback, .. }
+            | Self::PasskeyFallbackSucceeded { fallback, .. } => Some(fallback.method()),
+        }
+    }
 }
 
 /// SHA-256 of a normalised login identifier (the rate-limit key; never stored or logged).
@@ -905,7 +930,7 @@ struct Exec<'a> {
     subject: Option<User>,
     attempt: Option<AuthAttempt>,
     /// Login method for the audit log (`password`, `totp`, `recovery_code`, `passkey`).
-    method: &'static str,
+    method: AuthMethod,
     passkey_backup_eligible: bool,
     /// Recovery codes of a second factor enrolled in this submission.
     recovery_codes: Vec<SecretString>,
@@ -1120,7 +1145,7 @@ impl FlowService {
         cx: &FlowContext<'_>,
         exec: &Exec<'_>,
         state: &FlowState,
-        method: &'static str,
+        method: AuthMethod,
     ) -> Result<Step, CoreError> {
         let FlowState::Login(s) = state else {
             return Err(CoreError::Internal("local sign-in outside a login".into()));
@@ -1639,7 +1664,7 @@ impl FlowService {
             current_session,
             subject: Some(user),
             attempt: Some(AuthAttempt::PasskeySucceeded { user: user_id }),
-            method: "passkey",
+            method: AuthMethod::Passkey,
             passkey_backup_eligible: registered.backup_eligible,
             recovery_codes: Vec::new(),
             csrf_token,
@@ -1669,8 +1694,12 @@ impl FlowService {
         user: Option<UserId>,
     ) -> Result<SubmitResult, CoreError> {
         if let Some(user) = user {
-            self.audit_login_failed(cx, Some(user), AuditDetails::login("passkey_enrolment"))
-                .await?;
+            self.audit_login_failed(
+                cx,
+                Some(user),
+                AuditDetails::login(AuthMethod::PasskeyEnrolment),
+            )
+            .await?;
         }
         let state = FlowState::Login(state.clone());
         let form = match &state {
@@ -1851,7 +1880,7 @@ impl FlowService {
             current_session,
             subject: Some(user),
             attempt: Some(AuthAttempt::PasskeySucceeded { user: user_id }),
-            method: "passkey",
+            method: AuthMethod::Passkey,
             passkey_backup_eligible: verified.backup_eligible,
             recovery_codes: Vec::new(),
             csrf_token,
@@ -1881,8 +1910,12 @@ impl FlowService {
         user: Option<UserId>,
     ) -> Result<SubmitResult, CoreError> {
         if let Some(user) = user {
-            self.audit_login_failed(cx, Some(user), AuditDetails::login("passkey_second_factor"))
-                .await?;
+            self.audit_login_failed(
+                cx,
+                Some(user),
+                AuditDetails::login(AuthMethod::PasskeySecondFactor),
+            )
+            .await?;
         }
         let form = match state.step {
             LoginStep::SecondFactor { methods, .. } => second_factor_passkey_failed(methods),
@@ -1952,7 +1985,7 @@ impl FlowService {
             current_session,
             subject: None,
             attempt: None,
-            method: "password",
+            method: AuthMethod::Password,
             passkey_backup_eligible: false,
             recovery_codes: Vec::new(),
             csrf_token,
@@ -2620,7 +2653,7 @@ impl FlowService {
             user,
             current_session,
             SessionAuth::Federated,
-            "upstream",
+            AuthMethod::Upstream,
             link,
         )
         .await
@@ -2642,7 +2675,7 @@ impl FlowService {
         user: &User,
         current_session: Option<SessionId>,
         auth: SessionAuth,
-        method: &'static str,
+        method: AuthMethod,
         link: Option<PendingLink>,
     ) -> Result<UpstreamPrimary, CoreError> {
         let tenant = cx.tenant.id;
@@ -2767,7 +2800,8 @@ impl FlowService {
             self.audit_login_failed(
                 cx,
                 None,
-                AuditDetails::login("magic_link").with(AuditDetails::reason("sso_required")),
+                AuditDetails::login(AuthMethod::MagicLink)
+                    .with(AuditDetails::reason("sso_required")),
             )
             .await?;
             return Ok(EmailLinkOutcome::Rejected(USE_SSO));
@@ -2800,7 +2834,7 @@ impl FlowService {
             None => None,
         };
         let Some(user) = user else {
-            self.audit_login_failed(cx, ec.user_id, AuditDetails::login("magic_link"))
+            self.audit_login_failed(cx, ec.user_id, AuditDetails::login(AuthMethod::MagicLink))
                 .await?;
             return Ok(EmailLinkOutcome::Rejected(email_code::LINK_INVALID));
         };
@@ -2821,7 +2855,7 @@ impl FlowService {
                     &user,
                     current_session,
                     SessionAuth::EmailCode,
-                    "magic_link",
+                    AuthMethod::MagicLink,
                     None,
                 )
                 .await?
@@ -2853,7 +2887,9 @@ impl FlowService {
         // A domain that forces SSO: refused before any account lookup (nothing is sent).
         if self.local_sign_in_refused(tenant, email).await? {
             let state = FlowState::Login(s);
-            return self.refuse_local(cx, exec, &state, "email_code").await;
+            return self
+                .refuse_local(cx, exec, &state, AuthMethod::EmailCode)
+                .await;
         }
         // The same work for every address: lookup, code, link token, both hashes. Only an active
         // account with a verified address gets the email: an unverified address may not belong to
@@ -2892,7 +2928,9 @@ impl FlowService {
         let target = link_target(&self.kek, tenant, exec.flow.id, link);
         if self.local_sign_in_refused(tenant, &email).await? {
             let state = FlowState::Login(s);
-            return self.refuse_local(cx, exec, &state, "email_code").await;
+            return self
+                .refuse_local(cx, exec, &state, AuthMethod::EmailCode)
+                .await;
         }
         let user = match target {
             Some(id) => self.storage.users().get(tenant, id).await?,
@@ -3028,7 +3066,12 @@ impl FlowService {
         // The domain forces SSO now (a code sent before the org turned passwords off).
         if self.local_sign_in_refused(tenant, &ec.email).await? {
             return self
-                .refuse_local(cx, exec, &FlowState::Login(s.clone()), "email_code")
+                .refuse_local(
+                    cx,
+                    exec,
+                    &FlowState::Login(s.clone()),
+                    AuthMethod::EmailCode,
+                )
                 .await;
         }
         let subject = email_code::limit_subject(&self.kek, tenant, &ec.email, ec.user_id);
@@ -3058,7 +3101,7 @@ impl FlowService {
         };
         if let Some(user) = user {
             exec.attempt = Some(AuthAttempt::EmailCodeSucceeded { subject: user.id });
-            exec.method = "email_code";
+            exec.method = AuthMethod::EmailCode;
             exec.subject = Some(user);
             return Ok(Step::Continue);
         }
@@ -3069,7 +3112,7 @@ impl FlowService {
         };
         if matches!(check, Check::Wrong { .. } | Check::Accepted) {
             exec.attempt = Some(AuthAttempt::EmailCodeFailed { subject });
-            self.audit_login_failed(cx, ec.user_id, AuditDetails::login("email_code"))
+            self.audit_login_failed(cx, ec.user_id, AuditDetails::login(AuthMethod::EmailCode))
                 .await?;
         }
         let f = email_code::form_for(Some(ec), vec![FormMessage::error(key)]);
@@ -3106,10 +3149,7 @@ impl FlowService {
         email: &str,
         code: &SecretString,
     ) -> Result<Step, CoreError> {
-        let method = match fallback {
-            PasskeyFallback::RecoveryCode => "recovery_code",
-            PasskeyFallback::AuthenticatorCode => "authenticator_code",
-        };
+        let method = fallback.method();
         let tenant = cx.tenant.id;
         // A domain that forces SSO: refused before any account lookup, like a password.
         if self.local_sign_in_refused(tenant, email).await? {
@@ -3150,7 +3190,10 @@ impl FlowService {
                 Ok(Step::Continue)
             }
             None => {
-                exec.attempt = Some(AuthAttempt::PasskeyFallbackFailed { ident_hash });
+                exec.attempt = Some(AuthAttempt::PasskeyFallbackFailed {
+                    ident_hash,
+                    fallback,
+                });
                 self.audit_login_failed(cx, target, AuditDetails::login(method))
                     .await?;
                 Ok(Step::Fail(Failure::InvalidCredentials))
@@ -3282,7 +3325,9 @@ impl FlowService {
                 // A domain that forces SSO: refused before any account lookup.
                 if self.local_sign_in_refused(tenant, email).await? {
                     let state = decode_state(exec.state_json)?;
-                    return self.refuse_local(cx, exec, &state, "password").await;
+                    return self
+                        .refuse_local(cx, exec, &state, AuthMethod::Password)
+                        .await;
                 }
                 let ident_hash = identifier_hash(email);
                 let user = users.get_by_email(tenant, email).await?;
@@ -3316,7 +3361,7 @@ impl FlowService {
                             ident_hash,
                             user: u.id,
                         });
-                        exec.method = "password";
+                        exec.method = AuthMethod::Password;
                         exec.subject = Some(u);
                         Ok(Step::Continue)
                     }
@@ -3324,7 +3369,7 @@ impl FlowService {
                         self.audit_login_failed(
                             cx,
                             target,
-                            AuditDetails::login("password")
+                            AuditDetails::login(AuthMethod::Password)
                                 .with(AuditDetails::reason("email_not_verified")),
                         )
                         .await?;
@@ -3332,8 +3377,12 @@ impl FlowService {
                     }
                     Err(f) => {
                         exec.attempt = Some(AuthAttempt::PasswordFailed { ident_hash });
-                        self.audit_login_failed(cx, target, AuditDetails::login("password"))
-                            .await?;
+                        self.audit_login_failed(
+                            cx,
+                            target,
+                            AuditDetails::login(AuthMethod::Password),
+                        )
+                        .await?;
                         Ok(Step::Fail(f))
                     }
                 }
@@ -3370,7 +3419,7 @@ impl FlowService {
                 {
                     accepted = Some(user);
                 }
-                self.second_factor_result(cx, exec, *user_id, accepted, "totp")
+                self.second_factor_result(cx, exec, *user_id, accepted, AuthMethod::Totp)
                     .await
             }
             Effect::ConsumeRecoveryCode { user_id, code } => {
@@ -3380,7 +3429,7 @@ impl FlowService {
                 {
                     accepted = Some(user);
                 }
-                self.second_factor_result(cx, exec, *user_id, accepted, "recovery_code")
+                self.second_factor_result(cx, exec, *user_id, accepted, AuthMethod::RecoveryCode)
                     .await
             }
             Effect::SignInWithoutPasskey {
@@ -3476,7 +3525,7 @@ impl FlowService {
                             AuditDetails::empty(),
                         )
                         .await?;
-                        exec.method = "password";
+                        exec.method = AuthMethod::Password;
                         exec.subject = Some(u);
                         Ok(Step::Continue)
                     }
@@ -3626,14 +3675,14 @@ impl FlowService {
         auth: SessionAuth,
         passkey_backup_eligible: bool,
         current_session: Option<SessionId>,
-        method: &'static str,
+        method: AuthMethod,
     ) -> Result<NewSessionCookie, CoreError> {
         let tenant = cx.tenant.id;
         let (acr, amr) = session_acr_amr(auth, passkey_backup_eligible);
         let replaces = self.switch_session(cx, current_session, user).await?;
         let cookie = self
             .sessions()
-            .create(tenant, user, acr, &amr, replaces, cx.ctx)
+            .create(tenant, user, auth, acr, &amr, replaces, cx.ctx)
             .await?;
         self.storage
             .users()
@@ -3681,7 +3730,7 @@ impl FlowService {
             SessionAuth::Password,
             false,
             current,
-            "invitation_registration",
+            AuthMethod::InvitationRegistration,
         )
         .await
     }
@@ -3736,13 +3785,13 @@ impl FlowService {
         let now = self.clock.now();
         let Some(user) = self.second_factor_user(tenant, user_id).await? else {
             return self
-                .second_factor_result(cx, exec, user_id, None, "totp")
+                .second_factor_result(cx, exec, user_id, None, AuthMethod::Totp)
                 .await;
         };
         let secret = open_pending_totp(&self.kek, exec.flow.id, pending)?;
         let Some(step) = pending_totp_step(&secret, code.expose_secret(), now) else {
             return self
-                .second_factor_result(cx, exec, user_id, None, "totp")
+                .second_factor_result(cx, exec, user_id, None, AuthMethod::Totp)
                 .await;
         };
         // Single use: the state without the pending secret replaces the stored one; a replayed
@@ -3760,7 +3809,7 @@ impl FlowService {
             .await?
         {
             return self
-                .second_factor_result(cx, exec, user_id, None, "totp")
+                .second_factor_result(cx, exec, user_id, None, AuthMethod::Totp)
                 .await;
         }
         let Some(codes) = create_confirmed_totp(
@@ -3778,11 +3827,11 @@ impl FlowService {
         else {
             // Enrolled concurrently elsewhere: the user signs in with that factor instead.
             return self
-                .second_factor_result(cx, exec, user_id, None, "totp")
+                .second_factor_result(cx, exec, user_id, None, AuthMethod::Totp)
                 .await;
         };
         exec.recovery_codes = codes;
-        self.second_factor_result(cx, exec, user_id, Some(user), "totp")
+        self.second_factor_result(cx, exec, user_id, Some(user), AuthMethod::Totp)
             .await
     }
 
@@ -3855,17 +3904,23 @@ impl FlowService {
         exec: &mut Exec<'_>,
         user_id: UserId,
         accepted: Option<User>,
-        method: &'static str,
+        method: AuthMethod,
     ) -> Result<Step, CoreError> {
         match accepted {
             Some(user) => {
-                exec.attempt = Some(AuthAttempt::SecondFactorSucceeded { user: user.id });
+                exec.attempt = Some(AuthAttempt::SecondFactorSucceeded {
+                    user: user.id,
+                    method,
+                });
                 exec.method = method;
                 exec.subject = Some(user);
                 Ok(Step::Continue)
             }
             None => {
-                exec.attempt = Some(AuthAttempt::SecondFactorFailed { user: user_id });
+                exec.attempt = Some(AuthAttempt::SecondFactorFailed {
+                    user: user_id,
+                    method,
+                });
                 self.audit_user(
                     cx,
                     AuditAction::SecondFactorFailed,
@@ -3911,12 +3966,12 @@ impl FlowService {
         {
             AssertionCheck::Verified { passkey, verified } => (passkey, verified),
             AssertionCheck::Unbound => {
-                self.audit_login_failed(cx, None, AuditDetails::login("passkey"))
+                self.audit_login_failed(cx, None, AuditDetails::login(AuthMethod::Passkey))
                     .await?;
                 return rejected;
             }
             AssertionCheck::Invalid(user) => {
-                self.audit_login_failed(cx, Some(user), AuditDetails::login("passkey"))
+                self.audit_login_failed(cx, Some(user), AuditDetails::login(AuthMethod::Passkey))
                     .await?;
                 return rejected;
             }
@@ -3925,8 +3980,12 @@ impl FlowService {
         let user = match users.get(tenant, passkey.user_id).await? {
             Some(u) if u.status == UserStatus::Active => u,
             _ => {
-                self.audit_login_failed(cx, Some(passkey.user_id), AuditDetails::login("passkey"))
-                    .await?;
+                self.audit_login_failed(
+                    cx,
+                    Some(passkey.user_id),
+                    AuditDetails::login(AuthMethod::Passkey),
+                )
+                .await?;
                 return rejected;
             }
         };
@@ -3938,13 +3997,14 @@ impl FlowService {
             self.audit_login_failed(
                 cx,
                 Some(user.id),
-                AuditDetails::login("passkey").with(AuditDetails::reason("email_not_verified")),
+                AuditDetails::login(AuthMethod::Passkey)
+                    .with(AuditDetails::reason("email_not_verified")),
             )
             .await?;
             return Ok(Step::Fail(Failure::EmailNotVerified));
         }
         exec.attempt = Some(AuthAttempt::PasskeySucceeded { user: user.id });
-        exec.method = "passkey";
+        exec.method = AuthMethod::Passkey;
         exec.passkey_backup_eligible = verified.backup_eligible;
         exec.subject = Some(user);
         Ok(Step::Continue)
@@ -4237,8 +4297,8 @@ fn email_code_recipient(user: &User) -> bool {
 
 /// Marks a login whose primary authentication was an email code or link (its second factor then
 /// ends in `[otp, mfa]`) and drops the used code.
-fn email_primary(state: &mut LoginState, method: &str) {
-    if method == "email_code" || method == "magic_link" {
+fn email_primary(state: &mut LoginState, method: AuthMethod) {
+    if matches!(method, AuthMethod::EmailCode | AuthMethod::MagicLink) {
         state.email_primary = true;
         state.email_code = None;
     }
@@ -4340,6 +4400,84 @@ mod tests {
     use time::macros::datetime;
 
     const NOW: OffsetDateTime = datetime!(2026-11-25 12:00 UTC);
+
+    #[test]
+    fn auth_attempts_name_the_audit_sign_in_method() {
+        let user = UserId::new_v7();
+        let ident_hash = [7; 32];
+        let cases = [
+            (
+                AuthAttempt::PasswordFailed { ident_hash },
+                Some(AuthMethod::Password),
+            ),
+            (
+                AuthAttempt::PasswordSucceeded { ident_hash, user },
+                Some(AuthMethod::Password),
+            ),
+            (
+                AuthAttempt::SecondFactorFailed {
+                    user,
+                    method: AuthMethod::Totp,
+                },
+                Some(AuthMethod::Totp),
+            ),
+            (
+                AuthAttempt::SecondFactorSucceeded {
+                    user,
+                    method: AuthMethod::RecoveryCode,
+                },
+                Some(AuthMethod::RecoveryCode),
+            ),
+            (AuthAttempt::PasskeyFailed, Some(AuthMethod::Passkey)),
+            (
+                AuthAttempt::PasskeySucceeded { user },
+                Some(AuthMethod::Passkey),
+            ),
+            // Requesting an email authenticates nothing.
+            (AuthAttempt::EmailCodeSent { subject: user }, None),
+            (
+                AuthAttempt::EmailCodeFailed { subject: user },
+                Some(AuthMethod::EmailCode),
+            ),
+            (
+                AuthAttempt::EmailCodeSucceeded { subject: user },
+                Some(AuthMethod::EmailCode),
+            ),
+            (
+                AuthAttempt::PasskeyFallbackFailed {
+                    ident_hash,
+                    fallback: PasskeyFallback::RecoveryCode,
+                },
+                Some(AuthMethod::RecoveryCode),
+            ),
+            (
+                AuthAttempt::PasskeyFallbackSucceeded {
+                    ident_hash,
+                    user,
+                    fallback: PasskeyFallback::RecoveryCode,
+                },
+                Some(AuthMethod::RecoveryCode),
+            ),
+            (
+                AuthAttempt::PasskeyFallbackFailed {
+                    ident_hash,
+                    fallback: PasskeyFallback::AuthenticatorCode,
+                },
+                Some(AuthMethod::AuthenticatorCode),
+            ),
+            (
+                AuthAttempt::PasskeyFallbackSucceeded {
+                    ident_hash,
+                    user,
+                    fallback: PasskeyFallback::AuthenticatorCode,
+                },
+                Some(AuthMethod::AuthenticatorCode),
+            ),
+        ];
+        for (attempt, method) in cases {
+            assert_eq!(attempt.method(), method, "{attempt:?}");
+        }
+    }
 
     fn flow(cookie: &str, csrf: &str, expires_at: OffsetDateTime) -> Flow {
         Flow {

@@ -449,7 +449,7 @@ impl Out<'_> {
             } => {
                 let jar = CookieJar::new()
                     .add(cookies.clear_flow(tenant))
-                    .add(cookies.session_cookie(tenant, cookie.token.expose_secret()));
+                    .add(cookies.new_session_cookie(tenant, &cookie));
                 self.completed(flow, continue_to, &recovery_codes, jar)
             }
             FlowOutcome::SteppedUp {
@@ -1116,7 +1116,7 @@ impl Submission<'_> {
         // A lock after a failed code keeps the token of the user the flow counted.
         let token_user = match &outcome {
             DriveOutcome::Locked {
-                attempt: Some(AuthAttempt::SecondFactorFailed { user }),
+                attempt: Some(AuthAttempt::SecondFactorFailed { user, .. }),
                 ..
             } => *user,
             _ => user,

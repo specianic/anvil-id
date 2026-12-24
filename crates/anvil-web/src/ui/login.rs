@@ -2402,8 +2402,7 @@ pub(super) async fn recovery_codes_redirect(
         } if !recovery_codes.is_empty() => (
             std::mem::take(recovery_codes),
             continue_to.clone(),
-            CookieJar::new()
-                .add(cookies.session_cookie(&tenant.tenant, cookie.token.expose_secret())),
+            CookieJar::new().add(cookies.new_session_cookie(&tenant.tenant, cookie)),
         ),
         FlowOutcome::SteppedUp {
             continue_to,
@@ -2669,7 +2668,7 @@ pub(super) async fn outcome_response_with(
         } => {
             let jar = CookieJar::new()
                 .add(cookies.clear_flow(&tenant.tenant))
-                .add(cookies.session_cookie(&tenant.tenant, cookie.token.expose_secret()));
+                .add(cookies.new_session_cookie(&tenant.tenant, &cookie));
             signed_in_response(state, tenant, loc, continue_to, Some(&cookie.session), jar).await
         }
         FlowOutcome::SteppedUp { continue_to, .. } => {

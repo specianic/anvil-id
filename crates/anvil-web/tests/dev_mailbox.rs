@@ -49,6 +49,7 @@ async fn deliver(app: &TestApp, mailbox: &DevMailbox) -> usize {
         clock: Arc::new(Frozen(anvil_core::ports::Clock::now(app.clock()))),
         from: "AnvilID <noreply@example.test>".to_owned(),
         kek: app.kek_arc(),
+        on_delivery: None,
     };
     worker.run_once().await.expect("outbox batch")
 }

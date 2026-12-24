@@ -211,6 +211,7 @@ async fn deliver_outbox(app: &TestApp) -> Vec<OutgoingMail> {
         clock: Arc::new(Frozen(app.clock().now())),
         from: "AnvilID <noreply@example.test>".to_owned(),
         kek: app.kek_arc(),
+        on_delivery: None,
     };
     worker.run_once().await.expect("outbox batch");
     std::mem::take(&mut *capture.0.lock().expect("capture lock"))

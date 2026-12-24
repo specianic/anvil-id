@@ -62,6 +62,7 @@ fn harness_with(installation: Option<CapturingTransport>) -> Harness {
         clock: clock.clone(),
         from: FROM.to_owned(),
         kek: kek.clone(),
+        on_delivery: None,
     };
     Harness {
         outbox,
@@ -591,6 +592,7 @@ fn mailbox_worker(outbox: &Arc<MemOutbox>, kek: &Arc<Kek>) -> (OutboxWorker, Dev
         clock,
         from: FROM.to_owned(),
         kek: kek.clone(),
+        on_delivery: None,
     };
     (worker, mailbox)
 }

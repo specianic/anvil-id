@@ -64,7 +64,6 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
-use secrecy::ExposeSecret as _;
 use serde::{Deserialize, Serialize};
 
 use super::login::{
@@ -667,11 +666,8 @@ async fn register(
             };
             // As after every sign-in: another user's session may have been revoked.
             state.wake_logout_worker();
-            let jar = CookieJar::new().add(
-                state
-                    .cookies()
-                    .session_cookie(&tenant.tenant, cookie.token.expose_secret()),
-            );
+            let jar =
+                CookieJar::new().add(state.cookies().new_session_cookie(&tenant.tenant, &cookie));
             let p = Page {
                 org: Some(&org_name),
                 ..Page::default()

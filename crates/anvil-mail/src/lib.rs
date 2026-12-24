@@ -29,7 +29,7 @@ pub use mailbox::{CapturedMail, DevMailbox};
 pub use render::EmailRenderer;
 pub use tester::LettreSmtpTester;
 pub use transport::{MailTransport, OutgoingMail, SmtpTransport};
-pub use worker::{OutboxAccess, OutboxWorker, StorageOutbox};
+pub use worker::{DeliveryHook, OutboxAccess, OutboxWorker, StorageOutbox};
 
 /// Errors of the mail subsystem. Messages never contain message bodies, links or SMTP
 /// credentials.

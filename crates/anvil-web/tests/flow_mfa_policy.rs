@@ -1271,7 +1271,8 @@ async fn sf_passkey_failures(app: &TestApp, user: UserId) -> usize {
         .iter()
         .filter(|e| {
             e.target.as_deref() == Some(user.to_string().as_str())
-                && e.details == AuditDetails::login("passkey_second_factor")
+                && e.details
+                    == AuditDetails::login(anvil_core::model::AuthMethod::PasskeySecondFactor)
         })
         .count()
 }
@@ -1425,7 +1426,7 @@ async fn passkey_only_user_gets_the_passkey_second_factor_not_enrolment() {
             .await
             .iter()
             .any(|e| e.target.as_deref() == Some(bob.to_string().as_str())
-                && e.details == AuditDetails::login("passkey")),
+                && e.details == AuditDetails::login(anvil_core::model::AuthMethod::Passkey)),
         "login_succeeded (passkey) for bob"
     );
 }
@@ -1689,7 +1690,7 @@ async fn second_factor_passkey_challenge_cannot_be_replayed() {
         .iter()
         .filter(|e| {
             e.target.as_deref() == Some(alice.to_string().as_str())
-                && e.details == AuditDetails::login("passkey")
+                && e.details == AuditDetails::login(anvil_core::model::AuthMethod::Passkey)
         })
         .collect();
     assert_eq!(

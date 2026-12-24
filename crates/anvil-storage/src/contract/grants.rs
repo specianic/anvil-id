@@ -738,6 +738,23 @@ pub async fn record_jti_concurrent_single_winner(s: &TestStorage) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Pool stats
+
+/// The pool snapshot is consistent: after a query at least one connection is open, and open
+/// connections never exceed the maximum.
+pub async fn pool_stats_are_consistent(s: &TestStorage) {
+    s.storage
+        .tenants()
+        .get(TenantId::new_v7())
+        .await
+        .expect("query");
+    let stats = s.storage.pool_stats();
+    let open = stats.idle + stats.in_use;
+    assert!(open >= 1, "{stats:?}");
+    assert!(open <= stats.max_connections, "{stats:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
 // Purge
 
 pub async fn purge_expired_removes_only_expired_rows(s: &TestStorage) {

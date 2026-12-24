@@ -176,7 +176,7 @@ async fn submit(
         DriveOutcome::Locked {
             form,
             retry_after,
-            attempt: Some(AuthAttempt::SecondFactorFailed { user }),
+            attempt: Some(AuthAttempt::SecondFactorFailed { user, .. }),
         } => locked_second_factor(
             &state,
             &tenant,

@@ -156,7 +156,8 @@ mod tests {
                 Some("Mozilla/5.0"),
                 Some("trace-1".into()),
             ),
-            details: AuditDetails::login("password").with(AuditDetails::reason("wrong_password")),
+            details: AuditDetails::login(crate::model::AuthMethod::Password)
+                .with(AuditDetails::reason("wrong_password")),
             webhook: None,
         };
         let json: Value = serde_json::from_str(&event_json(tenant, &event)).unwrap();

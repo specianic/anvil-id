@@ -1928,5 +1928,8 @@ pub(crate) mod race_fake {
         async fn purge_expired(&self, _now: OffsetDateTime) -> Result<u64, StorageError> {
             unsupported()
         }
+        fn pool_stats(&self) -> crate::ports::PoolStats {
+            crate::ports::PoolStats::default()
+        }
     }
 }

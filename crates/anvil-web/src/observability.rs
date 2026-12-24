@@ -31,17 +31,30 @@
 //! | ------ | ------ | ----- |
 //! | [`HTTP_REQUESTS_TOTAL`], [`HTTP_REQUEST_DURATION_SECONDS`] | `route_class`, `status_class` / `route_class` | `observe` |
 //! | [`RATELIMIT_REJECTIONS_TOTAL`] | `route_class` | `layers::ratelimit` (layer and `guard_attempt`) |
-//! | [`AUTH_ATTEMPTS_TOTAL`] | `outcome` | `layers::ratelimit::record_attempt` |
+//! | [`AUTH_ATTEMPTS_TOTAL`] | `method`, `outcome` | `layers::ratelimit::record_attempt` |
 //! | [`JOBS_RUNS_TOTAL`] | `job`, `outcome` | the binary's lease runner (`anvilid` jobs) |
 //! | [`TOKENS_ISSUED_TOTAL`], [`REFRESH_REUSE_TOTAL`] | `grant` / none | the token endpoint (05-12) |
 //! | [`WEBHOOK_DELIVERIES_TOTAL`] | `outcome` | the webhook worker (05-14) |
-//! | [`RATELIMIT_BACKEND_ERRORS_TOTAL`] | none | the shared limiter backend (05-08) |
+//! | [`RATELIMIT_BACKEND_ERRORS_TOTAL`] | `operation`, `reason` | the shared limiter backend (05-08) |
+//! | [`BUILD_INFO`] | `version` | [`record_build_info`] (the binary, once the recorder is installed) |
+//! | [`EMAILS_SENT_TOTAL`] | `kind`, `outcome` | [`record_email`] (the outbox worker's delivery hook) |
+//! | [`DB_POOL_CONNECTIONS`], [`DB_POOL_MAX_CONNECTIONS`] | `state` / none | [`sample_db_pool`] (a task of the binary) |
+//! | [`SESSIONS_CREATED_TOTAL`] | `kind` | `CookiePolicy::new_session_cookie` (every new sign-in session's cookie) |
+//! | [`UPSTREAM_REQUESTS_TOTAL`] | `operation`, `outcome` | the upstream adapter (`adapters::upstream::UpstreamHttp`) |
+//!
+//! Label values come from closed enums: `method` is an [`AuthMethod`](anvil_core::model::AuthMethod) (the audit log's sign-in
+//! methods), session `kind` a [`SessionAuth`], email `kind` an [`EmailKind`] (or `other`).
+//! Second-factor checks (TOTP and recovery codes) are attempts with `method` `totp` or
+//! `recovery_code`; there is no separate MFA metric.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anvil_cache::limiter::RouteClass;
+use anvil_core::flow::engine::SessionAuth;
+use anvil_core::model::EmailKind;
+use anvil_core::ports::{PoolStats, Storage, UpstreamError};
 use axum::Router;
 use axum::extract::{ConnectInfo, MatchedPath, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
@@ -61,7 +74,8 @@ pub const HTTP_REQUESTS_TOTAL: &str = "anvil_http_requests_total";
 pub const HTTP_REQUEST_DURATION_SECONDS: &str = "anvil_http_request_duration_seconds";
 /// Requests rejected by the rate limiter, by `route_class`.
 pub const RATELIMIT_REJECTIONS_TOTAL: &str = "anvil_ratelimit_rejections_total";
-/// Interactive authentication attempts, by `outcome` (`success`, `failure`).
+/// Interactive authentication attempts, by `method` ([`AuthMethod`](anvil_core::model::AuthMethod)) and `outcome` (`success`,
+/// `failure`).
 pub const AUTH_ATTEMPTS_TOTAL: &str = "anvil_auth_attempts_total";
 /// Leased periodic job runs, by `job` and `outcome` (`ran`, `lease_held`, `lease_error`).
 pub const JOBS_RUNS_TOTAL: &str = "anvil_jobs_runs_total";
@@ -73,6 +87,21 @@ pub const REFRESH_REUSE_TOTAL: &str = "anvil_refresh_reuse_total";
 pub const WEBHOOK_DELIVERIES_TOTAL: &str = "anvil_webhook_deliveries_total";
 /// Errors talking to the shared rate-limit backend.
 pub const RATELIMIT_BACKEND_ERRORS_TOTAL: &str = "anvil_ratelimit_backend_errors_total";
+/// Constant 1, labelled with the running `version`.
+pub const BUILD_INFO: &str = "anvil_build_info";
+/// Outbox delivery attempts, by email `kind` and `outcome` (`sent`, `failed`; a failed attempt
+/// is retried with backoff).
+pub const EMAILS_SENT_TOTAL: &str = "anvil_emails_sent_total";
+/// Open database connections, by `state` (`idle`, `in_use`), sampled every
+/// [`POOL_SAMPLE_INTERVAL`].
+pub const DB_POOL_CONNECTIONS: &str = "anvil_db_pool_connections";
+/// The most database connections the storage backend may open.
+pub const DB_POOL_MAX_CONNECTIONS: &str = "anvil_db_pool_max_connections";
+/// Browser sessions created by a sign-in, by `kind` ([`SessionAuth`]).
+pub const SESSIONS_CREATED_TOTAL: &str = "anvil_sessions_created_total";
+/// Calls to upstream identity providers, by `operation` (`discovery`, `jwks`, `token`, `api`)
+/// and `outcome`. Discovery and JWKS calls may be answered from the cache.
+pub const UPSTREAM_REQUESTS_TOTAL: &str = "anvil_upstream_requests_total";
 
 /// Every metric name, for tests and the exporter configuration.
 pub const METRIC_NAMES: &[&str] = &[
@@ -85,7 +114,16 @@ pub const METRIC_NAMES: &[&str] = &[
     REFRESH_REUSE_TOTAL,
     WEBHOOK_DELIVERIES_TOTAL,
     RATELIMIT_BACKEND_ERRORS_TOTAL,
+    BUILD_INFO,
+    EMAILS_SENT_TOTAL,
+    DB_POOL_CONNECTIONS,
+    DB_POOL_MAX_CONNECTIONS,
+    SESSIONS_CREATED_TOTAL,
+    UPSTREAM_REQUESTS_TOTAL,
 ];
+
+/// How often [`sample_db_pool`] reads the pool occupancy.
+pub const POOL_SAMPLE_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Histogram buckets of [`HTTP_REQUEST_DURATION_SECONDS`] (1 ms to 5 s). Set explicitly in the
 /// exporter; without them it would render a summary.
@@ -119,7 +157,7 @@ pub fn describe_metrics() {
     metrics::describe_counter!(
         AUTH_ATTEMPTS_TOTAL,
         metrics::Unit::Count,
-        "Interactive authentication attempts, by outcome"
+        "Interactive authentication attempts, by sign-in method and outcome"
     );
     metrics::describe_counter!(
         JOBS_RUNS_TOTAL,
@@ -146,6 +184,128 @@ pub fn describe_metrics() {
         metrics::Unit::Count,
         "Errors reaching the shared rate-limit backend"
     );
+    metrics::describe_gauge!(
+        BUILD_INFO,
+        metrics::Unit::Count,
+        "Constant 1, labelled with the running version"
+    );
+    metrics::describe_counter!(
+        EMAILS_SENT_TOTAL,
+        metrics::Unit::Count,
+        "Outbox email delivery attempts, by email kind and outcome"
+    );
+    metrics::describe_gauge!(
+        DB_POOL_CONNECTIONS,
+        metrics::Unit::Count,
+        "Open database connections, by state (idle, in_use)"
+    );
+    metrics::describe_gauge!(
+        DB_POOL_MAX_CONNECTIONS,
+        metrics::Unit::Count,
+        "Most database connections the storage backend may open"
+    );
+    metrics::describe_counter!(
+        SESSIONS_CREATED_TOTAL,
+        metrics::Unit::Count,
+        "Browser sessions created by a sign-in, by kind"
+    );
+    metrics::describe_counter!(
+        UPSTREAM_REQUESTS_TOTAL,
+        metrics::Unit::Count,
+        "Calls to upstream identity providers, by operation and outcome"
+    );
+}
+
+/// Sets [`BUILD_INFO`] to 1 for `version` (the binary's package version). Call once after the
+/// recorder is installed.
+pub fn record_build_info(version: &'static str) {
+    metrics::gauge!(BUILD_INFO, "version" => version).set(1.0);
+}
+
+/// Counts one outbox delivery attempt in [`EMAILS_SENT_TOTAL`] (the worker's
+/// [`DeliveryHook`](anvil_mail::DeliveryHook)). A template that is no [`EmailKind`] is `other`.
+pub fn record_email(kind: Option<EmailKind>, sent: bool) {
+    metrics::counter!(
+        EMAILS_SENT_TOTAL,
+        "kind" => kind.map_or("other", |k| k.as_str()),
+        "outcome" => if sent { "sent" } else { "failed" },
+    )
+    .increment(1);
+}
+
+/// Sets the pool gauges from one snapshot.
+pub fn record_pool_stats(stats: PoolStats) {
+    metrics::gauge!(DB_POOL_CONNECTIONS, "state" => "idle").set(f64::from(stats.idle));
+    metrics::gauge!(DB_POOL_CONNECTIONS, "state" => "in_use").set(f64::from(stats.in_use));
+    metrics::gauge!(DB_POOL_MAX_CONNECTIONS).set(f64::from(stats.max_connections));
+}
+
+/// Samples [`Storage::pool_stats`] into the pool gauges every [`POOL_SAMPLE_INTERVAL`] (first at
+/// once) until `shutdown` turns true. The binary runs it while metrics are collected.
+pub async fn sample_db_pool(
+    storage: Arc<dyn Storage>,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) {
+    let mut ticks = tokio::time::interval(POOL_SAMPLE_INTERVAL);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = shutdown.wait_for(|stop| *stop) => break,
+            _ = ticks.tick() => record_pool_stats(storage.pool_stats()),
+        }
+    }
+}
+
+/// Counts one new sign-in session in [`SESSIONS_CREATED_TOTAL`].
+pub(crate) fn record_session_created(auth: SessionAuth) {
+    metrics::counter!(SESSIONS_CREATED_TOTAL, "kind" => auth.as_str()).increment(1);
+}
+
+/// Operations of [`UPSTREAM_REQUESTS_TOTAL`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UpstreamOperation {
+    Discovery,
+    Jwks,
+    Token,
+    Api,
+}
+
+impl UpstreamOperation {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Discovery => "discovery",
+            Self::Jwks => "jwks",
+            Self::Token => "token",
+            Self::Api => "api",
+        }
+    }
+}
+
+/// The `outcome` label of an upstream call.
+fn upstream_outcome<T>(result: &Result<T, UpstreamError>) -> &'static str {
+    match result {
+        Ok(_) => "ok",
+        Err(UpstreamError::Blocked) => "blocked",
+        Err(UpstreamError::Network) => "network",
+        Err(UpstreamError::Timeout) => "timeout",
+        Err(UpstreamError::Status(_)) => "status",
+        Err(UpstreamError::TooLarge) => "too_large",
+        Err(UpstreamError::InvalidResponse(_)) => "invalid_response",
+    }
+}
+
+/// Counts one upstream call in [`UPSTREAM_REQUESTS_TOTAL`] and hands its result back.
+pub(crate) fn record_upstream<T>(
+    operation: UpstreamOperation,
+    result: Result<T, UpstreamError>,
+) -> Result<T, UpstreamError> {
+    metrics::counter!(
+        UPSTREAM_REQUESTS_TOTAL,
+        "operation" => operation.as_str(),
+        "outcome" => upstream_outcome(&result),
+    )
+    .increment(1);
+    result
 }
 
 /// The `route_class` label of a limiter class.
@@ -462,6 +622,236 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), METRIC_NAMES.len());
         assert!(names.iter().all(|n| n.starts_with("anvil_")));
-        assert!(!names.contains(&"anvil_db_pool_connections"));
+        // The pool gauges were added after 1.5.0 (sampled by `sample_db_pool`); 0.4 shipped without.
+        for name in [
+            BUILD_INFO,
+            EMAILS_SENT_TOTAL,
+            DB_POOL_CONNECTIONS,
+            DB_POOL_MAX_CONNECTIONS,
+            SESSIONS_CREATED_TOTAL,
+            UPSTREAM_REQUESTS_TOTAL,
+        ] {
+            assert!(names.contains(&name), "{name}");
+        }
+    }
+
+    /// A local recorder (test code only): every series as `name{k="v",…}` with its last value
+    /// (counters add up, gauges keep the last `set`).
+    mod capture {
+        use std::collections::BTreeMap;
+        use std::sync::{Arc, Mutex};
+
+        use metrics::{
+            Counter, CounterFn, Gauge, GaugeFn, Histogram, HistogramFn, Key, KeyName, Metadata,
+            Recorder, SharedString, Unit,
+        };
+
+        #[derive(Default)]
+        pub struct Series(Mutex<f64>);
+
+        impl CounterFn for Series {
+            fn increment(&self, value: u64) {
+                #[expect(clippy::cast_precision_loss, reason = "test counts are tiny")]
+                let v = value as f64;
+                *self.0.lock().expect("series") += v;
+            }
+            fn absolute(&self, value: u64) {
+                #[expect(clippy::cast_precision_loss, reason = "test counts are tiny")]
+                let v = value as f64;
+                *self.0.lock().expect("series") = v;
+            }
+        }
+
+        impl GaugeFn for Series {
+            fn increment(&self, value: f64) {
+                *self.0.lock().expect("series") += value;
+            }
+            fn decrement(&self, value: f64) {
+                *self.0.lock().expect("series") -= value;
+            }
+            fn set(&self, value: f64) {
+                *self.0.lock().expect("series") = value;
+            }
+        }
+
+        impl HistogramFn for Series {
+            fn record(&self, _: f64) {
+                *self.0.lock().expect("series") += 1.0;
+            }
+        }
+
+        #[derive(Default, Clone)]
+        pub struct Capture(Arc<Mutex<BTreeMap<String, Arc<Series>>>>);
+
+        impl Capture {
+            fn series(&self, key: &Key) -> Arc<Series> {
+                let labels: Vec<String> = key
+                    .labels()
+                    .map(|l| format!("{}=\"{}\"", l.key(), l.value()))
+                    .collect();
+                let rendered = format!("{}{{{}}}", key.name(), labels.join(","));
+                Arc::clone(self.0.lock().expect("series").entry(rendered).or_default())
+            }
+
+            /// The value of the series rendered as `key` (0 when absent).
+            pub fn value(&self, key: &str) -> f64 {
+                self.0
+                    .lock()
+                    .expect("series")
+                    .get(key)
+                    .map_or(0.0, |s| *s.0.lock().expect("series"))
+            }
+
+            /// Every rendered series key.
+            pub fn keys(&self) -> Vec<String> {
+                self.0.lock().expect("series").keys().cloned().collect()
+            }
+        }
+
+        impl Recorder for Capture {
+            fn describe_counter(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+            fn describe_gauge(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+            fn describe_histogram(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+            fn register_counter(&self, key: &Key, _: &Metadata<'_>) -> Counter {
+                Counter::from_arc(self.series(key))
+            }
+            fn register_gauge(&self, key: &Key, _: &Metadata<'_>) -> Gauge {
+                Gauge::from_arc(self.series(key))
+            }
+            fn register_histogram(&self, key: &Key, _: &Metadata<'_>) -> Histogram {
+                Histogram::from_arc(self.series(key))
+            }
+        }
+    }
+
+    #[test]
+    fn observability_build_info_is_one_with_the_version_only() {
+        let capture = capture::Capture::default();
+        metrics::with_local_recorder(&capture, || record_build_info("1.2.3"));
+        assert_eq!(capture.keys(), ["anvil_build_info{version=\"1.2.3\"}"]);
+        assert!((capture.value("anvil_build_info{version=\"1.2.3\"}") - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn observability_emails_are_counted_by_kind_and_outcome() {
+        let capture = capture::Capture::default();
+        metrics::with_local_recorder(&capture, || {
+            record_email(Some(EmailKind::LoginCode), true);
+            record_email(Some(EmailKind::LoginCode), true);
+            record_email(Some(EmailKind::Verification), false);
+            record_email(None, false);
+        });
+        let v = |k: &str| capture.value(k);
+        assert!(
+            (v("anvil_emails_sent_total{kind=\"login_code\",outcome=\"sent\"}") - 2.0).abs() < 1e-9
+        );
+        assert!(
+            (v("anvil_emails_sent_total{kind=\"verification\",outcome=\"failed\"}") - 1.0).abs()
+                < 1e-9
+        );
+        assert!(
+            (v("anvil_emails_sent_total{kind=\"other\",outcome=\"failed\"}") - 1.0).abs() < 1e-9
+        );
+        assert_eq!(capture.keys().len(), 3, "{:?}", capture.keys());
+    }
+
+    #[test]
+    fn observability_pool_gauges_follow_the_snapshot() {
+        let capture = capture::Capture::default();
+        metrics::with_local_recorder(&capture, || {
+            record_pool_stats(PoolStats {
+                idle: 3,
+                in_use: 2,
+                max_connections: 10,
+            });
+            record_pool_stats(PoolStats {
+                idle: 4,
+                in_use: 1,
+                max_connections: 10,
+            });
+        });
+        let v = |k: &str| capture.value(k);
+        assert!((v("anvil_db_pool_connections{state=\"idle\"}") - 4.0).abs() < 1e-9);
+        assert!((v("anvil_db_pool_connections{state=\"in_use\"}") - 1.0).abs() < 1e-9);
+        assert!((v("anvil_db_pool_max_connections{}") - 10.0).abs() < 1e-9);
+        assert_eq!(capture.keys().len(), 3, "{:?}", capture.keys());
+    }
+
+    #[test]
+    fn observability_sessions_are_counted_by_kind() {
+        let capture = capture::Capture::default();
+        metrics::with_local_recorder(&capture, || {
+            for auth in SessionAuth::ALL {
+                record_session_created(*auth);
+            }
+        });
+        let keys = capture.keys();
+        assert_eq!(keys.len(), SessionAuth::ALL.len(), "{keys:?}");
+        for auth in SessionAuth::ALL {
+            let key = format!("anvil_sessions_created_total{{kind=\"{}\"}}", auth.as_str());
+            assert!((capture.value(&key) - 1.0).abs() < 1e-9, "{key}");
+        }
+    }
+
+    #[test]
+    fn observability_upstream_calls_are_counted_by_operation_and_outcome() {
+        let capture = capture::Capture::default();
+        metrics::with_local_recorder(&capture, || {
+            let _ = record_upstream(UpstreamOperation::Token, Ok(()));
+            let _ = record_upstream::<()>(UpstreamOperation::Api, Err(UpstreamError::Status(503)));
+            let _ = record_upstream::<()>(
+                UpstreamOperation::Discovery,
+                Err(UpstreamError::InvalidResponse("issuer")),
+            );
+            let _ = record_upstream::<()>(UpstreamOperation::Jwks, Err(UpstreamError::Timeout));
+        });
+        assert_eq!(
+            capture.keys(),
+            [
+                "anvil_upstream_requests_total{operation=\"api\",outcome=\"status\"}",
+                "anvil_upstream_requests_total{operation=\"discovery\",outcome=\"invalid_response\"}",
+                "anvil_upstream_requests_total{operation=\"jwks\",outcome=\"timeout\"}",
+                "anvil_upstream_requests_total{operation=\"token\",outcome=\"ok\"}",
+            ]
+        );
+        // The status code and the validation reason stay out of the labels.
+        assert!(
+            capture
+                .keys()
+                .iter()
+                .all(|k| !k.contains("503") && !k.contains("issuer"))
+        );
+    }
+
+    #[tokio::test]
+    async fn observability_pool_sampler_reads_the_storage_until_shutdown() {
+        let storage = anvil_storage_sqlite::SqliteStorage::connect("sqlite::memory:")
+            .await
+            .expect("sqlite");
+        let storage: Arc<dyn Storage> = Arc::new(storage);
+        let capture = capture::Capture::default();
+        // A current-thread test: the sampler runs on this thread, under this recorder.
+        let _recorder = metrics::set_default_local_recorder(&capture);
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let sampler = sample_db_pool(storage, rx);
+        tokio::pin!(sampler);
+        // The first tick fires at once; the sampler keeps running until told to stop.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), &mut sampler)
+                .await
+                .is_err()
+        );
+        let v = |k: &str| capture.value(k);
+        // `sqlite::memory:` is one connection, held open and idle between queries.
+        assert!((v("anvil_db_pool_max_connections{}") - 1.0).abs() < 1e-9);
+        assert!(
+            (v("anvil_db_pool_connections{state=\"idle\"}")
+                + v("anvil_db_pool_connections{state=\"in_use\"}")
+                - 1.0)
+                .abs()
+                < 1e-9
+        );
+        tx.send(true).expect("stop");
+        sampler.await;
     }
 }
