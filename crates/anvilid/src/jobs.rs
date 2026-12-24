@@ -42,11 +42,12 @@ use anvil_mail::{
     DevMailbox, EmailRenderer, MailTransport, OutboxWorker, SmtpTransport, StorageOutbox,
 };
 use anvil_web::adapters::backchannel::LogoutDeliveryWorker;
-use anvil_web::observability::JOBS_RUNS_TOTAL;
+use anvil_web::observability::{JOBS_RUNS_TOTAL, job_span};
 use anyhow::Context;
 use secrecy::{ExposeSecret, SecretString};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
+use tracing::Instrument as _;
 
 /// Interval of the expired-row purge.
 pub const PURGE_INTERVAL: Duration = Duration::from_secs(5 * 60);
@@ -169,8 +170,14 @@ impl LeaseRunner {
     }
 
     /// Runs `job` once if this node gets its lease, then releases the lease. Returns whether
-    /// the job ran.
+    /// the job ran. Lease, run and release are one root `job.run` span
+    /// ([`job_span`]) with the job name and the outcome (`ran`, `lease_held`, `lease_error`).
     pub async fn run_once(&self, job: &dyn PeriodicJob) -> bool {
+        let span = job_span(job.name());
+        self.leased_run(job).instrument(span).await
+    }
+
+    async fn leased_run(&self, job: &dyn PeriodicJob) -> bool {
         let now = self.clock.now();
         let lease = time::Duration::try_from(self.lease).unwrap_or(time::Duration::MINUTE);
         match self
@@ -227,8 +234,10 @@ impl LeaseRunner {
     }
 }
 
-/// `anvil_jobs_runs_total{job, outcome}` (job names are code constants: bounded).
+/// `anvil_jobs_runs_total{job, outcome}` (job names are code constants: bounded); the outcome
+/// is also recorded on the current `job.run` span.
 fn count_run(job: &'static str, outcome: &'static str) {
+    tracing::Span::current().record("outcome", outcome);
     metrics::counter!(JOBS_RUNS_TOTAL, "job" => job, "outcome" => outcome).increment(1);
 }
 

@@ -46,9 +46,10 @@ use anvil_jose::webhook::signature_v1;
 use reqwest::header::{HeaderName, HeaderValue, RETRY_AFTER};
 use time::OffsetDateTime;
 use tokio::task::JoinSet;
+use tracing::Instrument as _;
 
 use crate::adapters::outbound::{LIMIT_TOKEN, OutboundClient, OutboundError, read_capped};
-use crate::observability::WEBHOOK_DELIVERIES_TOTAL;
+use crate::observability::{WEBHOOK_DELIVERIES_TOTAL, job_span};
 use crate::state::AppState;
 
 /// Delay between polls.
@@ -278,9 +279,20 @@ impl WebhookDeliveryWorker {
             claimed: rows.len(),
             ..RunReport::default()
         };
+        if rows.is_empty() {
+            return Ok(report);
+        }
+        // One root span per batch with work (an idle poll exports nothing); each attempt and its
+        // outbound POST are children of it.
+        let span = job_span("webhook_delivery");
+        span.record("claimed", rows.len());
         let mut tasks = JoinSet::new();
         for row in rows {
-            tasks.spawn(Arc::clone(&self.inner).attempt(row));
+            tasks.spawn(
+                Arc::clone(&self.inner)
+                    .attempt(row)
+                    .instrument(span.clone()),
+            );
         }
         while let Some(joined) = tasks.join_next().await {
             match joined {

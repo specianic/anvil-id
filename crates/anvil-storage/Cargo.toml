@@ -23,4 +23,6 @@ serde_json.workspace = true
 time.workspace = true
 testcontainers-modules = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["rt", "sync", "macros"] }
+# Storage spans (traced::TracedStorage).
+tracing.workspace = true
 uuid.workspace = true

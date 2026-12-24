@@ -18,6 +18,7 @@ anvil-cache.workspace = true
 anvil-core.workspace = true
 anvil-jose.workspace = true
 anvil-mail.workspace = true
+anvil-storage.workspace = true
 anvil-storage-postgres.workspace = true
 anvil-storage-sqlite.workspace = true
 anvil-web.workspace = true

@@ -70,18 +70,21 @@ impl Backend {
         }
     }
 
-    /// A fresh, migrated storage.
+    /// A fresh, migrated storage behind the span decorator, like the binary's
+    /// (`anvil_storage::traced::TracedStorage`).
     pub async fn storage(self) -> Arc<dyn Storage> {
-        match self {
+        use anvil_storage::traced::{DB_SYSTEM_POSTGRES, DB_SYSTEM_SQLITE, TracedStorage};
+        let (inner, system): (Arc<dyn Storage>, _) = match self {
             Self::Sqlite => {
                 let s = anvil_storage_sqlite::SqliteStorage::connect("sqlite::memory:")
                     .await
                     .expect("in-memory SQLite opens");
                 s.migrate().await.expect("SQLite migrations apply");
-                Arc::new(s)
+                (Arc::new(s), DB_SYSTEM_SQLITE)
             }
-            Self::Postgres => pg::fresh().await,
-        }
+            Self::Postgres => (pg::fresh().await, DB_SYSTEM_POSTGRES),
+        };
+        Arc::new(TracedStorage::new(inner, system))
     }
 }
 

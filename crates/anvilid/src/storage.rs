@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use anvil_core::ports::Storage;
+use anvil_storage::traced::{DB_SYSTEM_POSTGRES, DB_SYSTEM_SQLITE, TracedStorage};
 use anvil_storage_postgres::{
     MigrateError as PgMigrateError, MigrateOptions as PgMigrateOptions, PostgresStorage,
 };
@@ -37,6 +38,14 @@ impl Backend {
             Self::Postgres => "postgres",
         }
     }
+
+    /// The `db.system` attribute of this backend's storage spans.
+    pub fn db_system(self) -> &'static str {
+        match self {
+            Self::Sqlite => DB_SYSTEM_SQLITE,
+            Self::Postgres => DB_SYSTEM_POSTGRES,
+        }
+    }
 }
 
 /// Whether `open_storage` applies migrations, and whether destructive ones may run.
@@ -63,7 +72,9 @@ fn refuse_destructive(list: &[impl std::fmt::Display]) -> anyhow::Error {
 /// migrations. Pending destructive migrations are refused unless `allow_destructive` is set.
 /// `max_connections` sizes the Postgres pool (`database_max_connections`); SQLite ignores it.
 ///
-/// Only the backend kind is logged; the URL may hold credentials.
+/// Only the backend kind is logged; the URL may hold credentials. The backend is returned behind
+/// [`TracedStorage`], so every storage call made inside a request or job span gets a
+/// `db.<entity>.<operation>` child span.
 pub async fn open_storage(
     url: &str,
     migrations: Migrations,
@@ -118,7 +129,7 @@ pub async fn open_storage(
             "storage ready (migrations skipped)"
         ),
     }
-    Ok(storage)
+    Ok(Arc::new(TracedStorage::new(storage, backend.db_system())))
 }
 
 /// The file of a `sqlite://` / `sqlite:` file URL (`None` for in-memory databases).

@@ -280,6 +280,14 @@ impl SigningKey {
 
     /// Sign `claims` (must serialise to a JSON object) as a compact JWS with header
     /// `{"alg","kid","typ"?}`.
+    ///
+    /// The one JWS signer (access, ID, logout and every other token), so the one place of the
+    /// `token.sign` span. The span carries the algorithm and `typ` only, never claims or the kid.
+    #[tracing::instrument(
+        name = "token.sign",
+        skip_all,
+        fields(token.alg = self.alg.as_str(), token.typ = typ)
+    )]
     pub fn sign_jwt<C: Serialize>(
         &self,
         typ: Option<&str>,
