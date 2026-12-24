@@ -1284,7 +1284,7 @@ async fn testcontainers_rust_recipe() {
     use testcontainers_modules::testcontainers::{GenericImage, ImageExt};
 
     let image = std::env::var("ANVILID_IMAGE")
-        .expect("set ANVILID_IMAGE, for example anvilid:ci or ghcr.io/specianic/anvil-id:1.5.0");
+        .expect("set ANVILID_IMAGE, for example anvilid:ci or ghcr.io/specianic/anvil-id:1.6.0");
     let (name, tag) = image.rsplit_once(':').expect("ANVILID_IMAGE is name:tag");
     let seed = examples_seed();
     let read = |file: &str| std::fs::read(seed.join(file)).expect("read example seed file");

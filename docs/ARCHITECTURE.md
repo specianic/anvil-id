@@ -50,7 +50,7 @@ Versions are the latest stable releases as of the date above. Pin them in the wo
 | Admin UI | React + TypeScript, built with Vite as a static single-page app; TanStack Router and Query; shadcn/ui (Radix) components; TanStack Table. Embedded with rust-embed | Talks only to the public management API. TypeScript types and API client generated from the OpenAPI spec (`openapi-typescript`), so API drift fails the build. No server-side rendering (no Next.js) |
 | Config | figment (TOML file + `ANVILID_*` env vars + CLI flags) | |
 | CLI | clap 4 | |
-| Observability | tracing, tracing-subscriber (JSON), metrics + Prometheus exporter, OpenTelemetry (OTLP/HTTP traces via tracing-opentelemetry; logs via opentelemetry-appender-tracing; metrics through a recorder of our own behind the `metrics` facade, fanned out with metrics-util) | As built in 0.4, logs and metrics over OTLP added after 1.5.0: compiled into every build and switched on at runtime (`otel_endpoint`, `otel_logs`, `otel_metrics`; `metrics_listen` or `metrics_on_main_port`). There is no `otel` cargo feature; with the keys unset no exporter or recorder is installed (§15) |
+| Observability | tracing, tracing-subscriber (JSON), metrics + Prometheus exporter, OpenTelemetry (OTLP/HTTP traces via tracing-opentelemetry; logs via opentelemetry-appender-tracing; metrics through a recorder of our own behind the `metrics` facade, fanned out with metrics-util) | As built in 0.4, logs and metrics over OTLP added in 1.6.0: compiled into every build and switched on at runtime (`otel_endpoint`, `otel_logs`, `otel_metrics`; `metrics_listen` or `metrics_on_main_port`). There is no `otel` cargo feature; with the keys unset no exporter or recorder is installed (§15) |
 | Rate limiting | governor (GCRA buckets) and moka (brute-force backoff state), wrapped by our keyed limiter in `anvil-cache` (§11) | One limiter interface. governor runs on the core `Clock`, so tests drive it with a fake clock. 0.4 adds a Redis backend of the same `RateLimiter` trait (GCRA and backoff as Lua scripts, `now` from the core clock), selected only by `redis_url`; one contract suite pins both backends to the same semantics |
 | Attribute schemas (0.4) | jsonschema (draft 2020-12), offline | Remote `$ref` refused, size and depth capped, regex engine without backtracking (§11) |
 | Tenant YAML (0.4) | serde-saphyr | Declarative tenant configuration (`anvilid tenant export|plan|apply`, docs/CONFIG-YAML.md) |
@@ -731,7 +731,7 @@ Login flow:
   (`mfa_enroll.unavailable`). The last-sign-in-method guard counts
   the app as a way in while it signs the user in (`ports::SignInOptions::totp`): the last passkey
   of such a user may be removed, and the app itself is refused when it is the last way in.
-- **Ways to sign in (1.6):** the account security page lists what the user can sign in with now
+- **Ways to sign in (1.6.0):** the account security page lists what the user can sign in with now
   (`service::account::SignInWays`: password, passkeys, the authenticator app when it signs in on
   its own, passkey recovery codes left, email code and magic link to a verified address when the
   tenant offers them, linked accounts), and asks for another way when there is only one.
@@ -1409,7 +1409,7 @@ stops (`shutdown_drain`), `503 unavailable` when the storage check fails. `/metr
 - **Keys added in 0.4:** `redis_url` (secret: environment or file only; `redis://` or
   `rediss://`), `rate_limit_redis_failure` (`closed` | `local`), `metrics_listen`,
   `metrics_on_main_port`, `otel_endpoint` (credentials in URLs are redacted; exporter headers come
-  from `OTEL_EXPORTER_OTLP_HEADERS`), `otel_service_name` (after 1.5.0 also `otel_logs`,
+  from `OTEL_EXPORTER_OTLP_HEADERS`), `otel_service_name` (since 1.6.0 also `otel_logs`,
   `otel_metrics` and `otel_metrics_interval`, see below), `shutdown_drain` (at most 1 h) and
   `database_max_connections` (Postgres pool per node, 1-1000). All default to off or to the 0.3
   behaviour; docs/OPERATIONS.md has the reference.
@@ -1477,7 +1477,7 @@ its schedule with a small random delay.
     (OTLP/HTTP protobuf, batch exporter, flushed at shutdown). Spans cover requests; storage calls
     are not separate spans in 0.4. An incoming `traceparent` is honoured only from
     `trusted_proxies` peers. Audit events are never span events.
-- **Added after 1.5.0** (`crates/anvilid/src/telemetry.rs`):
+- **Added in 1.6.0** (`crates/anvilid/src/telemetry.rs`):
   - The same endpoint also receives **logs** (`/v1/logs`, `otel_logs`): the operational log with
     the stderr `RUST_LOG` filter, and every audit event as one record (scope `anvilid.audit`,
     `event.domain = "audit"`, the audit JSON as body) independent of `RUST_LOG`. Events of the
@@ -1490,7 +1490,7 @@ its schedule with a small random delay.
   - The tracing-opentelemetry layer is always installed; without an endpoint its provider samples
     nothing but still assigns ids, so JSON log lines inside a span carry `trace_id` and `span_id`.
     Log records carry the ids of the current span.
-  - **Child spans (after 1.5.0).** One place per concern, all `info` level and recording no
+  - **Child spans (1.6.0).** One place per concern, all `info` level and recording no
     arguments: storage calls through one decorator at the port boundary
     (`anvil_storage::traced::TracedStorage`, wrapped around the backend by `open_storage`; spans
     `db.<entity>.<operation>` with `db.system` and `db.operation`, only when a span is current),

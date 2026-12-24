@@ -8,6 +8,14 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-24
+
+Authenticator-app sign-in for people without a password, a list of the ways to sign in on the
+Security page, and OpenTelemetry logs and metrics next to traces, with child spans and new
+metrics. There is no migration. Authenticator-app sign-in is on by default, and a node that
+already sets `otel_endpoint` now also sends logs and metrics; see
+[docs/UPGRADING.md](docs/UPGRADING.md#150-to-160).
+
 ### Added
 
 - Authenticator-app sign-in for people without a password: someone who signs in with a passkey
@@ -533,7 +541,8 @@ milestones and the 1.0 feature set.
 - Password sign-in, registration, email verification and recovery; setup page for the first
   administrator; management API.
 
-[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/specianic/anvil-id/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/specianic/anvil-id/releases/tag/v1.6.0
 [1.5.0]: https://github.com/specianic/anvil-id/releases/tag/v1.5.0
 [1.4.0]: https://github.com/specianic/anvil-id/releases/tag/v1.4.0
 [1.3.0]: https://github.com/specianic/anvil-id/releases/tag/v1.3.0

@@ -207,9 +207,9 @@ healthcheck:
 | `metrics_on_main_port` | `ANVILID_METRICS_ON_MAIN_PORT` | `--metrics-on-main-port` | `false` | Serve `/metrics` on the main listener instead (logs a warning: it is then reachable by anyone who reaches the server) |
 | `otel_endpoint` | `ANVILID_OTEL_ENDPOINT` | `--otel-endpoint` | unset | OTLP/HTTP base URL for traces, logs and metrics. Unset = nothing is exported. See [OpenTelemetry](#opentelemetry) |
 | `otel_service_name` | `ANVILID_OTEL_SERVICE_NAME` | `--otel-service-name` | `anvilid` | `service.name` of exported spans, log records and metrics (1-255 printable characters) |
-| `otel_logs` | `ANVILID_OTEL_LOGS` | `--otel-logs` | `true` | With `otel_endpoint`: also export the operational log and the audit stream over OTLP. `false` keeps traces (and metrics) only. Added after 1.5.0 |
-| `otel_metrics` | `ANVILID_OTEL_METRICS` | `--otel-metrics` | `true` | With `otel_endpoint`: also push the metrics over OTLP. Added after 1.5.0 |
-| `otel_metrics_interval` | `ANVILID_OTEL_METRICS_INTERVAL` | `--otel-metrics-interval` | `60` | Seconds between OTLP metric pushes (1-3600). Added after 1.5.0 |
+| `otel_logs` | `ANVILID_OTEL_LOGS` | `--otel-logs` | `true` | With `otel_endpoint`: also export the operational log and the audit stream over OTLP. `false` keeps traces (and metrics) only. Added in 1.6.0 |
+| `otel_metrics` | `ANVILID_OTEL_METRICS` | `--otel-metrics` | `true` | With `otel_endpoint`: also push the metrics over OTLP. Added in 1.6.0 |
+| `otel_metrics_interval` | `ANVILID_OTEL_METRICS_INTERVAL` | `--otel-metrics-interval` | `60` | Seconds between OTLP metric pushes (1-3600). Added in 1.6.0 |
 | `shutdown_drain` | `ANVILID_SHUTDOWN_DRAIN` | `--shutdown-drain` | `0s` | How long readiness reports 503 before a graceful stop: `10s`, `500ms`, `1m` or plain seconds; at most 1 h |
 | `database_max_connections` | `ANVILID_DATABASE_MAX_CONNECTIONS` | `--database-max-connections` | `10` | Postgres connection pool size per node (1-1000). SQLite ignores it |
 
@@ -1041,7 +1041,7 @@ settings of the `default` tenant changed in the console return to their defaults
 host's loopback only:
 
 ```sh
-docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.5.0 \
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/specianic/anvil-id:1.6.0 \
   dev --listen 0.0.0.0:8080
 ```
 

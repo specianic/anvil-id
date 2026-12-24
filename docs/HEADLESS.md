@@ -112,7 +112,7 @@ password for that address. The session is single factor (`amr` `["otp"]`, the pa
 it never satisfies a multi-factor requirement. Send the user to the account security page to
 add a new passkey.
 
-`authenticator_code_sign_in` (since 1.6) is the other "Lost your passkey?" sign-in: the email
+`authenticator_code_sign_in` (since 1.6.0) is the other "Lost your passkey?" sign-in: the email
 address and a `code` from the authenticator app. A form that offers it lists the method kind
 `authenticator_code`; it is offered while the tenant setting `authenticator_sign_in` is on
 (otherwise the method answers 400 `method_not_available`). It signs in only users without a
@@ -128,7 +128,7 @@ session asks for a passkey, never for an authenticator code. The `login-authenti
 `login-recovery-code` forms each list the other method kind when the tenant offers it.
 
 When the MFA policy then requires enrolment and the user has no passkey, the `mfa-enroll` form
-offers a passkey only (since 1.6): no `form.totp`, no `code` field, and the info message
+offers a passkey only (since 1.6.0): no `form.totp`, no `code` field, and the info message
 `mfa_enroll.passkey_only` first. Add the passkey with the enrolment passkey endpoints; a `totp`
 submission is refused with `flow.invalid_input`. When the tenant cannot use passkeys either (its
 issuer host is an IP address), the form has no fields to fill and the error message

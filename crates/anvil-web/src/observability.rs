@@ -641,7 +641,7 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), METRIC_NAMES.len());
         assert!(names.iter().all(|n| n.starts_with("anvil_")));
-        // The pool gauges were added after 1.5.0 (sampled by `sample_db_pool`); 0.4 shipped without.
+        // The pool gauges were added in 1.6.0 (sampled by `sample_db_pool`); 0.4 shipped without.
         for name in [
             BUILD_INFO,
             EMAILS_SENT_TOTAL,

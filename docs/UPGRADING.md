@@ -5,6 +5,14 @@ AnvilID migrates its database automatically when `anvilid serve` starts (turn th
 database and the key-encryption key (KEK) before every upgrade; a downgrade means restoring that
 backup.
 
+**Upgrading to 1.6.0:**
+
+- From **1.5.0**: see [1.5.0 to 1.6.0](#150-to-160). There is no migration. Authenticator-app
+  sign-in for people without a password is on by default, and a node that already sets
+  `otel_endpoint` now also sends logs and metrics to the collector. Turn either off first if you
+  do not want it.
+- From **1.4.0** or older: also read the sections for 1.5.0 and earlier below.
+
 **Upgrading to 1.5.0:**
 
 - From **1.4.0**: see [1.4.0 to 1.5.0](#140-to-150). One additive migration. Two new end-user
@@ -910,6 +918,74 @@ the repository's test scripts, not the server.
   `structure` instead of `status_not_success`.
 - The [Known limitations in rc.4](#known-limitations-in-rc4) and the items
   [Deferred to after rc.4](#deferred-to-after-rc4) still apply to 1.2.0.
+
+## 1.5.0 to 1.6.0
+
+Back up the database and the KEK first, as for every upgrade. There is no migration.
+
+### On by default: authenticator-app sign-in
+
+After the upgrade, in every tenant, a user **without a password** who has set up an authenticator
+app (such as Google Authenticator) can sign in with their email address and a code from the app,
+from "Lost your passkey? Sign in with a code". For users with a password nothing changes: the app
+stays a second factor. Related changes:
+
+- The session of such a sign-in is single factor (`amr` `otp`): it never satisfies a multi-factor
+  requirement, and a step-up asks for a passkey, never for an authenticator code.
+- Recovery codes also sign in a passwordless user who has an authenticator app (before: only users
+  with a passkey and nothing else).
+- A user may remove their last passkey when the authenticator app still signs them in, and may
+  not remove the app when it is their last way to sign in. Administrators may still remove either.
+- With the MFA policy `required`, a user who already has an authenticator app is offered only a
+  passkey at enrolment. The headless `mfa-enroll` form then has no `code` field and no `totp`.
+
+To keep the authenticator app a second factor only, set the tenant setting (under `settings:`)
+`authenticator_sign_in: false`: in the tenant configuration file before you upgrade, or right
+after it in the console (Sign-in & sign-up) or with `PATCH /api/admin/v1/tenants/{slug}`.
+
+### OpenTelemetry: logs and metrics next to traces
+
+Nothing changes for nodes without `otel_endpoint`, except that JSON log lines written inside a
+request or other span now start with `trace_id` and `span_id`. Adjust log parsers that expect a
+fixed field order.
+
+On a node that **already sets `otel_endpoint`**, the same endpoint now also receives:
+
+- **logs** at `/v1/logs`: the operational log (same `RUST_LOG` filter as stderr) and every audit
+  event, as records in scope `anvilid.audit` with `event.domain = "audit"`. Audit records keep the
+  client IP, as on stdout and in the database; route or drop them in the collector if your log
+  backend must not hold IP addresses;
+- **metrics** at `/v1/metrics`, pushed every 60 seconds: the Prometheus metrics with the same
+  names and labels.
+
+A collector with only a traces pipeline rejects or drops these. Add logs and metrics pipelines
+(see `deploy/compose/observability/otel-collector.yaml`), or keep traces only with
+`otel_logs = false` and `otel_metrics = false` (`ANVILID_OTEL_LOGS=false`,
+`ANVILID_OTEL_METRICS=false`). `otel_metrics_interval` sets the push period. An endpoint that ends
+in `/v1/traces` sends logs and metrics to `/v1/logs` and `/v1/metrics` next to it.
+
+Traces gain child spans (storage calls, password hashing, token signing, outbound requests,
+email) and a root span per background job run, so expect more spans per trace. When traces are
+exported, outbound requests to upstream identity providers, webhooks and back-channel logout
+carry a W3C `traceparent` (nothing else); webhook receivers see that header.
+
+### Metrics
+
+New metrics, all with bounded labels: `anvil_build_info`, `anvil_emails_sent_total`,
+`anvil_db_pool_connections`, `anvil_db_pool_max_connections`, `anvil_sessions_created_total`,
+`anvil_upstream_requests_total` and `anvil_webhook_delivery_duration_seconds`.
+`anvil_auth_attempts_total` gains a `method` label; queries that sum over `outcome` keep working.
+Requests for a sign-in email and verification resends no longer count as failed attempts. See
+[Metrics](OPERATIONS.md#metrics).
+
+### Theme overrides
+
+Changed templates: `login.html` and `login_recovery_code.html` ("Lost your passkey? Sign in with
+a code"), the new `login_authenticator_code.html` and `login_fallback_form.html`,
+`account_security.html` ("Ways to sign in"), and `mfa_enroll.html` (passkey-only enrolment), with
+new messages in `signin.ftl`, `mfa.ftl` and `account_overview.ftl`. Operators who override these
+must add the new controls, or their users will not see the features. See
+[the theme README](https://github.com/specianic/anvil-id/blob/main/themes/default/README.md) for the variables.
 
 ## 1.4.0 to 1.5.0
 
