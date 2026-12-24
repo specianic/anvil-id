@@ -87,8 +87,8 @@ the database cannot be decrypted.
 | `metrics.enabled` | `true` | `/metrics` on a separate port (`ANVILID_METRICS_LISTEN`) |
 | `metrics.port` | `9464` | Metrics port |
 | `metrics.serviceMonitor.*` | disabled, `30s`, `10s`, `{}` | Prometheus Operator ServiceMonitor |
-| `otel.endpoint` | `""` | OTLP/HTTP collector base URL (`ANVILID_OTEL_ENDPOINT`) |
-| `otel.serviceName` | `anvilid` | `service.name` of exported traces |
+| `otel.endpoint` | `""` | OTLP/HTTP collector base URL (`ANVILID_OTEL_ENDPOINT`) for traces, logs and metrics; turn the last two off with `ANVILID_OTEL_LOGS` / `ANVILID_OTEL_METRICS=false` in `extraEnv` |
+| `otel.serviceName` | `anvilid` | `service.name` of exported traces, logs and metrics |
 | `shutdownDrainSeconds` | `10` | `ANVILID_SHUTDOWN_DRAIN` |
 | `terminationGracePeriodSeconds` | `40` | Must exceed the drain |
 | `trustedProxies` | `""` | Comma-separated CIDRs (`ANVILID_TRUSTED_PROXIES`) |

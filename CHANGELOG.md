@@ -8,6 +8,30 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- OpenTelemetry: with `otel_endpoint` set, AnvilID now also exports **logs** (`/v1/logs`) and
+  pushes **metrics** (`/v1/metrics`) over OTLP/HTTP (protobuf), next to traces. Log export covers
+  the operational log (same `RUST_LOG` filter as stderr) and every audit event, as one record in
+  scope `anvilid.audit` with `event.domain = "audit"` and the audit JSON as body, independent of
+  `RUST_LOG`. Log records carry the trace and span id of the current span. The pushed metrics are
+  the Prometheus metrics (same names, labels and latency buckets) and are collected even when
+  `/metrics` is not configured (it still answers 404 then). New keys, each with an `ANVILID_*`
+  variable and a flag: `otel_logs` and `otel_metrics` (default `true`) and
+  `otel_metrics_interval` (seconds, default 60, 1 to 3600). Shutdown flushes all three signals.
+- Logs: JSON log lines written inside a request or other span start with `trace_id` and
+  `span_id`, also without `otel_endpoint` (ids are generated locally; nothing is sampled or
+  exported then).
+
+### Changed
+
+- With `otel_endpoint` already set, logs and metrics now flow to the collector as well; set
+  `otel_logs = false` and `otel_metrics = false` to keep traces only.
+- Prometheus: every histogram whose name ends in `_seconds` uses the latency buckets (before:
+  only `anvil_http_request_duration_seconds`, the one such histogram).
+- An `otel_endpoint` that ends in `/v1/traces` is treated as the base URL with that path, so logs
+  and metrics go to `/v1/logs` and `/v1/metrics` next to it.
+
 ## [1.5.0] - 2026-12-21
 
 Self-service account deletion, recovery codes for people who sign in with a passkey only, and key

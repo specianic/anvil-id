@@ -1,5 +1,7 @@
-# OpenTelemetry Collector for the compose example: OTLP/HTTP in, debug exporter out (spans are
-# printed to the collector log with their resource attributes, e.g. service.name).
+# OpenTelemetry Collector for the compose example: OTLP/HTTP in, debug exporter out. AnvilID sends
+# traces, logs (operational records and audit records, scope `anvilid.audit`) and metrics to the
+# same endpoint; each signal is printed to the collector log with its resource attributes, e.g.
+# service.name. Replace `debug` with your backends' exporters.
 receivers:
   otlp:
     protocols:
@@ -16,6 +18,14 @@ exporters:
 service:
   pipelines:
     traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]
+    metrics:
       receivers: [otlp]
       processors: [batch]
       exporters: [debug]
