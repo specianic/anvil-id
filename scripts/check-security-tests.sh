@@ -833,7 +833,7 @@ passkey second factor: a code is not a passkey|crates/anvil-core/src/flow/login.
 body limit: config routes 1 MiB and no more|$W/security_body_limit.rs|config_routes_accept_up_to_1_mib_and_no_more
 admin v0.4: new routes require their scopes|$W/security_admin_v04.rs|v04_admin_routes_require_scopes
 admin v0.4: new routes isolate tenants|$W/security_admin_v04.rs|v04_admin_routes_isolate_tenants
-telemetry: no personal data, secrets or client IPs in logs, spans or metrics|crates/anvilid/tests/telemetry_redaction.rs|telemetry_carries_no_personal_data_secrets_or_client_ips
+telemetry: no personal data, secrets or client IPs in logs, spans or metrics (stderr, /metrics, OTLP traces, logs and metrics)|crates/anvilid/tests/telemetry_redaction.rs|telemetry_carries_no_personal_data_secrets_or_client_ips
 saml corpus (D4): valid responses accepted, claims only from the verified node|$W/security_saml.rs|saml_accepts_valid_rsa_and_ecdsa_responses
 saml corpus (D4): valid responses accepted, claims only from the verified node|$W/security_saml.rs|saml_accepts_assertion_with_other_prefixes
 saml corpus (D4): valid responses accepted, claims only from the verified node|$W/security_saml.rs|saml_reads_claims_only_from_the_verified_assertion

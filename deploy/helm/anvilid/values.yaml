@@ -68,8 +68,9 @@ metrics:
     labels: {}
 
 otel:
-  # OTLP/HTTP collector base URL (ANVILID_OTEL_ENDPOINT); /v1/traces is appended. Empty disables
-  # trace export.
+  # OTLP/HTTP collector base URL (ANVILID_OTEL_ENDPOINT); /v1/traces, /v1/logs and /v1/metrics
+  # are appended. Empty disables export. Logs and metrics are switched off with ANVILID_OTEL_LOGS /
+  # ANVILID_OTEL_METRICS=false in extraEnv.
   endpoint: ""
   serviceName: anvilid
 

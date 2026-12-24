@@ -1,6 +1,6 @@
 //! Phase 5 configuration of the spawned binary: `redis_url`, `rate_limit_redis_failure`,
-//! `metrics_listen`, `metrics_on_main_port`, `otel_endpoint`, `otel_service_name`,
-//! `shutdown_drain` and `database_max_connections` — defaults, flag/env/file sources in
+//! `metrics_listen`, `metrics_on_main_port`, `otel_endpoint`, `otel_service_name` (with the
+//! later `otel_logs`, `otel_metrics` and `otel_metrics_interval`), `shutdown_drain` and `database_max_connections` — defaults, flag/env/file sources in
 //! `config show`, rejection of invalid values naming the key, redaction of credentials, and the
 //! explicit refusal of `redis_url` at startup until the shared limiter exists.
 
@@ -62,6 +62,9 @@ fn defaults_are_shown() {
         "metrics_on_main_port = false (default)",
         "otel_endpoint = <unset> (default)",
         "otel_service_name = anvilid (default)",
+        "otel_logs = true (default)",
+        "otel_metrics = true (default)",
+        "otel_metrics_interval = 60 (default)",
         "shutdown_drain = 0s (default)",
         "database_max_connections = 10 (default)",
     ] {
@@ -79,6 +82,9 @@ fn every_key_reads_from_the_environment() {
         ("ANVILID_METRICS_ON_MAIN_PORT", "true"),
         ("ANVILID_OTEL_ENDPOINT", "http://127.0.0.1:4318"),
         ("ANVILID_OTEL_SERVICE_NAME", "idp-blue"),
+        ("ANVILID_OTEL_LOGS", "false"),
+        ("ANVILID_OTEL_METRICS", "false"),
+        ("ANVILID_OTEL_METRICS_INTERVAL", "30"),
         ("ANVILID_SHUTDOWN_DRAIN", "10s"),
         ("ANVILID_DATABASE_MAX_CONNECTIONS", "40"),
     ];
@@ -90,6 +96,9 @@ fn every_key_reads_from_the_environment() {
         "metrics_on_main_port = true (env ANVILID_METRICS_ON_MAIN_PORT)",
         "otel_endpoint = http://127.0.0.1:4318/ (env ANVILID_OTEL_ENDPOINT)",
         "otel_service_name = idp-blue (env ANVILID_OTEL_SERVICE_NAME)",
+        "otel_logs = false (env ANVILID_OTEL_LOGS)",
+        "otel_metrics = false (env ANVILID_OTEL_METRICS)",
+        "otel_metrics_interval = 30 (env ANVILID_OTEL_METRICS_INTERVAL)",
         "shutdown_drain = 10s (env ANVILID_SHUTDOWN_DRAIN)",
         "database_max_connections = 40 (env ANVILID_DATABASE_MAX_CONNECTIONS)",
     ] {
@@ -113,6 +122,9 @@ fn every_key_reads_from_the_file() {
          metrics_on_main_port = true\n\
          otel_endpoint = \"https://otel.example.test\"\n\
          otel_service_name = \"from-file\"\n\
+         otel_logs = false\n\
+         otel_metrics = false\n\
+         otel_metrics_interval = 120\n\
          shutdown_drain = 7\n\
          database_max_connections = 25\n",
     )
@@ -125,6 +137,9 @@ fn every_key_reads_from_the_file() {
         "metrics_on_main_port = true (file anvilid.toml)",
         "otel_endpoint = https://otel.example.test/ (file anvilid.toml)",
         "otel_service_name = from-file (file anvilid.toml)",
+        "otel_logs = false (file anvilid.toml)",
+        "otel_metrics = false (file anvilid.toml)",
+        "otel_metrics_interval = 120 (file anvilid.toml)",
         "shutdown_drain = 7s (file anvilid.toml)",
         "database_max_connections = 25 (file anvilid.toml)",
     ] {
@@ -141,6 +156,8 @@ fn non_secret_keys_read_from_flags_and_win_over_env() {
         ("ANVILID_RATE_LIMIT_REDIS_FAILURE", "closed"),
         ("ANVILID_METRICS_LISTEN", "127.0.0.1:9000"),
         ("ANVILID_OTEL_SERVICE_NAME", "env-name"),
+        ("ANVILID_OTEL_LOGS", "true"),
+        ("ANVILID_OTEL_METRICS_INTERVAL", "5"),
         ("ANVILID_SHUTDOWN_DRAIN", "1s"),
         ("ANVILID_DATABASE_MAX_CONNECTIONS", "5"),
     ];
@@ -156,6 +173,12 @@ fn non_secret_keys_read_from_flags_and_win_over_env() {
             "http://127.0.0.1:4318",
             "--otel-service-name",
             "cli-name",
+            "--otel-logs",
+            "false",
+            "--otel-metrics",
+            "false",
+            "--otel-metrics-interval",
+            "10",
             "--shutdown-drain",
             "500ms",
             "--database-max-connections",
@@ -169,6 +192,9 @@ fn non_secret_keys_read_from_flags_and_win_over_env() {
         "metrics_on_main_port = true (cli --metrics-on-main-port)",
         "otel_endpoint = http://127.0.0.1:4318/ (cli --otel-endpoint)",
         "otel_service_name = cli-name (cli --otel-service-name)",
+        "otel_logs = false (cli --otel-logs)",
+        "otel_metrics = false (cli --otel-metrics)",
+        "otel_metrics_interval = 10 (cli --otel-metrics-interval)",
         "shutdown_drain = 500ms (cli --shutdown-drain)",
         "database_max_connections = 50 (cli --database-max-connections)",
     ] {
@@ -255,6 +281,23 @@ fn invalid_values_fail_validation_naming_the_key() {
         ("ANVILID_OTEL_ENDPOINT", "collector:4318", "otel_endpoint"),
         ("ANVILID_OTEL_ENDPOINT", "ftp://collector", "otel_endpoint"),
         ("ANVILID_OTEL_SERVICE_NAME", " ", "otel_service_name"),
+        ("ANVILID_OTEL_LOGS", "maybe", "otel_logs"),
+        ("ANVILID_OTEL_METRICS", "yes please", "otel_metrics"),
+        (
+            "ANVILID_OTEL_METRICS_INTERVAL",
+            "0",
+            "otel_metrics_interval",
+        ),
+        (
+            "ANVILID_OTEL_METRICS_INTERVAL",
+            "3601",
+            "otel_metrics_interval",
+        ),
+        (
+            "ANVILID_OTEL_METRICS_INTERVAL",
+            "1m",
+            "otel_metrics_interval",
+        ),
         (
             "ANVILID_RATE_LIMIT_REDIS_FAILURE",
             "maybe",

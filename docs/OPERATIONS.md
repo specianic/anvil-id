@@ -20,7 +20,7 @@ Contents: [What to back up](#what-to-back-up) ·
 [Health, readiness and drain](#health-readiness-and-drain) ·
 [High availability on Postgres](#high-availability-on-postgres) ·
 [Shared rate limiting with Redis](#shared-rate-limiting-with-redis) · [Metrics](#metrics) ·
-[Traces (OpenTelemetry)](#traces-opentelemetry) · [Logs](#logs) ·
+[OpenTelemetry](#opentelemetry) · [Logs](#logs) ·
 [Outbound requests](#outbound-requests) · [Tenant hosts](#tenant-hosts) ·
 [Client registration policies](#client-registration-policies) ·
 [Deploying with Helm or Compose](#deploying-with-helm-or-compose) ·
@@ -205,15 +205,18 @@ healthcheck:
 | `rate_limit_redis_failure` | `ANVILID_RATE_LIMIT_REDIS_FAILURE` | `--rate-limit-redis-failure` | `closed` | What happens while Redis is unreachable: `closed` or `local` |
 | `metrics_listen` | `ANVILID_METRICS_LISTEN` | `--metrics-listen` | unset | Socket address of a separate plain-HTTP listener that serves only `/metrics`. Must differ from `listen` |
 | `metrics_on_main_port` | `ANVILID_METRICS_ON_MAIN_PORT` | `--metrics-on-main-port` | `false` | Serve `/metrics` on the main listener instead (logs a warning: it is then reachable by anyone who reaches the server) |
-| `otel_endpoint` | `ANVILID_OTEL_ENDPOINT` | `--otel-endpoint` | unset | OTLP/HTTP base URL for traces. Unset = no trace export |
-| `otel_service_name` | `ANVILID_OTEL_SERVICE_NAME` | `--otel-service-name` | `anvilid` | `service.name` of exported spans (1-255 printable characters) |
+| `otel_endpoint` | `ANVILID_OTEL_ENDPOINT` | `--otel-endpoint` | unset | OTLP/HTTP base URL for traces, logs and metrics. Unset = nothing is exported. See [OpenTelemetry](#opentelemetry) |
+| `otel_service_name` | `ANVILID_OTEL_SERVICE_NAME` | `--otel-service-name` | `anvilid` | `service.name` of exported spans, log records and metrics (1-255 printable characters) |
+| `otel_logs` | `ANVILID_OTEL_LOGS` | `--otel-logs` | `true` | With `otel_endpoint`: also export the operational log and the audit stream over OTLP. `false` keeps traces (and metrics) only. Added after 1.5.0 |
+| `otel_metrics` | `ANVILID_OTEL_METRICS` | `--otel-metrics` | `true` | With `otel_endpoint`: also push the metrics over OTLP. Added after 1.5.0 |
+| `otel_metrics_interval` | `ANVILID_OTEL_METRICS_INTERVAL` | `--otel-metrics-interval` | `60` | Seconds between OTLP metric pushes (1-3600). Added after 1.5.0 |
 | `shutdown_drain` | `ANVILID_SHUTDOWN_DRAIN` | `--shutdown-drain` | `0s` | How long readiness reports 503 before a graceful stop: `10s`, `500ms`, `1m` or plain seconds; at most 1 h |
 | `database_max_connections` | `ANVILID_DATABASE_MAX_CONNECTIONS` | `--database-max-connections` | `10` | Postgres connection pool size per node (1-1000). SQLite ignores it |
 
 Invalid values stop startup with an error that names the key and never echoes the value.
 `config show` redacts the password of `redis_url` and any credentials in `otel_endpoint`.
 
-Metrics and trace export are off by default. Tenant settings added in 0.4 (registration policies,
+Metrics and OpenTelemetry export are off by default. Tenant settings added in 0.4 (registration policies,
 claim mapping) are managed through the admin API, the console or the declarative configuration,
 not through configuration keys.
 
@@ -311,7 +314,8 @@ Prometheus metrics are off until you choose where to serve them:
 - `metrics_on_main_port = true`: `/metrics` on the main listener. It is not rate limited and has
   no authentication, so block it at your proxy if the main port is public.
 
-With neither set, `/metrics` answers 404 and no metrics are collected.
+With neither set, `/metrics` answers 404. Metrics are then collected only when they are pushed
+over OTLP ([OpenTelemetry](#opentelemetry)); without either, the metric calls are no-ops.
 
 | Metric | Type | Labels |
 |---|---|---|
@@ -330,35 +334,78 @@ With neither set, `/metrics` answers 404 and no metrics are collected.
 tenant slugs, client ids, paths with ids, email addresses or IP addresses appear in metrics. The
 names and their owners are defined in one place, `anvil_web::observability`.
 
-## Traces (OpenTelemetry)
+## OpenTelemetry
 
-Trace export is compiled into every build and switched on at runtime by `otel_endpoint`:
+OpenTelemetry export is compiled into every build and switched on at runtime by `otel_endpoint`.
+One endpoint carries three signals, each over OTLP/HTTP with protobuf:
 
-- `otel_endpoint` is a **base URL**, like `OTEL_EXPORTER_OTLP_ENDPOINT`: `/v1/traces` is appended
-  unless the path already ends with it. `http://otel-collector:4318` sends to
-  `http://otel-collector:4318/v1/traces`. The protocol is OTLP/HTTP with protobuf, batched.
-- Put exporter **credentials in `OTEL_EXPORTER_OTLP_HEADERS`** (or
-  `OTEL_EXPORTER_OTLP_TRACES_HEADERS`), for example `authorization=Bearer%20…`, not in URL
-  userinfo.
-- Spans carry `service.name` (`otel_service_name`) and `service.version`. Each request is one
-  `http.request` span with `method`, `route` (the route template, for example `/authorize`, never
-  the query string), `tenant` (slug), `status`, `latency_ms` and `request_id`. Audit events are
-  never exported as span events.
-- Pending spans are flushed when the node stops.
-- **Incoming `traceparent`** headers are honoured only when the TCP peer is in
-  `trusted_proxies`; from anyone else they are ignored and a new trace starts. Put your proxy or
-  gateway in `trusted_proxies` if it starts traces.
-- The exporter uses its own HTTP client, not the guarded outbound client (see
+| Signal | Path | Switch | Delivery |
+|---|---|---|---|
+| Traces | `/v1/traces` | on with the endpoint | batched |
+| Logs (operational and audit) | `/v1/logs` | `otel_logs` (default `true`) | batched |
+| Metrics | `/v1/metrics` | `otel_metrics` (default `true`) | pushed every `otel_metrics_interval` seconds (default 60) |
+
+Common rules:
+
+- `otel_endpoint` is a **base URL**, like `OTEL_EXPORTER_OTLP_ENDPOINT`: the signal path is
+  appended. `http://otel-collector:4318` sends to `http://otel-collector:4318/v1/traces`,
+  `…/v1/logs` and `…/v1/metrics`. A base that already ends in a signal path (for example
+  `…/v1/traces`, accepted since 0.4) has that path replaced for the other signals.
+- Put exporter **credentials in `OTEL_EXPORTER_OTLP_HEADERS`** (or the per-signal
+  `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, `…_LOGS_HEADERS`, `…_METRICS_HEADERS`), for example
+  `authorization=Bearer%20…`, not in URL userinfo.
+- Everything exported carries the resource attributes `service.name` (`otel_service_name`) and
+  `service.version`.
+- Pending spans and log records, and a final metrics push, are flushed when the node stops.
+- The exporters use their own HTTP clients, not the guarded outbound client (see
   [Outbound requests](#outbound-requests)): the collector is operator infrastructure, often on a
-  private address.
+  private address. Events of the exporter stack itself (`opentelemetry*`, `reqwest`, `hyper`,
+  `hyper_util`, `h2`, `rustls` targets) are never exported as logs or spans, so an export never
+  logs into the next one; they still reach stderr.
 
-`deploy/compose/observability/` is a Compose overlay with an OpenTelemetry Collector and
-Prometheus wired to a node.
+### Traces
+
+- Each request is one `http.request` span with `method`, `route` (the route template, for
+  example `/authorize`, never the query string), `tenant` (slug), `status`, `latency_ms` and
+  `request_id`. Audit events are never exported as span events.
+- **Incoming `traceparent`** headers are honoured only when the TCP peer is in
+  `trusted_proxies` and traces are exported; from anyone else they are ignored and a new trace
+  starts. Put your proxy or gateway in `trusted_proxies` if it starts traces.
+
+### Logs
+
+- The **operational log** is exported as it is written to stderr: the same events, the same
+  `RUST_LOG` filter and the same fields (attributes). The instrumentation scope of a record is
+  the event's target, for example `anvil_web::access` for the access lines.
+- Every **audit event** is exported as one log record with instrumentation scope
+  `anvilid.audit`, attribute `event.domain = "audit"`, severity `INFO`, and the audit JSON (the
+  same line as on stdout) as the body. Like the stdout stream it does not depend on `RUST_LOG`.
+  Audit records keep the request context they are stored with, including the client IP;
+  operational records never contain client IPs.
+- Records written while a span is active carry its `trace_id` and `span_id`, so a collector can
+  link the access line, the audit event and the spans of one request.
+- `otel_logs = false` turns log export off and keeps traces and metrics.
+
+### Metrics
+
+- The pushed metrics are the [Prometheus metrics](#metrics): the same names, the same labels,
+  counters as monotonic cumulative sums, histograms with the same 1 ms to 5 s buckets (every
+  `…_seconds` histogram). Metrics are collected for the push even when `/metrics` is not
+  configured; `/metrics` still answers 404 then.
+- `otel_metrics = false` turns the push off; `otel_metrics_interval` sets its period (1 to 3600
+  seconds).
+
+`deploy/compose/observability/` is a Compose overlay with an OpenTelemetry Collector (traces,
+logs and metrics pipelines, printed by the debug exporter) and Prometheus wired to a node.
 
 ## Logs
 
 - Operational logs go to stderr. `log_format = json` (the default outside development mode)
   writes one JSON object per line; `pretty` is for terminals. `RUST_LOG` sets the levels.
+- JSON lines written inside a request (or another span) start with `trace_id` and `span_id`, also
+  without `otel_endpoint`: trace ids are always generated locally (with no endpoint nothing is
+  sampled or exported; the cost is two random ids per span). With traces exported they are the ids
+  of the exported spans. Lines outside a span, such as startup messages, have neither.
 - Every request writes one access line (target `anvil_web::access`) with `method`, `route`
   (template), `tenant`, `status`, `latency_ms` and `request_id`. `request_id` is a generated UUID
   or a client-sent `x-request-id` of at most 64 characters from `[A-Za-z0-9._-]`.
@@ -366,6 +413,8 @@ Prometheus wired to a node.
   logs, metrics or traces.
 - The audit log is separate: stored in the database and mirrored to **stdout** as one JSON object
   per line, independent of `RUST_LOG`.
+- With `otel_endpoint` set (and `otel_logs` left on), both are exported over OTLP as well; see
+  [OpenTelemetry](#opentelemetry).
 
 ## Outbound requests
 

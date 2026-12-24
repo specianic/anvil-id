@@ -193,7 +193,7 @@
       "properties": {
         "endpoint": {
           "type": "string",
-          "description": "OTLP/HTTP collector base URL; empty disables trace export.",
+          "description": "OTLP/HTTP collector base URL (traces, logs and metrics); empty disables export.",
           "pattern": "^(https?://.+)?$"
         },
         "serviceName": {

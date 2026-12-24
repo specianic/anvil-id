@@ -361,12 +361,10 @@ async fn serve(cfg: &Config, extras: ServeExtras) -> anyhow::Result<()> {
     // Fail on a bad certificate before touching the data directory or the database.
     let tls = cfg.tls.as_ref().map(server::tls_config).transpose()?;
 
-    // The process-wide recorder exists only when metrics are exposed.
-    let metrics = if cfg.metrics_listen.is_some() || cfg.metrics_on_main_port {
-        Some(telemetry::install_metrics()?)
-    } else {
-        None
-    };
+    // The process-wide recorder exists only when metrics are exposed (/metrics) or pushed
+    // (OTLP); the Prometheus handle only in the first case, so /metrics stays 404 otherwise.
+    let metrics =
+        telemetry.install_metrics(cfg.metrics_listen.is_some() || cfg.metrics_on_main_port)?;
     let started = startup::start(
         cfg,
         startup::Observability {
@@ -466,9 +464,9 @@ async fn serve(cfg: &Config, extras: ServeExtras) -> anyhow::Result<()> {
     drop(started.lock);
     result?;
     tracing::info!("shut down cleanly");
-    // Flush pending spans (blocking HTTP export) off the async workers.
+    // Flush pending metrics, spans and logs (blocking HTTP export) off the async workers.
     if let Err(e) = tokio::task::spawn_blocking(move || telemetry.shutdown()).await {
-        tracing::warn!(error = %e, "trace flush task failed");
+        tracing::warn!(error = %e, "telemetry flush task failed");
     }
     Ok(())
 }

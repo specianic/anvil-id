@@ -349,15 +349,7 @@ fn metrics_on_main_port_serves_metrics_there() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn otel_endpoint_receives_protobuf_spans_flushed_on_shutdown() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    let collector = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/v1/traces"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&collector)
-        .await;
+    let collector = collector().await;
     let dir = tempfile::tempdir().expect("tempdir");
     let port = free_port();
     let endpoint = collector.uri();
@@ -379,7 +371,10 @@ async fn otel_endpoint_receives_protobuf_spans_flushed_on_shutdown() {
     let (status, _) =
         http_get(port, "/authorize?login_hint=otel-probe%40example.com").expect("authorize");
     assert!(!status.is_empty());
-    // The batch exporter would wait up to 5 s; shutdown must flush it.
+    // Metrics are collected for the OTLP push, but /metrics exists only when configured.
+    let (status, _) = http_get(port, "/metrics").expect("metrics");
+    assert!(status.contains(" 404 "), "{status}");
+    // The batch exporters would wait up to 5 s (60 s for metrics); shutdown must flush them.
     let status = server.terminate();
     let stderr = server.stderr();
     assert!(status.success(), "exit status {status}: {stderr}");
@@ -406,6 +401,154 @@ async fn otel_endpoint_receives_protobuf_spans_flushed_on_shutdown() {
     for leaked in ["otel-probe", "login_hint", "127.0.0.1"] {
         assert!(!contains(leaked), "{leaked} exported in a span");
     }
+
+    // Logs and metrics flow too, to their own paths, as protobuf.
+    for signal in ["/v1/logs", "/v1/metrics"] {
+        let bodies = signal_bodies(&requests, signal);
+        assert!(!bodies.is_empty(), "no {signal} export: {stderr}");
+        let body: Vec<u8> = bodies.concat();
+        let contains = |needle: &str| body.windows(needle.len()).any(|w| w == needle.as_bytes());
+        assert!(
+            contains("anvilid-serve-test"),
+            "{signal}: service name missing"
+        );
+        // Not the loopback address: the startup log names the listen address and public URL.
+        // Client IPs are covered by telemetry_redaction.rs (a non-loopback forwarded IP).
+        for leaked in ["otel-probe", "login_hint"] {
+            assert!(!contains(leaked), "{leaked} exported in {signal}");
+        }
+    }
+    let logs = signal_bodies(&requests, "/v1/logs").concat();
+    let has = |needle: &str| logs.windows(needle.len()).any(|w| w == needle.as_bytes());
+    assert!(has("anvil_web::access"), "access log not exported");
+    let metrics = signal_bodies(&requests, "/v1/metrics").concat();
+    let has = |needle: &str| {
+        metrics
+            .windows(needle.len())
+            .any(|w| w == needle.as_bytes())
+    };
+    assert!(
+        has("anvil_http_requests_total"),
+        "request counter not pushed"
+    );
+}
+
+/// A local OTLP/HTTP collector accepting every signal.
+async fn collector() -> wiremock::MockServer {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let collector = MockServer::start().await;
+    for signal in ["/v1/traces", "/v1/logs", "/v1/metrics"] {
+        Mock::given(method("POST"))
+            .and(path(signal))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&collector)
+            .await;
+    }
+    collector
+}
+
+/// The protobuf bodies received on `signal`.
+fn signal_bodies(requests: &[wiremock::Request], signal: &str) -> Vec<Vec<u8>> {
+    requests
+        .iter()
+        .filter(|r| r.url.path() == signal)
+        .map(|r| r.body.clone())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn otel_logs_and_metrics_switches_keep_only_traces() {
+    let collector = collector().await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let port = free_port();
+    let endpoint = collector.uri();
+    let mut server = Server {
+        child: spawn(
+            dir.path(),
+            None,
+            port,
+            &[
+                "--otel-endpoint",
+                &endpoint,
+                "--otel-logs",
+                "false",
+                "--otel-metrics",
+                "false",
+                "--otel-metrics-interval",
+                "1",
+            ],
+        ),
+        port,
+    };
+    wait_ready(&mut server, healthy);
+    http_get(port, "/.well-known/openid-configuration").expect("discovery");
+    // Longer than the push interval: a metrics reader, had one been installed, would have pushed.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let status = server.terminate();
+    let stderr = server.stderr();
+    assert!(status.success(), "exit status {status}: {stderr}");
+    let requests = collector.received_requests().await.expect("recording on");
+    assert!(
+        !signal_bodies(&requests, "/v1/traces").is_empty(),
+        "traces stay on: {stderr}"
+    );
+    let paths: Vec<&str> = requests.iter().map(|r| r.url.path()).collect();
+    assert!(
+        paths.iter().all(|p| *p == "/v1/traces"),
+        "only traces expected: {paths:?}"
+    );
+}
+
+#[test]
+fn json_log_lines_carry_trace_ids_without_an_otel_endpoint() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let port = free_port();
+    let mut server = Server {
+        child: spawn(dir.path(), None, port, &["--log-format", "json"]),
+        port,
+    };
+    wait_ready(&mut server, healthy);
+    http_get(port, "/.well-known/openid-configuration").expect("discovery");
+    let status = server.terminate();
+    let stderr = server.stderr();
+    assert!(status.success(), "exit status {status}: {stderr}");
+    let access: Vec<serde_json::Value> = stderr
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["target"] == "anvil_web::access")
+        .collect();
+    assert!(!access.is_empty(), "no access log line: {stderr}");
+    for line in &access {
+        let trace = line["trace_id"].as_str().unwrap_or_default();
+        let span = line["span_id"].as_str().unwrap_or_default();
+        assert!(
+            trace.len() == 32 && trace.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{line}"
+        );
+        assert!(
+            span.len() == 16 && span.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{line}"
+        );
+    }
+    // Every request is its own trace.
+    let mut traces: Vec<&str> = access
+        .iter()
+        .filter_map(|l| l["trace_id"].as_str())
+        .collect();
+    let total = traces.len();
+    traces.sort_unstable();
+    traces.dedup();
+    assert_eq!(traces.len(), total, "{access:?}");
+    // Lines outside a request span carry no ids.
+    assert!(
+        stderr
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .any(|v| v.get("trace_id").is_none()),
+        "{stderr}"
+    );
 }
 
 /// Generates a self-signed P-256 certificate for localhost with openssl, or returns `None` (and

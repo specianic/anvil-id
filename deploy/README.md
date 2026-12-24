@@ -45,8 +45,9 @@ docker compose -f deploy/compose/postgres/compose.yml \
   database is unreachable).
 - Metrics: `http://127.0.0.1:9464/metrics` (`ANVILID_METRICS_LISTEN`), scraped by Prometheus at
   `http://127.0.0.1:9090`.
-- Traces: OTLP/HTTP to the collector (`ANVILID_OTEL_ENDPOINT`); the example collector prints them
-  (`docker compose ... logs otel-collector`). Point its exporter at your tracing backend.
+- Traces, logs and metrics: OTLP/HTTP to the collector (`ANVILID_OTEL_ENDPOINT`;
+  `ANVILID_OTEL_LOGS` / `ANVILID_OTEL_METRICS` switch logs and metrics off); the example collector
+  prints them (`docker compose ... logs otel-collector`). Point its exporters at your backends.
 - Logs: JSON on stderr (`ANVILID_LOG_FORMAT=json`); audit events as JSON lines on stdout.
 - Shutdown: on SIGTERM readiness turns 503 for `ANVILID_SHUTDOWN_DRAIN` (10 s) before the graceful
   shutdown, which gives background jobs up to 20 s to finish; `stop_grace_period` is 40 s.

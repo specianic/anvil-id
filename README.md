@@ -34,8 +34,9 @@ management API and an admin console.
   Firebase, PBKDF2, salted SHA-2) and user export, including a GDPR data-subject export, with guides
   for moving from other identity systems.
 - **Operations:** several nodes on Postgres with shared rate limits in Redis, health and readiness
-  probes, Prometheus metrics, OpenTelemetry traces, online SQLite backups, rate limiting and
-  brute-force protection with optional CAPTCHA, a Helm chart and Docker Compose examples.
+  probes, Prometheus metrics, OpenTelemetry traces, logs and metrics, online SQLite backups, rate
+  limiting and brute-force protection with optional CAPTCHA, a Helm chart and Docker Compose
+  examples.
 
 Upgrading from an earlier release: see [docs/UPGRADING.md](docs/UPGRADING.md).
 
