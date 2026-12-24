@@ -49,7 +49,7 @@ use tokio::task::JoinSet;
 use tracing::Instrument as _;
 
 use crate::adapters::outbound::{LIMIT_TOKEN, OutboundClient, OutboundError, read_capped};
-use crate::observability::{WEBHOOK_DELIVERIES_TOTAL, job_span};
+use crate::observability::{job_span, record_webhook_delivery};
 use crate::state::AppState;
 
 /// Delay between polls.
@@ -358,9 +358,12 @@ impl Inner {
                 .map_err(|_| CoreError::Internal("webhook payload is not JSON".into()))?;
             Ok((keys, value))
         });
+        let mut post_took = None;
         let result = match prepared {
             Ok((keys, value)) => {
+                let started = std::time::Instant::now();
                 let sent = self.post(&delivery, &endpoint, &keys, &value, now).await;
+                post_took = Some(started.elapsed());
                 classify_attempt(&sent, delivery.attempts, self.clock.now(), jitter())
             }
             Err(e) => {
@@ -394,7 +397,7 @@ impl Inner {
             WebhookResult::GiveUp { .. } => "failed",
             WebhookResult::DisableEndpoint { .. } => "disabled",
         };
-        metrics::counter!(WEBHOOK_DELIVERIES_TOTAL, "outcome" => outcome).increment(1);
+        record_webhook_delivery(outcome, post_took);
         let attempts = delivery.attempts + 1;
         match &result {
             WebhookResult::Delivered { .. } => {

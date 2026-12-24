@@ -334,6 +334,7 @@ over OTLP ([OpenTelemetry](#opentelemetry)); without either, the metric calls ar
 | `anvil_db_pool_max_connections` | gauge (sampled every 5 s) | none |
 | `anvil_sessions_created_total` | counter | `kind` |
 | `anvil_upstream_requests_total` | counter | `operation`, `outcome` |
+| `anvil_webhook_delivery_duration_seconds` | histogram (latency buckets) | `outcome` (as `anvil_webhook_deliveries_total`) |
 
 `route_class` is one of `auth`, `token`, `admin`, `default`, `health`, `metrics`, `console`,
 `assets`; `status_class` is `1xx` to `5xx` (or `other`). The other labels:

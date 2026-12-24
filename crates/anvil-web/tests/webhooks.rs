@@ -24,7 +24,7 @@ use anvil_core::ports::Clock as _;
 use anvil_core::service::audit::AuditService;
 use anvil_core::service::webhook::WEBHOOK_ROTATION_GRACE;
 use anvil_web::adapters::outbound::OutboundPolicy;
-use anvil_web::observability::WEBHOOK_DELIVERIES_TOTAL;
+use anvil_web::observability::{WEBHOOK_DELIVERIES_TOTAL, WEBHOOK_DELIVERY_DURATION_SECONDS};
 use axum::http::Method;
 use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
@@ -387,6 +387,8 @@ async fn worker_delivers_signed_request_once() {
     .await;
     let key = format!("{WEBHOOK_DELIVERIES_TOTAL}{{outcome=\"delivered\"}}");
     let before = capture::capture().value(&key);
+    let duration_key = format!("{WEBHOOK_DELIVERY_DURATION_SECONDS}{{outcome=\"delivered\"}}");
+    let durations_before = capture::capture().value(&duration_key);
     emit(app, AuditAction::UserCreated, AuditOutcome::Success).await;
 
     let report = dev_worker(app).run_once().await.unwrap();
@@ -417,6 +419,10 @@ async fn worker_delivers_signed_request_once() {
     assert_eq!(row.last_http_status, Some(200));
     assert_eq!(row.attempts, 1);
     assert!(capture::capture().value(&key) > before, "metric counted");
+    assert!(
+        capture::capture().value(&duration_key) > durations_before,
+        "POST duration observed"
+    );
 
     // Nothing left: a second run claims nothing and sends nothing.
     app.clock().advance(Duration::from_secs(3600));

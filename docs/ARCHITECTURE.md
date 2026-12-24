@@ -1470,7 +1470,8 @@ its schedule with a small random delay.
     log's sign-in method names, `anvil_core::model::AuthMethod`), and `anvil_build_info{version}`,
     `anvil_emails_sent_total{kind,outcome}`, `anvil_db_pool_connections{state}`,
     `anvil_db_pool_max_connections` (sampled through `Storage::pool_stats`),
-    `anvil_sessions_created_total{kind}` and `anvil_upstream_requests_total{operation,outcome}`
+    `anvil_sessions_created_total{kind}`, `anvil_upstream_requests_total{operation,outcome}` and
+    `anvil_webhook_delivery_duration_seconds{outcome}`
     exist (docs/OPERATIONS.md).
   - Traces: OpenTelemetry is compiled in (no `otel` feature) and enabled by `otel_endpoint`
     (OTLP/HTTP protobuf, batch exporter, flushed at shutdown). Spans cover requests; storage calls

@@ -236,8 +236,11 @@ pub mod capture {
         fn set(&self, _: f64) {}
     }
 
+    /// A histogram series counts its observations.
     impl HistogramFn for Series {
-        fn record(&self, _: f64) {}
+        fn record(&self, _: f64) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     /// Every series by rendered key (`name{label="value",...}`).

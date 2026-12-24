@@ -63,7 +63,9 @@ All notable changes to AnvilID are recorded here. The format follows
   sampled every 5 seconds; `anvil_sessions_created_total{kind}` (sign-in sessions by how the user
   authenticated, such as `password`, `second_factor`, `passkey`, `federated`, `email_code`);
   `anvil_upstream_requests_total{operation,outcome}` (calls to upstream identity providers:
-  discovery, JWKS, token exchange and API calls). All labels are closed sets; see
+  discovery, JWKS, token exchange and API calls);
+  `anvil_webhook_delivery_duration_seconds{outcome}` (webhook POST duration). All labels are
+  closed sets; see
   [docs/OPERATIONS.md](docs/OPERATIONS.md#metrics).
 
 ### Changed

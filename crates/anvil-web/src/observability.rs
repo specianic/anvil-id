@@ -34,7 +34,7 @@
 //! | [`AUTH_ATTEMPTS_TOTAL`] | `method`, `outcome` | `layers::ratelimit::record_attempt` |
 //! | [`JOBS_RUNS_TOTAL`] | `job`, `outcome` | the binary's lease runner (`anvilid` jobs) |
 //! | [`TOKENS_ISSUED_TOTAL`], [`REFRESH_REUSE_TOTAL`] | `grant` / none | the token endpoint (05-12) |
-//! | [`WEBHOOK_DELIVERIES_TOTAL`] | `outcome` | the webhook worker (05-14) |
+//! | [`WEBHOOK_DELIVERIES_TOTAL`], [`WEBHOOK_DELIVERY_DURATION_SECONDS`] | `outcome` | `record_webhook_delivery` (the webhook worker, 05-14) |
 //! | [`RATELIMIT_BACKEND_ERRORS_TOTAL`] | `operation`, `reason` | the shared limiter backend (05-08) |
 //! | [`BUILD_INFO`] | `version` | [`record_build_info`] (the binary, once the recorder is installed) |
 //! | [`EMAILS_SENT_TOTAL`] | `kind`, `outcome` | [`record_email`] (the outbox worker's delivery hook) |
@@ -102,6 +102,9 @@ pub const SESSIONS_CREATED_TOTAL: &str = "anvil_sessions_created_total";
 /// Calls to upstream identity providers, by `operation` (`discovery`, `jwks`, `token`, `api`)
 /// and `outcome`. Discovery and JWKS calls may be answered from the cache.
 pub const UPSTREAM_REQUESTS_TOTAL: &str = "anvil_upstream_requests_total";
+/// Duration of a webhook POST in seconds (histogram), by the attempt's `outcome` (the labels of
+/// [`WEBHOOK_DELIVERIES_TOTAL`]). Attempts that were never sent are not observed.
+pub const WEBHOOK_DELIVERY_DURATION_SECONDS: &str = "anvil_webhook_delivery_duration_seconds";
 
 /// Every metric name, for tests and the exporter configuration.
 pub const METRIC_NAMES: &[&str] = &[
@@ -120,6 +123,7 @@ pub const METRIC_NAMES: &[&str] = &[
     DB_POOL_MAX_CONNECTIONS,
     SESSIONS_CREATED_TOTAL,
     UPSTREAM_REQUESTS_TOTAL,
+    WEBHOOK_DELIVERY_DURATION_SECONDS,
 ];
 
 /// How often [`sample_db_pool`] reads the pool occupancy.
@@ -179,6 +183,11 @@ pub fn describe_metrics() {
         metrics::Unit::Count,
         "Webhook delivery attempts, by outcome"
     );
+    metrics::describe_histogram!(
+        WEBHOOK_DELIVERY_DURATION_SECONDS,
+        metrics::Unit::Seconds,
+        "Webhook POST duration, by outcome"
+    );
     metrics::describe_counter!(
         RATELIMIT_BACKEND_ERRORS_TOTAL,
         metrics::Unit::Count,
@@ -231,6 +240,16 @@ pub fn record_email(kind: Option<EmailKind>, sent: bool) {
         "outcome" => if sent { "sent" } else { "failed" },
     )
     .increment(1);
+}
+
+/// Counts one recorded webhook attempt (`outcome`: `delivered`, `retry`, `failed`, `disabled`)
+/// and, when the POST was sent, its duration.
+pub(crate) fn record_webhook_delivery(outcome: &'static str, post: Option<Duration>) {
+    metrics::counter!(WEBHOOK_DELIVERIES_TOTAL, "outcome" => outcome).increment(1);
+    if let Some(took) = post {
+        metrics::histogram!(WEBHOOK_DELIVERY_DURATION_SECONDS, "outcome" => outcome)
+            .record(took.as_secs_f64());
+    }
 }
 
 /// Sets the pool gauges from one snapshot.
@@ -630,9 +649,28 @@ mod tests {
             DB_POOL_MAX_CONNECTIONS,
             SESSIONS_CREATED_TOTAL,
             UPSTREAM_REQUESTS_TOTAL,
+            WEBHOOK_DELIVERY_DURATION_SECONDS,
         ] {
             assert!(names.contains(&name), "{name}");
         }
+    }
+
+    #[test]
+    fn observability_webhook_attempts_count_and_time_only_sent_posts() {
+        let capture = capture::Capture::default();
+        metrics::with_local_recorder(&capture, || {
+            record_webhook_delivery("delivered", Some(Duration::from_millis(12)));
+            // Never sent (the payload could not be prepared): counted, not timed.
+            record_webhook_delivery("retry", None);
+        });
+        assert_eq!(
+            capture.keys(),
+            [
+                "anvil_webhook_deliveries_total{outcome=\"delivered\"}",
+                "anvil_webhook_deliveries_total{outcome=\"retry\"}",
+                "anvil_webhook_delivery_duration_seconds{outcome=\"delivered\"}",
+            ]
+        );
     }
 
     /// A local recorder (test code only): every series as `name{k="v",…}` with its last value
