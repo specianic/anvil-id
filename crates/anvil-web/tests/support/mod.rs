@@ -71,9 +71,9 @@ impl Backend {
     }
 
     /// A fresh, migrated storage behind the span decorator, like the binary's
-    /// (`anvil_storage::traced::TracedStorage`).
+    /// (`anvil_core::traced::TracedStorage`).
     pub async fn storage(self) -> Arc<dyn Storage> {
-        use anvil_storage::traced::{DB_SYSTEM_POSTGRES, DB_SYSTEM_SQLITE, TracedStorage};
+        use anvil_core::traced::{DB_SYSTEM_POSTGRES, DB_SYSTEM_SQLITE, TracedStorage};
         let (inner, system): (Arc<dyn Storage>, _) = match self {
             Self::Sqlite => {
                 let s = anvil_storage_sqlite::SqliteStorage::connect("sqlite::memory:")

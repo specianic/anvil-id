@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
+use anvil_core::traced::{DB_SYSTEM_SQLITE, TracedStorage};
 use anvil_storage::contract::TestStorage;
-use anvil_storage::traced::{DB_SYSTEM_SQLITE, TracedStorage};
 use anvil_storage_sqlite::SqliteStorage;
 
 async fn open(url: &str) -> SqliteStorage {

@@ -1,5 +1,5 @@
-//! Shared storage contract suite and backend-agnostic helpers: [`traced::TracedStorage`], the
-//! one span decorator of the storage boundary.
+//! Shared storage contract suite (test only). The span decorator of the storage boundary is
+//! `anvil_core::traced::TracedStorage`.
 //!
 //! The storage port traits themselves live in `anvil_core::ports`. This crate re-exports nothing
 //! from `anvil-core`.
@@ -13,5 +13,3 @@ pub mod contract;
 
 #[cfg(feature = "postgres-container")]
 pub mod postgres_container;
-
-pub mod traced;

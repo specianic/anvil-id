@@ -146,8 +146,8 @@ crates/
   anvil-core/              Domain model, protocol state machines and the storage port traits
                            (`anvil_core::ports`). No I/O, no axum, no sqlx.
   anvil-jose/              JWK/JWS/JWT, key generation, signing-key lifecycle helpers.
-  anvil-storage/           Shared storage contract test suite (feature `contract`) and
-                           backend-agnostic helpers.
+  anvil-storage/           Shared storage contract test suite (feature `contract`); test only,
+                           never in the release graph.
   anvil-storage-sqlite/    sqlx SQLite implementation + its own migrations/ directory.
   anvil-storage-postgres/  sqlx Postgres implementation + its own migrations/ directory.
   anvil-cache/             Cache trait, moka and redis implementations, keyed rate limiter.
@@ -165,7 +165,8 @@ docs/
 **Dependency rules** (checked in CI with a small script over per-crate `cargo tree -p` output; `cargo metadata` unifies features across the workspace and gives false positives):
 
 - `anvil-core` depends only on `anvil-jose` and pure libraries (serde, serde_json, secrecy, time,
-  uuid, url, thiserror, async-trait).
+  uuid, url, thiserror, async-trait), plus the `tracing` facade for the storage span decorator
+  (`anvil_core::traced`; no subscriber, no I/O).
 - `anvil-storage-*` normal-depend on `anvil-core` (for the ports and domain types) and sqlx, never on
   `anvil-web`. They use `anvil-storage` only as a dev-dependency, for the contract suite.
 - `anvil-web` depends on `anvil-core` (including the storage ports), `anvil-cache`, `anvil-mail`.
@@ -1492,7 +1493,7 @@ its schedule with a small random delay.
     Log records carry the ids of the current span.
   - **Child spans (1.6.0).** One place per concern, all `info` level and recording no
     arguments: storage calls through one decorator at the port boundary
-    (`anvil_storage::traced::TracedStorage`, wrapped around the backend by `open_storage`; spans
+    (`anvil_core::traced::TracedStorage`, wrapped around the backend by `open_storage`; spans
     `db.<entity>.<operation>` with `db.system` and `db.operation`, only when a span is current),
     `password.hash` / `password.verify` on the password dispatcher, `token.sign` on the one JWS
     signer (`anvil_jose::keys::SigningKey::sign_jwt`), `http.client` in the guarded outbound

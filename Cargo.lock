@@ -182,6 +182,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "tracing",
  "url",
  "uuid",
 ]
@@ -236,7 +237,6 @@ dependencies = [
  "testcontainers-modules",
  "time",
  "tokio",
- "tracing",
  "uuid",
 ]
 

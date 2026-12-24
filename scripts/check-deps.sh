@@ -76,7 +76,8 @@ check() {
 
   # anvil-core: pure domain + ports, no I/O.
   # psl + idna: domain normalisation and public-suffix data (policy::home_realm); pure, no I/O.
-  allow_direct anvil-core anvil-jose secrecy serde serde_json time uuid url thiserror async-trait psl idna
+  # tracing: the facade for the storage span decorator (traced::TracedStorage); no subscriber, no I/O.
+  allow_direct anvil-core anvil-jose secrecy serde serde_json time uuid url thiserror async-trait psl idna tracing
   forbid anvil-core "${io[@]}" anvil-storage "${store_impls[@]}" anvil-web anvil-cache anvil-mail
 
   # anvil-storage (contract suite) stays driver-free.

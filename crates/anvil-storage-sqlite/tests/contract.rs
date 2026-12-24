@@ -1,5 +1,5 @@
 //! Runs the shared storage contract suite against both SQLite variants and against the span
-//! decorator (`anvil_storage::traced`) over SQLite.
+//! decorator (`anvil_core::traced`) over SQLite.
 
 mod support;
 

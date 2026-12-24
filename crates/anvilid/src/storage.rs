@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use anvil_core::ports::Storage;
-use anvil_storage::traced::{DB_SYSTEM_POSTGRES, DB_SYSTEM_SQLITE, TracedStorage};
+use anvil_core::traced::{DB_SYSTEM_POSTGRES, DB_SYSTEM_SQLITE, TracedStorage};
 use anvil_storage_postgres::{
     MigrateError as PgMigrateError, MigrateOptions as PgMigrateOptions, PostgresStorage,
 };

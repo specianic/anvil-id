@@ -16,4 +16,5 @@ pub mod policy;
 pub mod ports;
 pub mod saml;
 pub mod service;
+pub mod traced;
 pub mod upstream;

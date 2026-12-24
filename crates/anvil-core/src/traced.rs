@@ -31,8 +31,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anvil_core::model::*;
-use anvil_core::ports::*;
+use crate::model::*;
+use crate::ports::*;
 use time::OffsetDateTime;
 use tracing::Instrument as _;
 
