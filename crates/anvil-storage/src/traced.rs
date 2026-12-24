@@ -224,7 +224,7 @@ traced_repo! {
     async fn create_totp(&self, tenant: TenantId, user: UserId, totp: &NewTotp, codes: &[RecoveryCodeHash], now: OffsetDateTime) -> Result<(), StorageError>;
     async fn advance_totp_step(&self, tenant: TenantId, user: UserId, step: u64, now: OffsetDateTime) -> Result<CounterOutcome, StorageError>;
     async fn rename_passkey(&self, tenant: TenantId, user: UserId, id: CredentialId, label: &str, now: OffsetDateTime) -> Result<bool, StorageError>;
-    async fn delete_passkey_unless_last(&self, tenant: TenantId, user: UserId, id: CredentialId, email_sign_in: bool) -> Result<DeleteLinkOutcome, StorageError>;
+    async fn delete_credential_unless_last(&self, tenant: TenantId, user: UserId, id: CredentialId, sign_in: SignInOptions) -> Result<DeleteLinkOutcome, StorageError>;
     async fn delete_credential(&self, tenant: TenantId, user: UserId, id: CredentialId) -> Result<bool, StorageError>;
     async fn replace_recovery_codes(&self, tenant: TenantId, user: UserId, codes: &[RecoveryCodeHash], now: OffsetDateTime) -> Result<(), StorageError>;
     async fn consume_recovery_code(&self, tenant: TenantId, user: UserId, hash: &RecoveryCodeHash, now: OffsetDateTime, notice: Option<&NewEmail>) -> Result<bool, StorageError>;
@@ -370,7 +370,7 @@ traced_repo! {
     async fn create_link(&self, tenant: TenantId, link: &NewIdentityLink) -> Result<IdentityLink, StorageError>;
     async fn links_for_user(&self, tenant: TenantId, user: UserId) -> Result<Vec<IdentityLink>, StorageError>;
     async fn touch_link(&self, tenant: TenantId, id: IdentityLinkId, now: OffsetDateTime) -> Result<bool, StorageError>;
-    async fn delete_link(&self, tenant: TenantId, user: UserId, id: IdentityLinkId, email_sign_in: bool) -> Result<DeleteLinkOutcome, StorageError>;
+    async fn delete_link(&self, tenant: TenantId, user: UserId, id: IdentityLinkId, sign_in: SignInOptions) -> Result<DeleteLinkOutcome, StorageError>;
     async fn create_user_with_link(&self, tenant: TenantId, user: &NewUser, link: &NewIdentityLink, token: Option<&NewSelfServiceToken>, email: Option<&NewEmail>, membership: Option<&NewMembership>) -> Result<User, StorageError>;
 }
 
