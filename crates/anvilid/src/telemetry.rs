@@ -224,6 +224,9 @@ pub fn init_tracing(format: LogFormat, otel: Option<OtelConfig>) -> anyhow::Resu
                 .map_err(|_| anyhow::anyhow!("otel_endpoint: failed to build the OTLP exporter"))?;
             let provider = tracer_provider(exporter, &otel.service_name);
             layers.push(otel_layer(&provider));
+            // Outbound requests carry `traceparent` (anvil_web::adapters::outbound); without
+            // export the global propagator stays the no-op one.
+            opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
             Some(provider)
         }
         None => None,

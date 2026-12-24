@@ -344,6 +344,8 @@ Trace export is compiled into every build and switched on at runtime by `otel_en
   `http.request` span with `method`, `route` (the route template, for example `/authorize`, never
   the query string), `tenant` (slug), `status`, `latency_ms` and `request_id`. Audit events are
   never exported as span events.
+- The work inside a request or a background job is a tree of child spans (see
+  [Span tree](#span-tree) below).
 - Pending spans are flushed when the node stops.
 - **Incoming `traceparent`** headers are honoured only when the TCP peer is in
   `trusted_proxies`; from anyone else they are ignored and a new trace starts. Put your proxy or
@@ -354,6 +356,38 @@ Trace export is compiled into every build and switched on at runtime by `otel_en
 
 `deploy/compose/observability/` is a Compose overlay with an OpenTelemetry Collector and
 Prometheus wired to a node.
+
+### Span tree
+
+A sign-in, for example, exports:
+
+```text
+http.request  POST /ui/login                     (server; route, tenant, status, latency_ms)
+├── db.tenant.get_by_slug                        (client; db.system, db.operation)
+├── db.flow.get
+├── db.user.get_by_email
+├── password.verify
+├── db.session.create
+└── db.audit.append
+```
+
+| Span | Where | Attributes |
+|---|---|---|
+| `http.request` | every request (root, or a child of a trusted proxy's `traceparent`) | `method`, `route`, `tenant`, `status`, `latency_ms`, `request_id` |
+| `db.<entity>.<operation>` | every storage call made inside a request or job span, for example `db.user.get_by_email`, `db.grant.consume_code`, `db.storage.purge_expired` | `db.system` (`sqlite` or `postgresql`), `db.operation` (the method name) |
+| `password.hash`, `password.verify` | Argon2id hashing and every verification (including the dummy verification for unknown accounts and imported legacy hashes) | none |
+| `token.sign` | every JWS AnvilID signs: access, ID and logout tokens, signed userinfo | `token.alg`, `token.typ` |
+| `http.client` | every request of the guarded outbound client (upstream IdP discovery, JWKS, token and userinfo; webhooks; back-channel logout; client `jwks_uri` and metadata documents; CAPTCHA; breached-password checks) | `http.request.method`, `server.address` (the host only, never the path or query), `http.response.status_code` or `error.type` |
+| `email.send` | rendering and sending one outbox email | `email.template` (the template kind, never the address) |
+| `job.run` | **root span** of one background job run: each leased periodic job run (key rotation, purge, audit retention, domain re-check), and each webhook, back-channel logout or outbox batch that claimed work | `job`, `claimed`, `outcome` (periodic jobs: `ran`, `lease_held`, `lease_error`) |
+
+- Spans record **no arguments**: no SQL parameters, ids, email addresses, passwords, hashes,
+  claims or query strings. The tenant appears only on `http.request`.
+- Storage calls made outside any span (worker polls that find nothing, startup) create no
+  spans, so an idle node exports nothing between jobs. A worker batch that claimed nothing
+  exports no `job.run`.
+- All spans are `info` level, like `http.request`, and follow `RUST_LOG`. With trace export off
+  they are not exported; their only cost is the span bookkeeping of the log subscriber.
 
 ## Logs
 
@@ -380,6 +414,15 @@ and add a private CA with `outbound_ca_file`.
 Operator infrastructure that you configure yourself is **not** subject to that policy and may be
 on private addresses: the OTLP collector (`otel_endpoint`), Redis (`redis_url`), Postgres, SMTP,
 and the loopback probe of `anvilid healthcheck`.
+
+**Trace context.** With trace export on (`otel_endpoint`), every request of the guarded client
+carries a W3C `traceparent` header naming its `http.client` span, so an upstream IdP or a
+receiver that traces can join the request to the AnvilID trace. Only `traceparent` is sent:
+never `tracestate` (even when a trusted proxy sent one) and never baggage, because these
+destinations are third parties. **Webhook and back-channel logout receivers see a
+`traceparent` and nothing else**; it reveals a random trace id and span id, not tenant or user
+data. Without trace export no trace header is sent at all: only a span that is sampled for
+export is propagated.
 
 ## Tenant hosts
 

@@ -401,6 +401,14 @@ async fn worker_delivers_signed_request_once() {
         app.clock().now().unix_timestamp().to_string()
     );
     assert_eq!(header(req, "content-type"), "application/json");
+    // No trace export in this process: no trace-context header reaches the receiver
+    // (with export, `trace_spans.rs` proves it gets exactly a `traceparent`).
+    for name in ["traceparent", "tracestate", "baggage"] {
+        assert!(
+            !req.headers.contains_key(name),
+            "{name} sent without export"
+        );
+    }
     assert_eq!(signatures(req).len(), 1);
     assert!(verified_by(req, &created.secret), "signature verifies");
     let body: Value = serde_json::from_slice(&req.body).unwrap();

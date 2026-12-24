@@ -8,6 +8,20 @@ All notable changes to AnvilID are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Traces: child spans under each `http.request` and a root `job.run` span per background job run
+  (leased periodic jobs, and webhook, back-channel logout and outbox batches that claimed work):
+  `db.<entity>.<operation>` for every storage call (`db.system`, `db.operation`),
+  `password.hash` / `password.verify`, `token.sign`, `http.client` for every outbound request
+  (method, host and status only) and `email.send` (template kind only). Spans record no
+  arguments: no SQL parameters, ids, addresses, secrets or query strings. See
+  [docs/OPERATIONS.md](docs/OPERATIONS.md#span-tree).
+- Outbound requests (upstream IdPs, webhooks, back-channel logout, client key set and metadata
+  URLs) carry a W3C `traceparent` when trace export is on. Only `traceparent` is sent, never
+  `tracestate` or baggage; webhook receivers see a `traceparent` and nothing else. Without
+  `otel_endpoint` no trace header is sent.
+
 ## [1.5.0] - 2026-12-21
 
 Self-service account deletion, recovery codes for people who sign in with a passkey only, and key
